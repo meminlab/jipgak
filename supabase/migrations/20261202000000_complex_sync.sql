@@ -133,7 +133,7 @@ comment on function public.upsert_kapt_info is 'K-apt 기본·상세 정보 저�
 -- 4. 단지 매칭 (명세 3절 "단지 연결 규칙")
 --   1) 같은 법정동(시군구+읍면동 코드) + 같은 본번·부번(산 번지 구분) → matched_jibun
 --      후보가 여러 개면 정규화한 이름이 같은 후보를 고른다. 이름으로도 못 고르면 2)로 넘어간다.
---   2) 같은 법정동 안에서 정규화한 단지명이 같음 → matched_name
+--   2) 같은 법정동 안에서 정규화한 단지명이 같음 → matched_name (후보가 하나로 정해질 때만)
 --   3) 둘 다 실패 → unmatched (화면은 단지정보 "정보 없음", 실거래는 정상 표시)
 --   이름 정규화: 소문자, "아파트" 삭제, 공백·괄호·구두점 삭제(괄호 안 글자는 남김).
 --   "같은 이름" 판단은 이름 변형 집합(complex_name_variants)이 하나라도 겹치는지로 한다. 변형:
@@ -255,17 +255,21 @@ begin
     where n_cand = 1 or eq1 or eqv
     order by id, eq1 desc, eqv desc, kapt_code
   ),
+  -- 이름 단계는 후보가 하나로 정해질 때만 연결한다(정확히 같은 이름이 1개, 또는 그런 이름은 없고 변형이 겹치는 후보가 1개).
+  -- 같은 동에 같은 이름 단지가 여럿이면 어느 쪽인지 알 수 없으므로 unmatched (QA 경미 2, 2026-12-01).
   nm as (
-    select c.id, k.kapt_code, (c.n1 = k.n1) as eq1
+    select c.id, k.kapt_code, (c.n1 = k.n1) as eq1,
+           count(*) over (partition by c.id) as n_cand,
+           count(*) filter (where c.n1 = k.n1) over (partition by c.id) as n_eq1
     from _c c
     join _k k on k.sigungu_code = c.sigungu_code and k.umd_code = c.umd_code
              and k.v && c.v
     where not exists (select 1 from jib_pick j where j.id = c.id)
   ),
   nm_pick as (
-    select distinct on (id) id, kapt_code
+    select id, kapt_code
     from nm
-    order by id, eq1 desc, kapt_code
+    where (eq1 and n_eq1 = 1) or (n_eq1 = 0 and n_cand = 1)
   )
   select id, kapt_code, 'matched_jibun'::text as status from jib_pick
   union all

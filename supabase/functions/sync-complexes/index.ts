@@ -249,6 +249,7 @@ async function runKapt(c: Ctx, key: string, reserveMs = 0): Promise<Record<strin
   let infoSaved = 0
   let complete = false
   let consecutive = 0
+  let fatal: unknown = null
   const calls0 = kaptStats.calls
   const transient0 = kaptStats.transient
 
@@ -329,17 +330,28 @@ async function runKapt(c: Ctx, key: string, reserveMs = 0): Promise<Record<strin
       }
     }
   } catch (e) {
-    if (!(e instanceof StopError)) throw e
-    stopped = e.kind
-    failed.push(e.message)
+    if (e instanceof StopError) {
+      stopped = e.kind
+      failed.push(e.message)
+    } else {
+      // DB 오류 등으로 끝나도 쓴 호출 수는 남겨야 하루 상한 계산이 맞다(QA 경미 1). 기록한 뒤 다시 던진다.
+      fatal = e
+      stopped = 'error'
+      failed.push(redactSecrets(e instanceof Error ? e.message : String(e)))
+    }
   }
 
   // 받은 만큼 바로 매칭한다(전체 재계산, 2만 단지 기준 0.5초 미만). 동기화가 며칠 걸려도 받은 단지부터 화면에 나온다.
   let match: unknown = null
-  if (complete || infoSaved > 0) {
+  if (!fatal && (complete || infoSaved > 0)) {
     const { data, error } = await db.rpc('match_complexes', { p_force: true })
-    if (error) throw new Error(`match_complexes: ${error.message}`)
-    match = data
+    if (error) {
+      const err = new Error(`match_complexes: ${error.message}`)
+      fatal = err
+      failed.push(err.message)
+    } else {
+      match = data
+    }
   }
 
   const detail = {
@@ -365,6 +377,7 @@ async function runKapt(c: Ctx, key: string, reserveMs = 0): Promise<Record<strin
       p_detail: detail,
     })
   }
+  if (fatal) throw fatal
   return detail
 }
 
