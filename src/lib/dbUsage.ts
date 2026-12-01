@@ -1,12 +1,12 @@
 /**
  * DB 사용량 표시(명세 7절, BANB-71). 순수 함수 — 화면과 분리.
- * 무료 한도 500MB, 350MB(70%)부터 경고(주황), 450MB(90%)부터 위험(빨강, 디자인 시안 기준).
- * MB = 1024 × 1024 바이트(pg_size_pretty·Supabase 대시보드와 같은 단위).
+ * 무료 한도 500MB. 350MB(70%)를 넘으면 경고(주황), 450MB(90%)를 넘으면 위험(빨강, 디자인 시안 기준).
+ * MB = 1,000,000 바이트, 경계값은 "초과"로 판정(BANB-64 Q17, 기획 확정 2026-11-27).
  */
 export const DB_LIMIT_MB = 500
 export const DB_WARN_MB = 350
 export const DB_DANGER_MB = 450
-const MB = 1024 * 1024
+const MB = 1_000_000
 
 export type DbUsageLevel = 'ok' | 'warn' | 'danger'
 
@@ -23,7 +23,7 @@ export interface DbUsageView {
 }
 
 export function dbUsageView(bytes: number, recordedAt: string): DbUsageView {
-  const level: DbUsageLevel = bytes >= DB_DANGER_MB * MB ? 'danger' : bytes >= DB_WARN_MB * MB ? 'warn' : 'ok'
+  const level: DbUsageLevel = bytes > DB_DANGER_MB * MB ? 'danger' : bytes > DB_WARN_MB * MB ? 'warn' : 'ok'
   const percent = Math.min(100, Math.max(0, (bytes / (DB_LIMIT_MB * MB)) * 100))
   const message =
     level === 'danger'
