@@ -216,3 +216,201 @@ export async function fetchComplexesInBounds(
   const truncated = complexes.length > opts.maxRows
   return { complexes: truncated ? complexes.slice(0, opts.maxRows) : complexes, truncated }
 }
+
+// ---------------------------------------------------------------------------
+// 단지 상세 (complexes · area_types · trades_7y · area_type_half_series, 공개 읽기) — BANB-69
+// 공급면적 지연 수집은 Edge Function supply-area 가 맡는다(건축물대장 키는 서버에만).
+// ---------------------------------------------------------------------------
+
+export interface DetailArea {
+  id: number
+  exclusiveArea: number
+  supplyArea: number | null
+  supplySource: 'ledger' | 'not_found' | null
+  latestPrice: number | null
+  latestDate: string | null
+  peakPrice: number | null // 전고점(2013~)
+  peakDate: string | null
+  earlyPeakPrice: number | null // 전전고점(2006~2012)
+  earlyPeakDate: string | null
+}
+
+export interface ComplexDetail {
+  id: number
+  name: string
+  sigunguCode: string
+  sidoName: string | null
+  sigunguName: string | null
+  isCapitalArea: boolean
+  umdName: string | null
+  jibun: string | null
+  approvedOn: string | null
+  buildYear: number | null
+  households: number | null
+  hallwayType: string | null
+  parkingSpaces: number | null
+  matchStatus: string
+  areas: DetailArea[]
+}
+
+const DETAIL_COLUMNS =
+  'id, name, sigungu_code, umd_name, jibun, approved_on, build_year, households, hallway_type, parking_spaces, match_status, ' +
+  'sigungu_codes(sido_name, sigungu_name, is_capital_area), ' +
+  'area_types(id, exclusive_area, supply_area, supply_area_source, latest_price, latest_date, peak_price, peak_date, early_peak_price, early_peak_date)'
+
+interface DetailRow {
+  id: number
+  name: string
+  sigungu_code: string
+  umd_name: string | null
+  jibun: string | null
+  approved_on: string | null
+  build_year: number | null
+  households: number | null
+  hallway_type: string | null
+  parking_spaces: number | null
+  match_status: string
+  sigungu_codes: { sido_name: string; sigungu_name: string; is_capital_area: boolean } | null
+  area_types: {
+    id: number
+    exclusive_area: number
+    supply_area: number | null
+    supply_area_source: string | null
+    latest_price: number | null
+    latest_date: string | null
+    peak_price: number | null
+    peak_date: string | null
+    early_peak_price: number | null
+    early_peak_date: string | null
+  }[]
+}
+
+export async function fetchComplexDetail(complexId: number): Promise<ComplexDetail | null> {
+  const { data, error } = await db().from('complexes').select(DETAIL_COLUMNS).eq('id', complexId).maybeSingle()
+  if (error) throw new RepoError(error.message)
+  if (!data) return null
+  const r = data as unknown as DetailRow
+  return {
+    id: r.id,
+    name: r.name,
+    sigunguCode: r.sigungu_code,
+    sidoName: r.sigungu_codes?.sido_name ?? null,
+    sigunguName: r.sigungu_codes?.sigungu_name ?? null,
+    isCapitalArea: r.sigungu_codes?.is_capital_area ?? true,
+    umdName: r.umd_name,
+    jibun: r.jibun,
+    approvedOn: r.approved_on,
+    buildYear: r.build_year,
+    households: r.households,
+    hallwayType: r.hallway_type,
+    parkingSpaces: r.parking_spaces,
+    matchStatus: r.match_status,
+    areas: r.area_types
+      .map((a): DetailArea => ({
+        id: a.id,
+        exclusiveArea: Number(a.exclusive_area),
+        supplyArea: a.supply_area === null ? null : Number(a.supply_area),
+        supplySource:
+          a.supply_area_source === 'ledger' || a.supply_area_source === 'not_found' ? a.supply_area_source : null,
+        latestPrice: a.latest_price,
+        latestDate: a.latest_date,
+        peakPrice: a.peak_price,
+        peakDate: a.peak_date,
+        earlyPeakPrice: a.early_peak_price,
+        earlyPeakDate: a.early_peak_date,
+      }))
+      .sort((a, b) => a.exclusiveArea - b.exclusiveArea || a.id - b.id),
+  }
+}
+
+export interface TradeRow {
+  date: string
+  price: number
+  floor: number | null
+  isDirect: boolean
+  isCancelled: boolean
+  dong: string | null
+}
+
+/** 평형의 7년 실거래(trades_recent + trades_archive). 최근 계약일 순. */
+export async function fetchAreaTrades(areaTypeId: number, signal?: AbortSignal): Promise<TradeRow[]> {
+  const rows: TradeRow[] = []
+  for (let from = 0; ; from += PAGE) {
+    let q = db()
+      .from('trades_7y')
+      .select('contract_date, price, floor, is_direct, is_cancelled, dong')
+      .eq('area_type_id', areaTypeId)
+      .order('contract_date', { ascending: false })
+      .order('price', { ascending: false })
+      .order('floor', { ascending: false, nullsFirst: false })
+      .range(from, from + PAGE - 1)
+    if (signal) q = q.abortSignal(signal)
+    const { data, error } = await q
+    if (error) throw new RepoError(error.message)
+    for (const t of data) {
+      if (t.contract_date === null || t.price === null) continue
+      rows.push({
+        date: t.contract_date,
+        price: t.price,
+        floor: t.floor,
+        isDirect: t.is_direct ?? false,
+        isCancelled: t.is_cancelled ?? false,
+        dong: t.dong,
+      })
+    }
+    if (data.length < PAGE) return rows
+  }
+}
+
+export interface HalfPoint {
+  half: number // 2006 상반기 = 0
+  inProgress: boolean
+  count: number
+  maxPrice: number | null
+  maxDate: string | null
+  minPrice: number | null
+  medianPrice: number | null
+}
+
+/** 장기 흐름 차트: 2006 상반기~현재 반기 요약(BANB-71 조회 함수). 요약 없는 평형은 빈 배열. */
+export async function fetchHalfSeries(areaTypeId: number, signal?: AbortSignal): Promise<HalfPoint[]> {
+  let q = db().rpc('area_type_half_series', { p_area_type_id: areaTypeId })
+  if (signal) q = q.abortSignal(signal)
+  const { data, error } = await q
+  if (error) throw new RepoError(error.message)
+  return (data ?? []).map((h) => ({
+    half: (h.year - 2006) * 2 + (h.half - 1),
+    inProgress: h.in_progress,
+    count: h.trade_count,
+    maxPrice: h.max_price,
+    maxDate: h.max_date,
+    minPrice: h.min_price,
+    medianPrice: h.median_price,
+  }))
+}
+
+/** 마지막 일일 수집 시각(명세 6절 "마지막 수집일"). 로그인 사용자만 읽을 수 있다. */
+export async function fetchLastCollectedAt(): Promise<string | null> {
+  const { data, error } = await db()
+    .from('ops_metrics')
+    .select('recorded_at')
+    .eq('job', 'trades_daily')
+    .order('recorded_at', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  if (error) throw new RepoError(error.message)
+  return data?.recorded_at ?? null
+}
+
+export interface SupplyAreaResult {
+  status: string
+  filled?: number
+  calls?: number
+}
+
+/** 공급면적 지연 수집 요청(미조회 평형이 있을 때만 화면이 부른다). 실패해도 화면은 "공급 미확인"으로 둔다. */
+export async function requestSupplyArea(complexId: number): Promise<SupplyAreaResult> {
+  const { data, error } = await db().functions.invoke<SupplyAreaResult>('supply-area', { body: { complexId } })
+  if (error) throw new RepoError(error.message)
+  return data ?? { status: 'unknown' }
+}
