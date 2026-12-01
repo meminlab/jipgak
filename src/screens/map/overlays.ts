@@ -40,12 +40,13 @@ export function markerElement(view: ComplexView, selected: boolean, onClick: () 
   return button
 }
 
-/** 클러스터: 원 + 개수 + (판정할 때) "예산 안 N". 예산 안이 하나라도 있으면 초록, 아니면 회색 */
+/** 클러스터: 원 + 개수 + (예산 안이 1개 이상일 때) "예산 안 N". 예산 안이 있으면 초록, 없으면 회색 숫자만 */
 export function clusterElement(count: number, inBudget: number | null, onClick: () => void): HTMLElement {
   const button = el('button', `cl${inBudget !== null && inBudget > 0 ? ' in' : ''}`)
   button.type = 'button'
   button.append(el('span', 'n', count.toLocaleString('ko-KR')))
-  if (inBudget !== null) button.append(el('small', '', `예산 안 ${inBudget.toLocaleString('ko-KR')}`))
+  // 예산 안이 0이면 라벨 없이 숫자만(디자인 리뷰: 회색 클러스터는 숫자만)
+  if (inBudget !== null && inBudget > 0) button.append(el('small', '', `예산 안 ${inBudget.toLocaleString('ko-KR')}`))
   button.setAttribute(
     'aria-label',
     `단지 ${count}개${inBudget !== null ? `, 예산 안 ${inBudget}개` : ''}. 눌러서 확대`,
