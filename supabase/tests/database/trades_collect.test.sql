@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(36);
+select plan(38);
 
 -- ---------------------------------------------------------------------------
 -- 시군구 시드
@@ -24,6 +24,10 @@ select ok(not has_function_privilege('authenticated', 'public.archive_trades(dat
   'authenticated 는 archive_trades 실행 불가');
 select ok(has_function_privilege('service_role', 'public.ingest_trades(text, jsonb, date)', 'execute'),
   'service_role 은 ingest_trades 실행 가능');
+select ok(has_table_privilege('service_role', 'public.sigungu_codes', 'select'),
+  'service_role 은 수집 대상 시군구 조회 가능(Edge Function)');
+select ok(has_table_privilege('service_role', 'public.ops_metrics', 'select'),
+  'service_role 은 ops_metrics 진행 상태 조회 가능(Edge Function)');
 
 -- ---------------------------------------------------------------------------
 -- ingest_trades

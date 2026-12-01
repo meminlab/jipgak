@@ -25,6 +25,11 @@
 5. 확인: `select job, recorded_at, error_count, detail->>'stopped', detail->>'remaining' from ops_metrics order by id desc limit 10;`
 6. 최초 적재가 끝나면(`trades_backfill` 에 `complete: true`) `select cron.unschedule('collect-trades-backfill');`
 
+### 운영 반영 기록 (2026-12-01)
+- 마이그레이션 `20261201000000_trades_collect`, `20261201000001_service_role_reads` 적용. `CRON_SECRET` 등록, `collect-trades` 배포(verify_jwt=false), Vault 2개 + cron 4개 등록.
+- 클라우드 프로젝트는 새 테이블을 service_role 에도 자동 GRANT 하지 않는다. 함수가 직접 읽는 `sigungu_codes`·`ops_metrics`만 별도 마이그레이션으로 열었다. 로컬도 `auto_expose_new_tables = false`로 맞춰 같은 누락을 테스트에서 잡는다.
+- 운영에서 1개월(83개 시군구, 약 2만 건)을 호출 1번에 처리해 CPU 한도 오류 없음을 확인했다. cron → pg_net → 함수 경로도 200 응답을 확인했다.
+
 ### 실데이터로 확인한 것 (2026-12-01, 로컬 전체 적재)
 - **시군구 개편:** 과거 달도 신설 코드(화성 41591~41597, 부천 41192~41196, 인천 28125·28155·28275·28290)로만 조회되고, 구 코드(41590·41190·28110·28140·28260)는 0건이다. 구 코드는 수집하지 않는다. `aptSeq` 앞자리는 구 코드가 남아 있을 수 있다(예: `41590-…`).
 - **같은 키 중복:** 같은 응답에 해제 건과 유효 건이 같은 키(평형·계약일·가격·층·동)로 함께 오는 경우가 있다(정정 재신고로 보임). 유효 건을 남긴다. 완전히 같은 행 2건(같은 층 다른 호로 보임)은 1건으로 합쳐진다. 강남구 1개월 169건 중 1건이었다. 가격 요약에는 영향이 없다.
