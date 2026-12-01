@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(53);
+select plan(56);
 
 -- ---------------------------------------------------------------------------
 -- 권한
@@ -31,6 +31,10 @@ select is(public.normalize_complex_name('아파트'), null, '남는 글자가 �
 select is(public.strip_dong_prefix('논현동한화꿈에그린', '논현동'), '한화꿈에그린', '동 이름(논현동) 떼기');
 select is(public.strip_dong_prefix('명륜아남1차', '명륜2가'), '아남1차', '동 이름 줄기(명륜) 떼기');
 select is(public.strip_dong_prefix('대치', '대치동'), null, '다 떼고 남는 글자가 없으면 null');
+select is(public.complex_name_variants('월계주공2단지', '월계동'), '{월계주공2,월계주공2단지,주공2,주공2단지}'::text[],
+  '이름 변형: 동 이름 떼기 + 숫자 뒤 차/단지 삭제');
+select ok(public.complex_name_variants('현대(6차)', '중계동') && public.complex_name_variants('중계현대6차', '중계동'),
+  '"현대(6차)"와 "중계현대6차"는 같은 이름');
 
 -- ---------------------------------------------------------------------------
 -- K-apt 저장
@@ -48,9 +52,11 @@ select is(
     {"kapt_code":"K7","name":"다른동단지","umd_code":"10300","umd_name":"개포동"},
     {"kapt_code":"K8","name":"합친단지","umd_code":"10600","umd_name":"대치동"},
     {"kapt_code":"K11","name":"대치쌍용","umd_code":"10600","umd_name":"대치동"},
+    {"kapt_code":"K12A","name":"대치주공1단지","umd_code":"10600","umd_name":"대치동"},
+    {"kapt_code":"K12B","name":"대치주공2단지","umd_code":"10600","umd_name":"대치동"},
     {"kapt_code":"","name":"코드없음"}
   ]'::jsonb),
-  11, 'upsert_kapt_list: 코드 없는 행 제외 11건');
+  13, 'upsert_kapt_list: 코드 없는 행 제외 13건');
 
 select is(public.upsert_kapt_list('11680', '[{"kapt_code":"K1","name":"은마아파트","umd_code":"10600","umd_name":"대치동"}]'::jsonb),
   1, '같은 코드는 갱신');
@@ -69,10 +75,12 @@ select is(
     {"kapt_code":"K6","is_san":false,"bonbun":12,"bubun":0},
     {"kapt_code":"K7","is_san":false,"bonbun":7,"bubun":0},
     {"kapt_code":"K8","is_san":false,"bonbun":8,"bubun":0,"households":500},
+    {"kapt_code":"K12A","is_san":false,"bonbun":556,"bubun":0},
+    {"kapt_code":"K12B","is_san":false,"bonbun":556,"bubun":0},
     {"kapt_code":"없는코드","bonbun":1}
   ]'::jsonb),
-  10, 'upsert_kapt_info: 목록에 있는 단지만 갱신');
-select is((select count(info_synced_at)::int from public.kapt_complexes), 10, 'info_synced_at 기록(정보 안 받은 K11 제외)');
+  12, 'upsert_kapt_info: 목록에 있는 단지만 갱신');
+select is((select count(info_synced_at)::int from public.kapt_complexes), 12, 'info_synced_at 기록(정보 안 받은 K11 제외)');
 
 -- ---------------------------------------------------------------------------
 -- 매칭
@@ -88,11 +96,12 @@ values
   ('T7',  '다른동단지',          '11680', '10600', '대치동', '77',    77,  0),  -- 같은 이름이 다른 동에만 → unmatched
   ('T8a', '합친단지',            '11680', '10600', '대치동', '8',     8,   0),  -- 두 단지가 K-apt 1개에 연결
   ('T8b', '합친단지(주상복합)',   '11680', '10600', '대치동', '8',     8,   0),
-  ('T11', '쌍용',               '11680', '10600', '대치동', '11',    11,  0);  -- K-apt "대치쌍용" → 동 이름 떼고 이름 매칭
+  ('T11', '쌍용',               '11680', '10600', '대치동', '11',    11,  0),  -- K-apt "대치쌍용" → 동 이름 떼고 이름 매칭
+  ('T12', '주공2',              '11680', '10600', '대치동', '556',   556, 0);  -- 지번 후보 2개 중 이름 변형이 겹치는 "대치주공2단지"
 
 select is(public.match_complexes(false) - 'changed',
-  '{"total": 10, "matched_jibun": 4, "matched_name": 3, "unmatched": 3}'::jsonb,
-  '첫 매칭: 지번 4, 이름 3, 실패 3');
+  '{"total": 11, "matched_jibun": 5, "matched_name": 3, "unmatched": 3}'::jsonb,
+  '첫 매칭: 지번 5, 이름 3, 실패 3');
 
 select is((select kapt_code || '/' || match_status from public.complexes where apt_seq = 'T1'), 'K1/matched_jibun', '지번 후보 1개 → 지번 매칭');
 select is((select kapt_code || '/' || match_status from public.complexes where apt_seq = 'T2'), 'K2B/matched_jibun', '지번 후보 여럿 → 이름 같은 후보');
@@ -101,6 +110,7 @@ select is((select kapt_code || '/' || match_status from public.complexes where a
 select is((select kapt_code || '/' || match_status from public.complexes where apt_seq = 'T5'), 'K5/matched_name', '괄호 안 글자 제거 후 이름 매칭');
 select is((select match_status from public.complexes where apt_seq = 'T6'), 'unmatched', '산 번지 ≠ 일반 번지');
 select is((select kapt_code || '/' || match_status from public.complexes where apt_seq = 'T11'), 'K11/matched_name', '동 이름 뗀 이름 매칭(대치쌍용 = 쌍용)');
+select is((select kapt_code || '/' || match_status from public.complexes where apt_seq = 'T12'), 'K12B/matched_jibun', '같은 지번 여러 후보 → 이름 변형으로 고름(주공2 = 대치주공2단지)');
 select is((select match_status from public.complexes where apt_seq = 'T7'), 'unmatched', '다른 법정동 이름은 보지 않음');
 select is((select count(*)::int from public.complexes where kapt_code = 'K8'), 2, 'K-apt 1개에 실거래 단지 2개 연결 가능');
 
@@ -131,7 +141,7 @@ select is((select kapt_code || '/' || match_status from public.complexes where a
 -- ---------------------------------------------------------------------------
 -- 좌표
 -- ---------------------------------------------------------------------------
-select is((select count(*)::int from public.complexes_to_geocode(100)), 11, '좌표 없는 단지 전부 대상');
+select is((select count(*)::int from public.complexes_to_geocode(100)), 12, '좌표 없는 단지 전부 대상');
 select is(
   (select row(g.sido_name, g.sigungu_name, g.umd_name, g.jibun, g.road_addr)::text from public.complexes_to_geocode(100) g
    join public.complexes c on c.id = g.id where c.apt_seq = 'T1'),
@@ -145,7 +155,7 @@ select is(
     jsonb_build_object('id', (select id from public.complexes where apt_seq = 'T4'), 'lat', 37.5))),
   2, 'save_geocodes: 위도만 있는 행은 무시');
 select is((select row(lat, lng)::text from public.complexes where apt_seq = 'T1'), row(37.4997::float8, 127.062::float8)::text, '좌표 저장');
-select is((select count(*)::int from public.complexes_to_geocode(100)), 9, '성공·실패한 단지는 대상에서 빠짐');
+select is((select count(*)::int from public.complexes_to_geocode(100)), 10, '성공·실패한 단지는 대상에서 빠짐');
 
 -- 실패 후 K-apt 정보가 새로 들어오면 다시 대상
 update public.complexes set geocoded_at = now() - interval '1 day' where apt_seq = 'T4';

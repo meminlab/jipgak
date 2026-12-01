@@ -136,8 +136,10 @@ comment on function public.upsert_kapt_info is 'K-apt 기본·상세 정보 저�
 --   2) 같은 법정동 안에서 정규화한 단지명이 같음 → matched_name
 --   3) 둘 다 실패 → unmatched (화면은 단지정보 "정보 없음", 실거래는 정상 표시)
 --   이름 정규화: 소문자, "아파트" 삭제, 공백·괄호·구두점 삭제(괄호 안 글자는 남김).
---   위로 안 맞으면 괄호 안 글자까지 지운 이름으로 한 번 더 비교한다(예: "신당남산타운(분양)" = "신당남산타운").
---   그래도 안 맞으면 이름 앞의 동 이름("논현동"·"논현")을 떼고 비교한다(K-apt 가 "논현쌍용", 실거래가 "쌍용"인 경우가 많음).
+--   "같은 이름" 판단은 이름 변형 집합(complex_name_variants)이 하나라도 겹치는지로 한다. 변형:
+--     괄호 안 글자 삭제("신당남산타운(분양)" = "신당남산타운"), 앞의 동 이름 떼기("논현쌍용" = "쌍용"),
+--     숫자 뒤 "차·단지" 삭제("주공2" = "월계주공2단지", "현대(6차)" = "중계현대6차").
+--   정확히 같은 이름(n1)이 있으면 그 후보를 먼저 고른다.
 --   본번 0(블록 지번 "가-" 등)은 1)을 건너뛴다.
 -- ---------------------------------------------------------------------------
 create function public.normalize_complex_name(p_name text, p_drop_bracketed boolean default false)
@@ -182,6 +184,30 @@ as $$
 $$;
 comment on function public.strip_dong_prefix is '단지명(정규화 후) 앞의 법정동 이름을 뗀다. 매칭 3번째 이름 비교용.';
 
+-- 매칭용 이름 변형 집합. 두 단지의 변형이 하나라도 같으면 같은 이름으로 본다.
+create function public.complex_name_variants(p_name text, p_umd_name text)
+returns text[]
+language sql
+immutable
+parallel safe
+set search_path = ''
+as $$
+  with b as (
+    select public.normalize_complex_name(p_name) as n1, public.normalize_complex_name(p_name, true) as n2
+  ),
+  v as (
+    select unnest(array[n1, n2, public.strip_dong_prefix(n1, p_umd_name), public.strip_dong_prefix(n2, p_umd_name)]) as x
+    from b
+  ),
+  w as (
+    select x from v
+    union
+    select nullif(regexp_replace(x, '([0-9])(차|단지)', '\1', 'g'), '') from v
+  )
+  select coalesce(array_agg(x order by x) filter (where x is not null), '{}') from w;
+$$;
+comment on function public.complex_name_variants is '단지명 비교용 변형 집합(정규화·괄호 안 삭제·동 이름 떼기·숫자 뒤 차/단지 삭제).';
+
 -- 전체 단지를 매번 다시 계산하고, 결과가 바뀐 행만 고친다(규칙을 고치면 다음 실행에 전부 반영).
 --   p_force=false 이면 아직 매칭 안 한 단지(pending)가 없을 때 아무것도 하지 않는다(일일 호출용).
 create function public.match_complexes(p_force boolean default false)
@@ -201,8 +227,7 @@ begin
   create temp table _c on commit drop as
   select c.id, c.sigungu_code, c.umd_code, c.bonbun, c.bubun, coalesce(c.jibun like '산%', false) as is_san,
          public.normalize_complex_name(c.name) as n1,
-         public.normalize_complex_name(c.name, true) as n2,
-         public.strip_dong_prefix(public.normalize_complex_name(c.name, true), c.umd_name) as n3
+         public.complex_name_variants(c.name, c.umd_name) as v
   from public.complexes c;
 
   drop table if exists pg_temp._k;
@@ -210,15 +235,14 @@ begin
   select k.kapt_code, k.sigungu_code, k.umd_code, k.bonbun, k.bubun, coalesce(k.is_san, false) as is_san,
          k.info_synced_at,
          public.normalize_complex_name(k.name) as n1,
-         public.normalize_complex_name(k.name, true) as n2,
-         public.strip_dong_prefix(public.normalize_complex_name(k.name, true), k.umd_name) as n3
+         public.complex_name_variants(k.name, k.umd_name) as v
   from public.kapt_complexes k;
 
   drop table if exists pg_temp._m;
   create temp table _m on commit drop as
   with jib as (
     select c.id, k.kapt_code,
-           (c.n1 = k.n1) as eq1, (c.n2 = k.n2) as eq2,
+           (c.n1 = k.n1) as eq1, (c.v && k.v) as eqv,
            count(*) over (partition by c.id) as n_cand
     from _c c
     join _k k on k.sigungu_code = c.sigungu_code and k.umd_code = c.umd_code
@@ -228,20 +252,20 @@ begin
   jib_pick as (
     select distinct on (id) id, kapt_code
     from jib
-    where n_cand = 1 or eq1 or eq2
-    order by id, eq1 desc, eq2 desc, kapt_code
+    where n_cand = 1 or eq1 or eqv
+    order by id, eq1 desc, eqv desc, kapt_code
   ),
   nm as (
-    select c.id, k.kapt_code, (c.n1 = k.n1) as eq1, (c.n2 = k.n2) as eq2
+    select c.id, k.kapt_code, (c.n1 = k.n1) as eq1
     from _c c
     join _k k on k.sigungu_code = c.sigungu_code and k.umd_code = c.umd_code
-             and (k.n1 = c.n1 or k.n2 = c.n2 or k.n3 = c.n3)
+             and k.v && c.v
     where not exists (select 1 from jib_pick j where j.id = c.id)
   ),
   nm_pick as (
     select distinct on (id) id, kapt_code
     from nm
-    order by id, eq1 desc, eq2 desc, kapt_code
+    order by id, eq1 desc, kapt_code
   )
   select id, kapt_code, 'matched_jibun'::text as status from jib_pick
   union all
@@ -360,6 +384,7 @@ revoke all on function public.upsert_kapt_list(text, jsonb) from public, anon, a
 revoke all on function public.upsert_kapt_info(jsonb) from public, anon, authenticated;
 revoke all on function public.match_complexes(boolean) from public, anon, authenticated;
 revoke all on function public.strip_dong_prefix(text, text) from public, anon, authenticated;
+revoke all on function public.complex_name_variants(text, text) from public, anon, authenticated;
 revoke all on function public.complexes_to_geocode(integer) from public, anon, authenticated;
 revoke all on function public.save_geocodes(jsonb) from public, anon, authenticated;
 grant execute on function public.upsert_kapt_list(text, jsonb) to service_role;
