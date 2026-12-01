@@ -13,7 +13,7 @@ insert into auth.users (id, email) values
 
 insert into public.sigungu_codes (code, sido_name, sigungu_name, is_capital_area, is_collected)
 values ('11680', '서울특별시', '강남구', true, true)
-on conflict (code) do nothing;  -- 20261127000000 시드에 이미 있음
+on conflict (code) do nothing;  -- 20261201000000_trades_collect 시드에 이미 있음
 
 insert into public.complexes (apt_seq, name, sigungu_code, umd_code, umd_name, bonbun, bubun)
 values ('11680-0001', '테스트단지', '11680', '10300', '개포동', 12, 0);

@@ -6,7 +6,8 @@ export const RTMS_ENDPOINT =
 
 export const PAGE_SIZE = 1000
 
-export type RtmsErrorKind = 'auth' | 'limit' | 'other'
+/** auth: 키 오류 / limit: 일일 한도 초과(22) / rate: 초당 요청 제한(23, 잠시 뒤 재시도) / other */
+export type RtmsErrorKind = 'auth' | 'limit' | 'rate' | 'other'
 
 export interface RtmsPage {
   ok: boolean
@@ -17,7 +18,7 @@ export interface RtmsPage {
   items: Record<string, string>[]
 }
 
-/** ingest_trades() 가 받는 행 (마이그레이션 20261127000000 의 p_rows 원소) */
+/** ingest_trades() 가 받는 행 (마이그레이션 20261201000000_trades_collect 의 p_rows 원소) */
 export interface TradeRow {
   apt_seq: string
   apt_name: string | null
@@ -101,6 +102,8 @@ export function parseRtmsResponse(xml: string): RtmsPage {
 
 export function classifyError(code: string, message: string): RtmsErrorKind {
   const m = message.toUpperCase()
+  // 23 영문 메시지(LIMITED_NUMBER_OF_SERVICE_REQUESTS_PER_SECOND_…)가 22 와 접두가 같아 먼저 판정한다.
+  if (code === '23' || m.includes('PER_SECOND') || message.includes('초당')) return 'rate'
   if (code === '22' || m.includes('LIMITED_NUMBER_OF_SERVICE_REQUESTS')) return 'limit'
   if (
     code === '30' ||

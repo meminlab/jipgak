@@ -70,6 +70,11 @@ describe('classifyError', () => {
     expect(classifyError('', 'SERVICE ACCESS DENIED ERROR')).toBe('auth')
     expect(classifyError('99', 'UNKNOWN')).toBe('other')
   })
+  it('초당 요청 제한(23)은 일일 한도(22)와 구분해 rate', () => {
+    expect(classifyError('23', '초당 서비스 요청제한 횟수 초과 에러')).toBe('rate')
+    expect(classifyError('', 'LIMITED_NUMBER_OF_SERVICE_REQUESTS_PER_SECOND_EXCEEDS_ERROR')).toBe('rate')
+    expect(classifyError('', 'LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR')).toBe('limit')
+  })
 })
 
 describe('parseDealAmount', () => {

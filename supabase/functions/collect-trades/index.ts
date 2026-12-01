@@ -5,6 +5,7 @@
 //   body { "mode": "backfill" }  최초 7년(84개월) 적재. 끊어서 여러 번 호출하면 남은 것부터 이어 받는다.
 //   선택: "codes": ["11680"], "months": ["202610"]  (특정 시군구·월만, 1개월 실측용)
 //         "budgetMs": 110000  (한 번 호출에서 쓸 시간. 무료 플랜 wall clock 150초 안)
+//         "maxItems": 25000   (한 번 호출에서 처리할 거래 수. 무료 플랜 CPU 2초 안 — 1,000건 파싱 약 13ms 실측)
 //
 // 진행 상태는 ops_metrics 에 남긴다. job = trades_daily | trades_backfill,
 //   detail = { run, done: [시군구:월…], failed: [{key, error}], stopped }
@@ -29,7 +30,14 @@ import {
 } from '../_shared/rtms.ts'
 
 const DEFAULT_BUDGET_MS = 110_000
+const DEFAULT_MAX_ITEMS = 25_000
 const FETCH_TIMEOUT_MS = 20_000
+// 초당 요청 제한(23) 대응: 호출 사이 최소 간격 + 제한에 걸리면 같은 페이지를 늘어나는 간격으로 재시도
+const MIN_CALL_INTERVAL_MS = 60
+const RATE_RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000]
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+let lastCallAt = 0
 
 class StopError extends Error {
   constructor(
@@ -57,15 +65,26 @@ async function fetchMonth(
   const rows: TradeRow[] = []
   let fetched = 0
   for (let page = 1; ; page++) {
-    counter.calls++
-    const res = await fetch(buildRtmsUrl(serviceKey, code, ym, page), {
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-    })
-    const text = await res.text()
-    if (!res.ok && !text.includes('<')) {
-      throw new Error(`HTTP ${res.status}`)
+    let parsed
+    for (let attempt = 0; ; attempt++) {
+      const wait = lastCallAt + MIN_CALL_INTERVAL_MS - Date.now()
+      if (wait > 0) await sleep(wait)
+      lastCallAt = Date.now()
+      counter.calls++
+      const res = await fetch(buildRtmsUrl(serviceKey, code, ym, page), {
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      })
+      const text = await res.text()
+      if (!res.ok && !text.includes('<')) {
+        throw new Error(`HTTP ${res.status}`)
+      }
+      parsed = parseRtmsResponse(text)
+      if (parsed.errorKind !== 'rate') break
+      if (attempt >= RATE_RETRY_DELAYS_MS.length) {
+        throw new StopError('rate', `${parsed.code} ${parsed.message}`.trim())
+      }
+      await sleep(RATE_RETRY_DELAYS_MS[attempt])
     }
-    const parsed = parseRtmsResponse(text)
     if (!parsed.ok) {
       const msg = `${parsed.code} ${parsed.message}`.trim()
       if (parsed.errorKind === 'auth' || parsed.errorKind === 'limit') throw new StopError(parsed.errorKind, msg)
@@ -94,9 +113,11 @@ Deno.serve(async (req) => {
     codes?: string[]
     months?: string[]
     budgetMs?: number
+    maxItems?: number
   }
   const mode: CollectMode = body.mode === 'backfill' ? 'backfill' : 'daily'
   const budgetMs = Math.min(Math.max(body.budgetMs ?? DEFAULT_BUDGET_MS, 5_000), 140_000)
+  const maxItems = Math.max(body.maxItems ?? DEFAULT_MAX_ITEMS, 1_000)
   const started = Date.now()
   const today = seoulToday()
   const job = mode === 'daily' ? 'trades_daily' : 'trades_backfill'
@@ -141,6 +162,10 @@ Deno.serve(async (req) => {
   const counter = { calls: 0 }
 
   for (const t of tasks) {
+    if (fetched >= maxItems) {
+      stopped = 'item_budget'
+      break
+    }
     if (Date.now() - started > budgetMs) {
       stopped = 'budget'
       break
