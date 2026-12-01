@@ -48,8 +48,9 @@ from t_ids;
 -- ---------------------------------------------------------------------------
 select tables_are('public', array[
   'sigungu_codes', 'sigungu_code_changes', 'complexes', 'area_types', 'trades_recent',
-  'trades_archive', 'policy_rules', 'user_profile', 'user_complexes', 'user_area_notes', 'ops_metrics'
-], '명세 4절 테이블 + 시군구 매핑이 모두 있다');
+  'trades_archive', 'policy_rules', 'user_profile', 'user_complexes', 'user_area_notes', 'ops_metrics',
+  'kapt_complexes'
+], '명세 4절 테이블 + 시군구 매핑 + K-apt 원본(BANB-67)이 모두 있다');
 
 select is(
   (select count(*)::int from pg_indexes where schemaname = 'public' and tablename = 'trades_recent'),

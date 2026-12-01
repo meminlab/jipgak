@@ -406,6 +406,10 @@ deno_version = 2
 [functions.collect-trades]
 verify_jwt = false
 
+# 단지 동기화 (BANB-67). collect-trades 와 같은 방식(pg_cron + x-cron-secret).
+[functions.sync-complexes]
+verify_jwt = false
+
 [analytics]
 enabled = true
 port = 55427
