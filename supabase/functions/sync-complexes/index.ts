@@ -52,16 +52,19 @@ const DEFAULT_MAX_KAPT = 400
 const DEFAULT_MAX_GEOCODE = 1_500
 const AUTO_GEOCODE_RESERVE_MS = 40_000
 const FETCH_TIMEOUT_MS = 20_000
-const KAPT_MIN_INTERVAL_MS = 60
-// 게이트웨이 04(HTTP_ERROR)는 바로 다시 보내면 대개 성공한다. 짧게 여러 번 → 그래도 안 되면 이 단지는 다음 호출로 미룬다.
+// K-apt 게이트웨이는 짧은 시간에 80회쯤 부르면 몇 분 동안 모든 요청에 04(HTTP_ERROR)를 돌려준다(2026-12-01 실측:
+// 0.3초 간격 → 80회 뒤 전부 실패 / 1초 간격 90회 → 69% 성공, 끊김 없음). 그래서 호출 간격을 1.2초 이상 둔다.
+const KAPT_MIN_INTERVAL_MS = 1_200
+// 04 는 간격을 두고 다시 보내면 대개 성공한다. 그래도 안 되면 이 단지는 다음 호출로 미룬다.
 const KAPT_TRANSIENT_RETRIES = 8
 const KAPT_RATE_RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000]
 // 연속으로 이만큼(목록·단지 합산) 못 받으면 상위 장애로 보고 이번 호출을 멈추고(stopped=upstream),
-// 다음 30분은 K-apt 단계를 건너뛴다. 장애가 몇 시간씩 이어지는 경우가 있어 호출 수 낭비를 막는다(2026-12-01 실측).
+// 다음 15분은 K-apt 단계를 건너뛴다(04 가 몇 분씩 이어지는 구간에 호출 수 낭비 방지).
 const KAPT_MAX_CONSECUTIVE_FAILURES = 3
-const KAPT_UPSTREAM_COOLDOWN_MS = 30 * 60_000
+const KAPT_UPSTREAM_COOLDOWN_MS = 15 * 60_000
 const KAPT_INFO_BATCH = 50
-const KAKAO_MIN_INTERVAL_MS = 30
+// 카카오 초당 한도는 문서에 없어 보수적으로 초당 10회. auto 의 40초 몫으로 호출 1번에 약 350단지, 하루 수만 건 여유.
+const KAKAO_MIN_INTERVAL_MS = 100
 const GEOCODE_BATCH = 100
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -136,8 +139,7 @@ async function fetchKapt(url: string): Promise<KaptEnvelope> {
     if (env.errorKind === 'transient') {
       kaptStats.transient++
       if (++transient > KAPT_TRANSIENT_RETRIES) return env
-      await sleep(Math.min(150 * transient, 1_000))
-      continue
+      continue // 다음 시도는 KAPT_MIN_INTERVAL_MS 뒤
     }
     if (env.errorKind === 'rate') {
       if (rate >= KAPT_RATE_RETRY_DELAYS_MS.length) throw new StopError('rate', `${env.code} ${env.message}`.trim())
