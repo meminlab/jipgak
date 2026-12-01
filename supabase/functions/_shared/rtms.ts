@@ -234,7 +234,14 @@ export function seoulToday(now: Date = new Date()): string {
   return kst.toISOString().slice(0, 10)
 }
 
-export function buildRtmsUrl(serviceKey: string, lawdCd: string, ym: string, pageNo: number): string {
+export function buildRtmsUrl(
+  serviceKey: string,
+  lawdCd: string,
+  ym: string,
+  pageNo: number,
+  numOfRows: number = PAGE_SIZE,
+  endpoint: string = RTMS_ENDPOINT,
+): string {
   // 공공데이터포털 "Decoding" 키를 받는다고 가정하고 한 번만 인코딩한다.
   // "Encoding" 키(이미 %xx 포함)가 들어오면 이중 인코딩되므로 먼저 디코딩한다.
   const key = /%[0-9A-Fa-f]{2}/.test(serviceKey) ? decodeURIComponent(serviceKey) : serviceKey
@@ -243,7 +250,84 @@ export function buildRtmsUrl(serviceKey: string, lawdCd: string, ym: string, pag
     LAWD_CD: lawdCd,
     DEAL_YMD: ym,
     pageNo: String(pageNo),
-    numOfRows: String(PAGE_SIZE),
+    numOfRows: String(numOfRows),
   })
-  return `${RTMS_ENDPOINT}?${q.toString()}`
+  return `${endpoint}?${q.toString()}`
+}
+
+// ---------------------------------------------------------------------------
+// 2006~2019 백필(history) — BANB-71. 원본은 반기 요약만 남기고 버린다(DB: ingest_history_trades, finalize_history_half).
+// ---------------------------------------------------------------------------
+
+/** 백필 범위(고정): 2006-01 ~ 2019-12 = 반기 0~27. 2020-01 이후는 7년 원본에서 계산한다. */
+export const HISTORY_FROM_YM = '200601'
+export const HISTORY_TO_YM = '201912'
+
+/** 하루 RTMS 호출 상한(일일 수집·7년 적재·백필 합계, 실패 호출 포함). 팀 규칙: 실제 한도(10,000)의 80%. */
+export const RTMS_DAILY_CALL_CAP = 8_000
+/** 백필 전체 호출 상한. 83개 시군구 × 168개월 = 13,944건 + 페이지 여유 56건. 넘으면 멈추고 보고한다(명세 3절 "늘리지 않음"). */
+export const HISTORY_TOTAL_CALL_CAP = 14_000
+
+/** 백필 월 목록: 최근(2019-12) → 과거(2006-01). 반기가 최근 것부터 차례로 끝나 마감할 수 있다. */
+export function historyMonths(): string[] {
+  const toIdx = (ym: string) => Number(ym.slice(0, 4)) * 12 + Number(ym.slice(4, 6)) - 1
+  const out: string[] = []
+  for (let i = toIdx(HISTORY_TO_YM); i >= toIdx(HISTORY_FROM_YM); i--) {
+    out.push(`${Math.floor(i / 12)}${String((i % 12) + 1).padStart(2, '0')}`)
+  }
+  return out
+}
+
+/** 'YYYYMM' → 반기 번호(2006 상반기 = 0). DB public.half_of() 와 같은 규칙. */
+export function halfOfYm(ym: string): number {
+  return (Number(ym.slice(0, 4)) - 2006) * 2 + (Number(ym.slice(4, 6)) >= 7 ? 1 : 0)
+}
+
+/** 반기 번호 → 그 반기 6개월('YYYYMM'). */
+export function monthsOfHalf(half: number): string[] {
+  const year = 2006 + Math.floor(half / 2)
+  const first = half % 2 === 0 ? 1 : 7
+  return Array.from({ length: 6 }, (_, i) => `${year}${String(first + i).padStart(2, '0')}`)
+}
+
+/** 모든 시군구 × 6개월이 끝났는데 아직 마감하지 않은 반기 목록(오름차순). */
+export function completedHalves(
+  codes: string[],
+  done: ReadonlySet<string>,
+  finalized: ReadonlySet<number>,
+): number[] {
+  const halves = [...new Set(historyMonths().map(halfOfYm))].sort((a, b) => a - b)
+  return halves.filter(
+    (h) => !finalized.has(h) && monthsOfHalf(h).every((ym) => codes.every((c) => done.has(taskKey(c, ym)))),
+  )
+}
+
+/** ingest_history_trades() 가 받는 행. 반기 요약에 필요한 값만 보낸다. */
+export interface HistoryRow {
+  apt_seq: string
+  exclusive_area: number
+  build_year: number | null
+  contract_date: string
+  price: number
+  floor: number | null
+  dong: string | null
+  is_cancelled: boolean
+}
+
+export function toHistoryRow(row: TradeRow): HistoryRow {
+  return {
+    apt_seq: row.apt_seq,
+    exclusive_area: row.exclusive_area,
+    build_year: row.build_year,
+    contract_date: row.contract_date,
+    price: row.price,
+    floor: row.floor,
+    dong: row.dong,
+    is_cancelled: row.cancelled_on !== null,
+  }
+}
+
+/** 서울 날짜(YYYY-MM-DD)의 0시를 ISO 시각으로. 하루 호출 수 합계의 기준. */
+export function seoulDayStartIso(today: string): string {
+  return new Date(`${today}T00:00:00+09:00`).toISOString()
 }
