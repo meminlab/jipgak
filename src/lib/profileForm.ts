@@ -76,8 +76,12 @@ export function parseManwon(text: string): number | null {
   return Number(compact.replace(/,/g, ''))
 }
 
-/** 금리 입력 정리: 숫자와 소수점 하나, 소수 둘째 자리까지. */
+/**
+ * 금리 입력 정리: 숫자와 소수점 하나, 소수 둘째 자리까지.
+ * 음수 부호가 있으면 지우지 않고 그대로 둔다 → 검증에서 저장을 막는다("-1"이 조용히 1%로 저장되던 결함, BANB-65 QA D3).
+ */
 export function formatRateInput(raw: string): string {
+  if (/[-−]/.test(raw)) return raw.replace(/\s/g, '').slice(0, 8)
   const cleaned = raw.replace(/[^\d.]/g, '')
   const [int, ...rest] = cleaned.split('.')
   const intPart = int.slice(0, 2)
