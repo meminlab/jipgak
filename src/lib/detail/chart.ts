@@ -61,3 +61,34 @@ export function priceDomain(points: readonly ChartPoint[], extra: readonly numbe
   const pad = Math.max((hi - lo) * 0.08, hi * 0.02, 500)
   return [Math.max(lo - pad, 0), hi + pad]
 }
+
+/**
+ * 장기 차트 시작점: 앞쪽 빈 반기(거래 0)는 빼고 첫 거래 반기부터 그린다(디자인 리뷰 2026-12-01).
+ * 중간의 빈 반기는 남긴다(선을 끊어 비움). 거래가 하나도 없으면 빈 배열.
+ */
+export function trimLeadingEmpty<T extends { count: number }>(items: readonly T[]): T[] {
+  const first = items.findIndex((h) => h.count > 0)
+  return first < 0 ? [] : items.slice(first)
+}
+
+/**
+ * 반기 축 라벨: 상반기 점에 "YY년"을 1·2·4년 간격 중 라벨이 3~5개 나오는 가장 촘촘한 간격으로 단다.
+ * 구간이 짧아 1년 간격으로도 3개가 안 되면 반기마다 "YY.1" / "YY.7"(최대 5개)로 단다.
+ */
+export function halfTicks(halves: readonly number[]): { index: number; text: string }[] {
+  const yy = (h: number) => String(2006 + (h >> 1)).slice(2)
+  const firstHalves = halves.map((h, index) => ({ h, index })).filter(({ h }) => h % 2 === 0)
+  for (const step of [1, 2, 4]) {
+    const picked = firstHalves.filter(({ h }) => (2006 + (h >> 1)) % step === 0)
+    if (picked.length >= 3 && picked.length <= 5) return picked.map(({ h, index }) => ({ index, text: `${yy(h)}년` }))
+  }
+  if (firstHalves.length < 3) {
+    const every = Math.ceil(halves.length / 5)
+    return halves
+      .map((h, index) => ({ h, index }))
+      .filter(({ index }) => index % every === 0)
+      .map(({ h, index }) => ({ index, text: `${yy(h)}.${h % 2 === 0 ? 1 : 7}` }))
+  }
+  // 4년 간격으로도 5개를 넘는 긴 구간(현재 범위 2006~에서는 생기지 않음): 4년 간격 그대로
+  return firstHalves.filter(({ h }) => (2006 + (h >> 1)) % 4 === 0).map(({ h, index }) => ({ index, text: `${yy(h)}년` }))
+}

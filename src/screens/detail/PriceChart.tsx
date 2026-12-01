@@ -130,18 +130,23 @@ export default function PriceChart({ points, marks = [], ticks, partialText, ari
           )
         })}
         {/* 거래 건수 막대 */}
-        {points.map((pt, i) =>
-          pt.count > 0 ? (
+        {points.map((pt, i) => {
+          if (pt.count <= 0) return null
+          // 집계·진행 중 막대는 연한 경고색 채움 + 실선 테두리, 최소 4px(건수가 적어도 깨져 보이지 않게)
+          const h = (pt.count / maxCount) * (BAR_BOTTOM - BAR_TOP)
+          const bh = pt.partial ? Math.max(h, 4) : h
+          const bw = pt.partial ? Math.max(barW, 4) : barW
+          return (
             <rect
               key={`c${i}`}
-              x={x(i) - barW / 2}
-              width={barW}
-              y={BAR_BOTTOM - (pt.count / maxCount) * (BAR_BOTTOM - BAR_TOP)}
-              height={(pt.count / maxCount) * (BAR_BOTTOM - BAR_TOP)}
+              x={x(i) - bw / 2}
+              width={bw}
+              y={BAR_BOTTOM - bh}
+              height={bh}
               className={pt.partial ? 'pc-bar partial' : 'pc-bar'}
             />
-          ) : null,
-        )}
+          )
+        })}
         {/* 고점 점 */}
         {marks.map((m) => (
           <g key={m.label} className={`pc-mark ${m.tone}`}>

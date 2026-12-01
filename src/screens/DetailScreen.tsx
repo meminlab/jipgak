@@ -12,7 +12,7 @@ import { computeNeed, displayBalance, displayNeed, isProfileReady, type BuyerPro
 import { disclaimerText, NOTICE_TEXT } from '../lib/calc/notices'
 import { buildPolicy, num, regionOf, requireRule, type Policy, type Region } from '../lib/calc/policy'
 import { areaLabel } from '../lib/detail/area'
-import type { ChartPoint } from '../lib/detail/chart'
+import { halfTicks, trimLeadingEmpty, type ChartPoint } from '../lib/detail/chart'
 import {
   changeTenths,
   formatChange,
@@ -247,26 +247,24 @@ function Header({ complex: c, todayYear }: { complex: ComplexDetail; todayYear: 
     <header className="detail-head">
       <h1>{c.name}</h1>
       <p className="caption">{[addr, approved].filter(Boolean).join(' · ')}</p>
-      <div className={noInfo ? 'card kv none' : 'card kv'}>
-        <div>
-          <b className="num">{age !== null ? `${age}년차` : '–'}</b>
-          <span>연식</span>
-        </div>
-        <div>
-          <b className="num">{c.households !== null ? c.households.toLocaleString('ko-KR') : '–'}</b>
-          <span>세대</span>
-        </div>
-        <div>
-          <b>{c.hallwayType ?? '–'}</b>
-          <span>복도유형</span>
-        </div>
-        <div>
-          <b className="num">{parking ?? '–'}</b>
-          <span>세대당 주차</span>
-        </div>
+      {/* 값이 없는 칸만 흐리게(실제 값인 연식은 그대로) — 디자인 리뷰 권장 */}
+      <div className="card kv">
+        <KvCell value={age !== null ? `${age}년차` : null} label="연식" />
+        <KvCell value={c.households !== null ? c.households.toLocaleString('ko-KR') : null} label="세대" />
+        <KvCell value={c.hallwayType} label="복도유형" />
+        <KvCell value={parking} label="세대당 주차" />
       </div>
       {noInfo && <p className="caption kv-note">단지 정보 없음 — 공동주택 단지정보(K-apt)와 연결되지 않았어요. 실거래는 정상으로 보여요.</p>}
     </header>
+  )
+}
+
+function KvCell({ value, label }: { value: string | null; label: string }) {
+  return (
+    <div>
+      <b className={value === null ? 'num none' : 'num'}>{value ?? '–'}</b>
+      <span>{label}</span>
+    </div>
   )
 }
 
@@ -678,11 +676,13 @@ function MonthlyCard({ trades, today, area }: { trades: Trade[]; today: string; 
 // ---------------------------------------------------------------------------
 
 function LongCard({ halves, area }: { halves: Load<HalfPoint[]>; area: DetailArea }) {
+  // 앞쪽 빈 반기는 빼고 첫 거래 반기부터 그린다(디자인 리뷰). 중간 빈 반기는 선을 끊어 비운다.
+  const data = halves.state === 'ready' ? trimLeadingEmpty(halves.data) : []
+  const startYear = data.length > 0 ? 2006 + (data[0].half >> 1) : null
   const body = () => {
     if (halves.state === 'loading') return <p className="caption chart-empty">불러오는 중이에요…</p>
     if (halves.state === 'error') return <p className="caption chart-empty">장기 흐름을 불러오지 못했어요.</p>
-    const data = halves.data
-    if (data.length === 0 || data.every((h) => h.count === 0)) {
+    if (data.length === 0) {
       return <p className="caption chart-empty">아직 장기 요약이 없어요.</p>
     }
     const points: ChartPoint[] = data.map((h) => ({
@@ -699,17 +699,14 @@ function LongCard({ halves, area }: { halves: Load<HalfPoint[]>; area: DetailAre
     if (area.peakPrice !== null && pi >= 0) marks.push({ index: pi, price: area.peakPrice, label: '전고점', tone: 'up' })
     const ei = at(area.earlyPeakDate)
     if (area.earlyPeakPrice !== null && ei >= 0) marks.push({ index: ei, price: area.earlyPeakPrice, label: '전전고점', tone: 'ink' })
-    const ticks = data
-      .map((h, i) => ({ h, i }))
-      .filter(({ h }) => h.half % 2 === 0 && (2006 + h.half / 2) % 4 === 2)
-      .map(({ h, i }) => ({ index: i, text: `${String(2006 + h.half / 2).slice(2)}년` }))
+    const ticks = halfTicks(data.map((h) => h.half))
     return <PriceChart points={points} marks={marks} ticks={ticks} partialText="진행 중" ariaLabel="장기 흐름 반기 차트" />
   }
   return (
     <div className="card">
       <div className="seclabel">
         <h2>장기 흐름</h2>
-        <span className="caption">2006년~ · 반기</span>
+        <span className="caption">{startYear ?? 2006}년~ · 반기</span>
       </div>
       {body()}
       <p className="caption">해제 거래 제외 · 7년 안의 반기 값은 월별 차트 6개월 값과 같아요.</p>

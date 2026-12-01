@@ -223,8 +223,7 @@ p.usage-note:only-child, .screen > .usage-note { padding: var(--s4) 0 var(--s6);
 .kv { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; text-align: center; margin-top: 12px; padding: 12px 8px; }
 .kv b { display: block; font-size: 15px; font-weight: 700; }
 .kv span { font-size: 11px; color: var(--ink-500); }
-.kv.none { box-shadow: none; background: var(--ink-100); }
-.kv.none b { color: var(--ink-400); }
+.kv b.none { color: var(--ink-400); }
 .kv-note { margin-top: 8px; line-height: 1.5; }
 .areatabs { display: flex; gap: 6px; overflow-x: auto; padding: 0 16px 12px; scrollbar-width: none; }
 .areatabs::-webkit-scrollbar { display: none; }
@@ -283,7 +282,7 @@ p.usage-note:only-child, .screen > .usage-note { padding: var(--s4) 0 var(--s6);
 .pc-line.partial { stroke-dasharray: 3 3; }
 .pc-dot { fill: var(--brand-600); }
 .pc-bar { fill: var(--ink-200); }
-.pc-bar.partial { fill: none; stroke: var(--warn); stroke-dasharray: 2 2; }
+.pc-bar.partial { fill: var(--warn-50); stroke: var(--warn); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .pc-mark circle { stroke: #fff; stroke-width: 1.5; }
 .pc-mark.up circle { fill: var(--up); }
 .pc-mark.ink circle { fill: var(--ink-700); }
