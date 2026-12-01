@@ -4,6 +4,8 @@
  */
 import type { Session } from '@supabase/supabase-js'
 import type { PolicyRuleRow } from './calc/policy'
+import type { Bounds, SigunguRow } from './map/regions'
+import type { ComplexSummary } from './map/summary'
 import type { ProfileRow, ProfileValues } from './profileForm'
 import { getSupabase } from './supabase'
 
@@ -93,4 +95,91 @@ export async function fetchPolicyRules(): Promise<PolicyRuleRow[]> {
     .select('key, region_scope, value, effective_from, effective_to, checked_on, verified')
   if (error) throw new RepoError(error.message)
   return data
+}
+
+// ---------------------------------------------------------------------------
+// 지도 (complexes · area_types · sigungu_codes, 공개 읽기). 마이그레이션 없이 PostgREST 로 읽는다.
+// ---------------------------------------------------------------------------
+
+/** PostgREST 응답 상한(Supabase 기본 1000행) 단위로 나눠 읽는다. */
+const PAGE = 1000
+
+export async function fetchSigunguCodes(): Promise<SigunguRow[]> {
+  const { data, error } = await db()
+    .from('sigungu_codes')
+    .select('code, sido_name, sigungu_name, is_capital_area, is_active, is_collected')
+    .order('code')
+  if (error) throw new RepoError(error.message)
+  return data
+}
+
+/** 한 시·군·구 단지의 법정동과 좌표(좌표 없는 단지 포함). 지역 이동·동 목록·좌표 없는 단지 수에 쓴다. */
+export async function fetchRegionComplexes(
+  sigunguCode: string,
+): Promise<{ umd_code: string | null; umd_name: string | null; lat: number | null; lng: number | null }[]> {
+  const rows: { umd_code: string | null; umd_name: string | null; lat: number | null; lng: number | null }[] = []
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await db()
+      .from('complexes')
+      .select('umd_code, umd_name, lat, lng')
+      .eq('sigungu_code', sigunguCode)
+      .order('id')
+      .range(from, from + PAGE - 1)
+    if (error) throw new RepoError(error.message)
+    rows.push(...data)
+    if (data.length < PAGE) return rows
+  }
+}
+
+const MAP_COLUMNS =
+  'id, name, lat, lng, sigungu_code, umd_name, approved_on, build_year, households, hallway_type, area_types(id, exclusive_area, supply_area, latest_price, latest_date)'
+
+/**
+ * 화면 경계 안의 좌표 있는 단지 + 평형 요약값(area_types 요약 컬럼만).
+ * maxRows 를 넘으면 truncated=true 로 돌려준다(화면은 "확대하면 더 보여요"를 띄운다).
+ */
+export async function fetchComplexesInBounds(
+  b: Bounds,
+  opts: { maxRows: number; signal?: AbortSignal },
+): Promise<{ complexes: ComplexSummary[]; truncated: boolean }> {
+  const complexes: ComplexSummary[] = []
+  for (let from = 0; from <= opts.maxRows; from += PAGE) {
+    let q = db()
+      .from('complexes')
+      .select(MAP_COLUMNS)
+      .gte('lat', b.sw.lat)
+      .lte('lat', b.ne.lat)
+      .gte('lng', b.sw.lng)
+      .lte('lng', b.ne.lng)
+      .order('id')
+      .range(from, Math.min(from + PAGE, opts.maxRows + 1) - 1)
+    if (opts.signal) q = q.abortSignal(opts.signal)
+    const { data, error } = await q
+    if (error) throw new RepoError(error.message)
+    for (const r of data) {
+      if (r.lat === null || r.lng === null) continue
+      complexes.push({
+        id: r.id,
+        name: r.name,
+        lat: r.lat,
+        lng: r.lng,
+        sigunguCode: r.sigungu_code,
+        umdName: r.umd_name,
+        approvedOn: r.approved_on,
+        buildYear: r.build_year,
+        households: r.households,
+        hallwayType: r.hallway_type,
+        areas: r.area_types.map((a) => ({
+          id: a.id,
+          exclusiveArea: Number(a.exclusive_area),
+          supplyArea: a.supply_area === null ? null : Number(a.supply_area),
+          latestPrice: a.latest_price,
+          latestDate: a.latest_date,
+        })),
+      })
+    }
+    if (data.length < PAGE) break
+  }
+  const truncated = complexes.length > opts.maxRows
+  return { complexes: truncated ? complexes.slice(0, opts.maxRows) : complexes, truncated }
 }

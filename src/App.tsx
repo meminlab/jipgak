@@ -6,6 +6,7 @@ import { readPublicEnv } from './lib/env'
 import { getSession, onSessionChange } from './lib/repo'
 import ConditionsScreen from './screens/ConditionsScreen'
 import LoginScreen from './screens/LoginScreen'
+import MapScreen from './screens/MapScreen'
 
 type Tab = 'map' | 'list' | 'conditions'
 
@@ -27,10 +28,10 @@ export default function App() {
       </main>
     )
   }
-  return <AuthGate />
+  return <AuthGate kakaoKey={env.kakaoJsKey} />
 }
 
-function AuthGate() {
+function AuthGate({ kakaoKey }: { kakaoKey: string | null }) {
   const [session, setSession] = useState<Session | null | undefined>(undefined)
 
   useEffect(() => {
@@ -53,24 +54,24 @@ function AuthGate() {
     )
   }
   if (session === null) return <LoginScreen />
-  return <Shell userId={session.user.id} />
+  return <Shell userId={session.user.id} kakaoKey={kakaoKey} />
 }
 
-function Shell({ userId }: { userId: string }) {
-  // 지도·내 단지 화면은 각 하위 이슈(BANB-68·70)에서 만든다. 지금은 내 조건이 첫 화면.
-  const [tab, setTab] = useState<Tab>('conditions')
+function Shell({ userId, kakaoKey }: { userId: string; kakaoKey: string | null }) {
+  // 지도가 첫 화면(시안: 탭 지도·내 단지·내 조건). 내 단지 목록은 BANB-70에서 만든다.
+  const [tab, setTab] = useState<Tab>('map')
   return (
     <div className="shell">
       <div className="shell-body">
-        {tab === 'conditions' ? (
-          <ConditionsScreen userId={userId} />
-        ) : (
+        {/* 지도는 탭을 옮겨도 위치·선택이 유지되도록 숨기기만 한다 */}
+        <div hidden={tab !== 'map'}>
+          <MapScreen kakaoKey={kakaoKey} active={tab === 'map'} onOpenConditions={() => setTab('conditions')} />
+        </div>
+        {tab === 'conditions' && <ConditionsScreen userId={userId} />}
+        {tab === 'list' && (
           <section className="screen">
-            <EmptyState
-              icon={tab === 'map' ? <MapIcon size={20} /> : <Star size={20} />}
-              title={tab === 'map' ? '지도는 준비 중이에요' : '내 단지 목록은 준비 중이에요'}
-            >
-              먼저 내 조건을 저장해 두면, 화면이 열리는 대로 단지마다 필요 자금을 바로 볼 수 있어요.
+            <EmptyState icon={<Star size={20} />} title="내 단지 목록은 준비 중이에요">
+              지도에서 단지를 눌러 최근가와 필요 자금을 먼저 볼 수 있어요.
             </EmptyState>
           </section>
         )}
