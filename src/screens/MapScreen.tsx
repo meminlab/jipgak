@@ -57,9 +57,12 @@ interface Props {
   onOpenConditions: () => void
   /** 요약 시트에서 단지 상세 열기(QA C-13). areaTypeId = 시트에 보이던 평형 */
   onOpenDetail: (complexId: number, areaTypeId: number | null) => void
+  userId: string
+  /** 스크랩이 바뀌면 알린다(BANB-70) */
+  onScrapChange: () => void
 }
 
-export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDetail }: Props) {
+export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDetail, userId, onScrapChange }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<KMap | null>(null)
   const overlaysRef = useRef<KCustomOverlay[]>([])
@@ -503,6 +506,9 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
 
       {selected && !guideOpen && (
         <ComplexSheet
+          key={selected.complex.id}
+          userId={userId}
+          onScrapChange={onScrapChange}
           view={selected}
           profileReady={profileReady}
           seedMoney={profile?.seedMoney ?? null}

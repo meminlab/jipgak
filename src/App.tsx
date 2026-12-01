@@ -1,11 +1,11 @@
 import type { Session } from '@supabase/supabase-js'
 import { Map as MapIcon, SlidersHorizontal, Star } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
-import { EmptyState } from './components/ui'
 import { readPublicEnv } from './lib/env'
 import { getSession, onSessionChange } from './lib/repo'
 import ConditionsScreen from './screens/ConditionsScreen'
 import DetailScreen from './screens/DetailScreen'
+import ListScreen from './screens/ListScreen'
 import LoginScreen from './screens/LoginScreen'
 import MapScreen from './screens/MapScreen'
 
@@ -59,8 +59,11 @@ function AuthGate({ kakaoKey }: { kakaoKey: string | null }) {
 }
 
 function Shell({ userId, kakaoKey }: { userId: string; kakaoKey: string | null }) {
-  // 지도가 첫 화면(시안: 탭 지도·내 단지·내 조건). 내 단지 목록은 BANB-70에서 만든다.
+  // 지도가 첫 화면(시안: 탭 지도·내 단지·내 조건).
   const [tab, setTab] = useState<Tab>('map')
+  // 스크랩이 바뀔 때마다 올려서 내 단지 목록을 다시 읽게 한다(상세가 목록 위에 덮여 있을 때)
+  const [scrapVersion, setScrapVersion] = useState(0)
+  const bumpScrap = useCallback(() => setScrapVersion((n) => n + 1), [])
   // 단지 상세는 탭 위에 덮는 푸시 화면(docs/design.md 레이아웃). 브라우저·안드로이드 뒤로 가기로 닫힌다.
   const [detail, setDetail] = useState<{ complexId: number; areaTypeId: number | null } | null>(null)
 
@@ -97,20 +100,26 @@ function Shell({ userId, kakaoKey }: { userId: string; kakaoKey: string | null }
             active={tab === 'map' && detail === null}
             onOpenConditions={() => setTab('conditions')}
             onOpenDetail={openDetail}
+            userId={userId}
+            onScrapChange={bumpScrap}
           />
         </div>
         {tab === 'conditions' && <ConditionsScreen userId={userId} />}
         {tab === 'list' && (
-          <section className="screen">
-            <EmptyState icon={<Star size={20} />} title="내 단지 목록은 준비 중이에요">
-              지도에서 단지를 눌러 최근가와 필요 자금을 먼저 볼 수 있어요.
-            </EmptyState>
-          </section>
+          <ListScreen
+            userId={userId}
+            reloadKey={scrapVersion}
+            onOpenDetail={openDetail}
+            onOpenMap={() => setTab('map')}
+            onOpenConditions={() => setTab('conditions')}
+          />
         )}
       </div>
       {detail && (
         <DetailScreen
           key={detail.complexId}
+          userId={userId}
+          onScrapChange={bumpScrap}
           complexId={detail.complexId}
           initialAreaId={detail.areaTypeId}
           onBack={closeDetail}

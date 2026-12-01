@@ -5,6 +5,7 @@
 import type { Session } from '@supabase/supabase-js'
 import { AUTH_ERROR_MESSAGES, classifyAuthError, signUpOutcome, type AuthErrorKind, type SignUpOutcome } from './authForm'
 import type { PolicyRuleRow } from './calc/policy'
+import type { AreaNote, ListItem } from './list/rows'
 import type { Bounds, SigunguRow } from './map/regions'
 import type { ComplexSummary } from './map/summary'
 import type { ProfileRow, ProfileValues } from './profileForm'
@@ -413,4 +414,157 @@ export async function requestSupplyArea(complexId: number): Promise<SupplyAreaRe
   const { data, error } = await db().functions.invoke<SupplyAreaResult>('supply-area', { body: { complexId } })
   if (error) throw new RepoError(error.message)
   return data ?? { status: 'unknown' }
+}
+
+// ---------------------------------------------------------------------------
+// 스크랩·내 단지 목록 (user_complexes · user_area_notes, RLS 본인만) — BANB-70
+// ---------------------------------------------------------------------------
+
+/** 평형별 7년 유효 거래 수(해제 제외). 스크랩 기본 평형(거래가 가장 많은 평형)에 쓴다. 행은 읽지 않고 개수만 센다. */
+export async function fetchAreaTradeCounts(areaTypeIds: readonly number[]): Promise<Map<number, number>> {
+  const entries = await Promise.all(
+    areaTypeIds.map(async (id) => {
+      const { count, error } = await db()
+        .from('trades_7y')
+        .select('area_type_id', { count: 'exact', head: true })
+        .eq('area_type_id', id)
+        .eq('is_cancelled', false)
+      if (error) throw new RepoError(error.message)
+      return [id, count ?? 0] as const
+    }),
+  )
+  return new Map(entries)
+}
+
+/** 이 평형들 중 내가 스크랩한 평형 id */
+export async function fetchScrappedAreaIds(areaTypeIds: readonly number[]): Promise<number[]> {
+  if (areaTypeIds.length === 0) return []
+  const { data, error } = await db().from('user_complexes').select('area_type_id').in('area_type_id', [...areaTypeIds])
+  if (error) throw new RepoError(error.message)
+  return data.map((r) => r.area_type_id)
+}
+
+/**
+ * 한 단지의 스크랩 평형을 고른 대로 맞춘다: add 는 넣고(이미 있으면 그대로, 중복 없음), remove 는 뺀다.
+ * 직접 입력값(user_area_notes)은 건드리지 않는다(Q14: ☆ 해제해도 보존, 다시 스크랩하면 복원).
+ */
+export async function saveScraps(userId: string, add: readonly number[], remove: readonly number[]): Promise<void> {
+  if (add.length > 0) {
+    const { error } = await db()
+      .from('user_complexes')
+      .upsert(
+        add.map((id) => ({ user_id: userId, area_type_id: id })),
+        { onConflict: 'user_id,area_type_id', ignoreDuplicates: true },
+      )
+    if (error) throw new RepoError(error.message)
+  }
+  if (remove.length > 0) {
+    const { error } = await db().from('user_complexes').delete().in('area_type_id', [...remove])
+    if (error) throw new RepoError(error.message)
+  }
+}
+
+const LIST_COLUMNS =
+  'area_type_id, created_at, area_types(id, exclusive_area, supply_area, latest_price, latest_date, min_price_6m, max_price_6m, peak_price, early_peak_price, ' +
+  'complexes(id, name, sigungu_code, approved_on, build_year, households, sigungu_codes(is_capital_area)))'
+
+interface ListDbRow {
+  area_type_id: number
+  area_types: {
+    id: number
+    exclusive_area: number
+    supply_area: number | null
+    latest_price: number | null
+    latest_date: string | null
+    min_price_6m: number | null
+    max_price_6m: number | null
+    peak_price: number | null
+    early_peak_price: number | null
+    complexes: {
+      id: number
+      name: string
+      sigungu_code: string
+      approved_on: string | null
+      build_year: number | null
+      households: number | null
+      sigungu_codes: { is_capital_area: boolean } | null
+    } | null
+  } | null
+}
+
+/** 내 단지 목록: 스크랩한 평형 + 단지 정보 + 평형별 직접 입력값 */
+export async function fetchMyList(): Promise<{ items: ListItem[]; notes: Map<number, AreaNote> }> {
+  const items: ListItem[] = []
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await db()
+      .from('user_complexes')
+      .select(LIST_COLUMNS)
+      .order('created_at', { ascending: false })
+      .range(from, from + PAGE - 1)
+    if (error) throw new RepoError(error.message)
+    for (const r of data as unknown as ListDbRow[]) {
+      const a = r.area_types
+      const c = a?.complexes
+      if (!a || !c) continue
+      items.push({
+        areaTypeId: a.id,
+        complexId: c.id,
+        complexName: c.name,
+        sigunguCode: c.sigungu_code,
+        isCapitalArea: c.sigungu_codes?.is_capital_area ?? true,
+        approvedOn: c.approved_on,
+        buildYear: c.build_year,
+        households: c.households,
+        exclusiveArea: Number(a.exclusive_area),
+        supplyArea: a.supply_area === null ? null : Number(a.supply_area),
+        latestPrice: a.latest_price,
+        latestDate: a.latest_date,
+        minPrice6m: a.min_price_6m,
+        maxPrice6m: a.max_price_6m,
+        peakPrice: a.peak_price,
+        earlyPeakPrice: a.early_peak_price,
+      })
+    }
+    if (data.length < PAGE) break
+  }
+  const notes = new Map<number, AreaNote>()
+  if (items.length > 0) {
+    const { data, error } = await db()
+      .from('user_area_notes')
+      .select('area_type_id, rooms, bathrooms, supply_area, memo')
+      .in('area_type_id', items.map((i) => i.areaTypeId))
+    if (error) throw new RepoError(error.message)
+    for (const n of data) notes.set(n.area_type_id, noteFromDb(n))
+  }
+  return { items, notes }
+}
+
+function noteFromDb(n: { rooms: number | null; bathrooms: number | null; supply_area: number | null; memo: string | null }): AreaNote {
+  return {
+    rooms: n.rooms,
+    bathrooms: n.bathrooms,
+    supplyArea: n.supply_area === null ? null : Number(n.supply_area),
+    memo: n.memo,
+  }
+}
+
+/** 평형별 직접 입력 저장(방·화장실·공급면적·메모). 빈 값은 null. */
+export async function saveAreaNote(userId: string, areaTypeId: number, note: AreaNote): Promise<AreaNote> {
+  const { data, error } = await db()
+    .from('user_area_notes')
+    .upsert(
+      {
+        user_id: userId,
+        area_type_id: areaTypeId,
+        rooms: note.rooms,
+        bathrooms: note.bathrooms,
+        supply_area: note.supplyArea,
+        memo: note.memo,
+      },
+      { onConflict: 'user_id,area_type_id' },
+    )
+    .select('rooms, bathrooms, supply_area, memo')
+    .single()
+  if (error) throw new RepoError(error.message)
+  return noteFromDb(data)
 }

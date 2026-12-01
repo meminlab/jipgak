@@ -395,3 +395,81 @@ table.tr .r { text-align: right; }
 table.tr tr.cancel td { color: var(--ink-400); }
 table.tr tr.cancel s { text-decoration: line-through; }
 .btn.more { height: 44px; font-size: 14px; margin-top: 12px; }
+
+/* ---------- 내 단지 목록 (시안 3-list, BANB-70) ---------- */
+.list .appbar h1 .count { font-size: 15px; font-weight: 600; color: var(--ink-500); margin-left: 2px; }
+.sortrow { display: flex; gap: 6px; overflow-x: auto; margin: 0 calc(-1 * var(--s4)); padding: 0 var(--s4) 10px; scrollbar-width: none; }
+.sortrow::-webkit-scrollbar { display: none; }
+.sortrow .chip { min-height: 40px; flex: none; }
+.chip.on { background: var(--ink-900); border-color: var(--ink-900); color: #fff; }
+.list-sub { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 8px; }
+.list-sub .caption b { color: var(--ink-900); font-weight: 700; }
+.mini-toggle { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; color: var(--ink-500); flex: none; min-height: 44px; }
+.mini-toggle.disabled { color: var(--ink-400); }
+.list-cta { margin-bottom: 10px; }
+.list-cta .btn { margin-top: 4px; }
+.list > .notice { margin-bottom: 10px; font-size: 13px; }
+.list > .disclaimer { margin-top: 12px; }
+.lcards { list-style: none; display: flex; flex-direction: column; gap: 10px; }
+.lcard { background: var(--surface); border-radius: var(--r-md); box-shadow: var(--sh-card); padding: 14px 16px; }
+.lcard.editing { box-shadow: 0 0 0 2px var(--brand-600); }
+.lcard.none .name, .lcard.none .meta { opacity: 0.75; }
+.lcard .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.lcard .who { min-width: 0; }
+.lcard .name { font-size: 16px; font-weight: 700; line-height: 1.35; }
+.lname { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-align: left; min-height: 32px; word-break: keep-all; }
+.lcard .meta { font-size: 12px; color: var(--ink-500); margin-top: 2px; line-height: 1.5; }
+.lcard .top .badge { flex: none; }
+.lcard .need { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; margin-top: 10px; }
+.lcard .need .amt { flex: 1; min-width: 0; }
+.lcard .need .right { text-align: right; flex: none; }
+.nw { white-space: nowrap; }
+.lcard .bal { font-size: 14px; font-weight: 700; }
+.bal.short { color: var(--short); }
+.bal.enough { color: var(--brand-700); }
+.lcard .facts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; font-size: 12px; color: var(--ink-700); margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--ink-100); }
+.lcard .facts > span { white-space: nowrap; flex: none; }
+.lcard .facts b { font-weight: 600; }
+.facts b.down { color: var(--down); }
+.facts b.up { color: var(--up); }
+.facts b.danger { color: var(--danger); }
+.editable { display: inline-flex; align-items: center; min-height: 32px; min-width: 20px; justify-content: center; background: none; border: 0; padding: 0 2px; font-size: 12px; font-weight: 600; color: var(--ink-900); text-decoration: underline dashed var(--ink-400); text-underline-offset: 4px; }
+.editable.blank { color: var(--brand-600); text-decoration-color: var(--brand-600); }
+.lnote { font-size: 12px; margin-top: 2px; }
+.lcard .memo { display: block; width: 100%; margin-top: 6px; padding: 8px 10px; border: 0; border-radius: var(--r-sm); background: var(--ink-100); font-size: 13px; color: var(--ink-700); text-align: left; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
+.lmemo { margin-top: 2px; font-size: 12px; min-height: 36px; }
+.inline-edit { margin-top: 10px; padding: 12px; border-radius: var(--r-sm); background: var(--ink-100); display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; }
+.inline-edit .span2 { grid-column: 1 / 3; }
+.inline-edit .input { height: 44px; padding: 0 12px; gap: 6px; }
+.inline-edit .input input { font-size: 16px; }
+.inline-edit .memo-input { height: auto; min-height: 44px; align-items: flex-start; padding: 10px 12px; }
+.memo-input textarea { flex: 1; min-width: 0; border: 0; outline: 0; resize: vertical; background: transparent; font: inherit; font-size: 16px; line-height: 1.4; color: var(--ink-900); }
+.memo-input .inline-label { padding-top: 1px; }
+.edit-actions { display: flex; align-items: center; gap: 8px; }
+.edit-actions .grow { flex: 1; }
+.btn.text.danger { color: var(--danger); width: auto; padding: 0 4px; }
+.edit-actions .btn.small { height: 40px; }
+
+/* ---------- ☆ 스크랩 ---------- */
+.iconbtn.star { color: var(--ink-700); }
+.iconbtn.star.on svg { fill: #ffc53d; stroke: #ffc53d; }
+.iconbtn.star:disabled { opacity: 0.4; cursor: progress; }
+.detail-bar { justify-content: space-between; }
+.sheet-acts { display: flex; align-items: center; gap: 0; margin: -6px -10px 0 0; flex: none; }
+.sheet-head .sheet-acts .iconbtn { margin: 0; }
+.modal { position: fixed; z-index: 30; inset: 0; background: rgba(20, 24, 28, 0.4); display: flex; align-items: flex-end; justify-content: center; }
+.modal-sheet { width: 100%; max-width: 480px; max-height: 85dvh; overflow-y: auto; background: var(--surface); border-radius: var(--r-lg) var(--r-lg) 0 0; box-shadow: var(--sh-sheet); padding: 8px 16px calc(16px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 8px; outline: none; }
+.modal-sheet .grab { align-self: center; }
+.modal-sheet .sheet-head .iconbtn { margin: -6px -10px 0 0; }
+.scrap-list { list-style: none; display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.scrap-opt { width: 100%; min-height: 56px; display: flex; align-items: center; gap: 12px; padding: 8px 12px; border: 1px solid var(--ink-200); border-radius: var(--r-md); background: var(--surface); text-align: left; }
+.scrap-opt.on { border-color: var(--brand-600); background: var(--brand-50); }
+.scrap-opt .box { width: 22px; height: 22px; border-radius: 6px; border: 2px solid var(--ink-300); display: grid; place-items: center; flex: none; color: #fff; }
+.scrap-opt.on .box { background: var(--brand-600); border-color: var(--brand-600); }
+.scrap-opt .txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.scrap-opt .txt b { font-size: 15px; }
+.scrap-opt .txt .caption { font-size: 12px; }
+.scrap-opt .price { font-size: 14px; font-weight: 700; flex: none; }
+.scrap-actions { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.scrap-actions .btn.primary { flex: 1; }
+.scrap-actions .btn.primary:disabled { cursor: not-allowed; }

@@ -3,10 +3,10 @@
  *   헤더 / 평형 탭 / 기준가 구간·최근 1건·전고점·전전고점 / 이 평형 살 각?(LTV·DSR·필요 자금) /
  *   월별 실거래 차트(7년) / 장기 흐름 차트(2006~, 반기) / 실거래 표(7년, 해제 취소선)
  * 계산은 lib/detail·lib/calc 의 순수 함수, 데이터는 lib/repo 만 쓴다.
- * 스크랩(☆)은 BANB-70 범위라 여기에는 없다.
+ * 스크랩(☆)은 BANB-70: 오른쪽 위 ☆ → 평형 선택 시트(ScrapSheet).
  */
 import { AlertCircle, Ban, ChevronDown, ChevronLeft, FileX, Info, Wallet } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Disclaimer, EmptyState } from '../components/ui'
 import { computeNeed, displayBalance, displayNeed, isProfileReady, type BuyerProfile, type NeedResult } from '../lib/calc/engine'
 import { disclaimerText, NOTICE_TEXT } from '../lib/calc/notices'
@@ -40,13 +40,18 @@ import {
   type HalfPoint,
 } from '../lib/repo'
 import PriceChart, { type ChartMark } from './detail/PriceChart'
+import ScrapSheet, { StarButton, type ScrapArea } from './ScrapSheet'
+import useScrapState from './useScrapState'
 
 interface Props {
+  userId: string
   complexId: number
   /** 지도 요약 시트에서 보던 평형(없으면 가장 최근에 거래된 평형) */
   initialAreaId?: number | null
   onBack: () => void
   onOpenConditions: () => void
+  /** 스크랩이 바뀌면 알린다(내 단지 목록 다시 읽기) */
+  onScrapChange: () => void
 }
 
 function seoulToday(): string {
@@ -71,7 +76,7 @@ function defaultArea(areas: DetailArea[], initial: number | null | undefined): n
 
 type Load<T> = { state: 'loading' } | { state: 'error' } | { state: 'ready'; data: T }
 
-export default function DetailScreen({ complexId, initialAreaId, onBack, onOpenConditions }: Props) {
+export default function DetailScreen({ userId, complexId, initialAreaId, onBack, onOpenConditions, onScrapChange }: Props) {
   const [today] = useState(seoulToday)
   const [detail, setDetail] = useState<Load<ComplexDetail | null>>({ state: 'loading' })
   const [retry, setRetry] = useState(0)
@@ -81,6 +86,17 @@ export default function DetailScreen({ complexId, initialAreaId, onBack, onOpenC
   const [policy, setPolicy] = useState<Policy | null | undefined>(undefined)
   const [profile, setProfile] = useState<BuyerProfile | null | undefined>(undefined)
   const [lastCollected, setLastCollected] = useState<string | null>(null)
+  const [scrapOpen, setScrapOpen] = useState(false)
+  const loaded = detail.state === 'ready' ? detail.data : null
+  const scrapAreas = useMemo<ScrapArea[] | null>(
+    () =>
+      loaded
+        ? loaded.areas.map((a) => ({ id: a.id, exclusiveArea: a.exclusiveArea, supplyArea: a.supplyArea, latestPrice: a.latestPrice }))
+        : null,
+    [loaded],
+  )
+  const areaIds = useMemo(() => (scrapAreas && scrapAreas.length > 0 ? scrapAreas.map((a) => a.id) : null), [scrapAreas])
+  const [scrapped, setScrapped] = useScrapState(areaIds)
 
   // 1) 단지 + 평형 (App 이 단지마다 key 를 바꿔 새로 그리므로 complexId 는 바뀌지 않는다)
   useEffect(() => {
@@ -175,7 +191,25 @@ export default function DetailScreen({ complexId, initialAreaId, onBack, onOpenC
   const region = policy ? regionOf(policy, c.sigunguCode, c.isCapitalArea) : null
 
   return (
-    <DetailFrame onBack={onBack}>
+    <DetailFrame
+      onBack={onBack}
+      action={c.areas.length > 0 ? <StarButton scrapped={(scrapped?.length ?? 0) > 0} disabled={scrapped === null} onClick={() => setScrapOpen(true)} /> : null}
+    >
+      {scrapOpen && scrapAreas && scrapped && (
+        <ScrapSheet
+          userId={userId}
+          complexId={c.id}
+          complexName={c.name}
+          areas={scrapAreas}
+          scrapped={scrapped}
+          onClose={() => setScrapOpen(false)}
+          onSaved={(ids) => {
+            setScrapped(ids)
+            setScrapOpen(false)
+            onScrapChange()
+          }}
+        />
+      )}
       <Header complex={c} todayYear={Number(today.slice(0, 4))} />
       {c.areas.length > 0 ? (
         <>
@@ -223,13 +257,14 @@ export default function DetailScreen({ complexId, initialAreaId, onBack, onOpenC
   )
 }
 
-function DetailFrame({ onBack, children }: { onBack: () => void; children: React.ReactNode }) {
+function DetailFrame({ onBack, action, children }: { onBack: () => void; action?: ReactNode; children: ReactNode }) {
   return (
     <section className="detail" aria-label="단지 상세">
       <div className="detail-bar">
-        <button type="button" className="iconbtn" onClick={onBack} aria-label="지도로 돌아가기">
+        <button type="button" className="iconbtn" onClick={onBack} aria-label="뒤로 가기">
           <ChevronLeft aria-hidden size={24} strokeWidth={1.75} />
         </button>
+        {action && <span className="detail-act">{action}</span>}
       </div>
       {children}
     </section>
