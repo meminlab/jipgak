@@ -1,0 +1,67 @@
+## 단지 동기화·매칭·좌표 운영 (BANB-67)
+
+명세 3절의 단지정보(K-apt)·단지 연결·좌표를 어떻게 돌리는지 정리한다. 값(키·비밀)은 이 문서·커밋·댓글에 쓰지 않는다.
+
+### 구성
+| 무엇 | 어디 | 하는 일 |
+|---|---|---|
+| `sync-complexes` Edge Function | `supabase/functions/sync-complexes` | K-apt 동기화 → 매칭 → 카카오 좌표 변환 (`auto` 모드가 세 단계를 차례로) |
+| 응답 해석(순수 함수) | `supabase/functions/_shared/kapt.ts`, `kakao.ts` | K-apt JSON·게이트웨이 오류 분류, 지번 읽기, 주차 합산 / 카카오 주소 후보·응답 해석. 단위 테스트 있음 |
+| DB | `supabase/migrations/20261202000000_complex_sync.sql` | `kapt_complexes`(K-apt 원본) + `upsert_kapt_list` / `upsert_kapt_info` / `match_complexes` / `complexes_to_geocode` / `save_geocodes` (service_role 전용) |
+| cron | `supabase/scripts/schedule_sync_complexes.sql` | 10분마다 `auto` (할 일이 없으면 바로 끝남) |
+
+### 사용하는 API (2026-12-01 실제 응답으로 확인)
+| 용도 | 엔드포인트 | 호출 수 |
+|---|---|---|
+| 단지 목록 | `AptListService4/getSigunguAptList4?sigunguCode=` (JSON) | 시군구 83개 × 1쪽 = 월 83회 |
+| 기본 정보 | `AptBasisInfoServiceV5/getAphusBassInfoV5?kaptCode=` | 단지마다 월 1회 (수도권 10,255개) |
+| 상세 정보(주차) | `AptBasisInfoServiceV5/getAphusDtlInfoV5?kaptCode=` | 단지마다 월 1회 |
+| 좌표 | 카카오 `v2/local/search/address.json` (`analyze_type=exact`) | 단지당 1회(후보 주소 최대 4개) |
+- 이전 버전(`AptListService2·3`, `AptBasisInfoServiceV3·V4`)은 "서비스가 없거나 폐기됨"(12)이다.
+- K-apt 시군구 코드는 신설 코드(화성 41591~41597, 부천 41192~41196, 인천 28125·28155·28275·28290)로만 조회되고, 구 코드는 0건이다. 실거래와 같다.
+
+### 필드
+| complexes 컬럼 | K-apt 필드 |
+|---|---|
+| `approved_on` 사용승인일 | 기본 `kaptUsedate` (YYYYMMDD) |
+| `households` 세대수 | 기본 `kaptdaCnt` (0이면 `hoCnt`) |
+| `buildings` 동수 | 기본 `kaptDongCnt` |
+| `hallway_type` 복도유형 | 기본 `codeHallNm` (계단식/복도식/혼합식/기타) |
+| `parking_spaces` 주차 | **상세 `kaptdPcnt`(지상) + `kaptdPcntu`(지하)** — 문자열 숫자, 둘 다 비면 null |
+| `builder` 시공사 | 기본 `kaptBcompany` |
+| (매칭용) 지번 | 기본 `kaptAddr` "… 대치동 316 은마"에서 읽음. 본번만 있으면 "73-" 형태 |
+| (좌표용) 도로명 | 기본 `doroJuso` |
+- **방·화장실 수 필드는 없다.** 기본·상세 응답 전체 필드를 확인했다. 면적 관련은 `kaptMparea60/85/135/136`(면적 구간별 세대수)과 `privArea`(전용면적 합계)뿐이다. 명세대로 직접 입력한다.
+
+### 매칭 규칙 (`match_complexes`)
+1. 같은 법정동(시군구+읍면동 코드) + 같은 본번·부번(산 번지 구분) → `matched_jibun`. 후보가 여럿이면 정규화한 이름이 같은 후보.
+2. 같은 법정동 안에서 정규화한 단지명이 같음 → `matched_name`
+3. 실패 → `unmatched`
+- 정규화: 소문자, "아파트" 삭제, 공백·괄호·구두점 삭제(괄호 안 글자는 남김). 그래도 안 맞으면 괄호 안 글자까지 지우고 한 번 더 비교한다(예: "신당남산타운(분양)").
+- 본번 0(인천 등 블록 지번 "가-")은 1)을 건너뛴다.
+- 매번 전체를 다시 계산하고 바뀐 행만 고친다(1.3만 단지 0.3초). 규칙을 고치면 다음 실행에 전부 반영된다.
+- K-apt 정보를 받은 호출마다 바로 매칭한다. 동기화가 며칠 걸려도 받은 단지부터 단지정보가 채워진다. 새 실거래 단지(pending)는 10분마다 매칭된다.
+- 정규화 3단계(괄호 안 삭제, 동 이름 떼기)는 명세의 "공백·아파트·괄호 제거"를 넓힌 개발 판단이다. 실데이터에서 이름만으로 맞는 비율이 26% → 38%로 올랐다(지번 정보 없이 측정).
+- K-apt 1개에 실거래 단지 여러 개가 연결될 수 있다(실거래가 한 단지를 aptSeq 여러 개로 나누는 경우). 그래서 `complexes.kapt_code` 유니크를 풀었다.
+
+### 오류 처리
+- **K-apt 게이트웨이 오류 04(HTTP_ERROR)가 매우 잦다.** 2026-12-01 실측: 호출의 절반 이상이 04였고, 몇 분씩 전부 04인 구간이 여러 번 있었다. 같은 요청을 다시 보내면 대개 성공한다.
+  - 한 요청은 최대 8번 다시 보낸다. 그래도 안 되면 그 단지는 다음 호출로 미룬다.
+  - 연속 3건(목록·단지 합산)을 못 받으면 상위 장애로 보고 멈추고(`stopped=upstream`), 30분 동안 K-apt 단계를 건너뛴다.
+- 한도 초과(22)·인증 오류(20·30~32·12)는 멈추고 그날(서울 기준)은 다시 시도하지 않는다. 카카오 401/403·429도 같다.
+- 04 실패 호출이 일일 한도(개발계정 10,000건)에 세어지는지는 공공데이터포털이 밝히지 않는다. 한도에 걸리면 `ops_metrics`에 `stopped=limit`으로 남고 다음 날 이어진다.
+
+### 진행 상태 보기
+```sql
+select job, recorded_at, error_count, detail->>'run' run, detail->>'stopped' stopped,
+       detail->>'info_saved' saved, detail->>'calls' calls, detail->>'transient_errors' e04, detail->'match' match
+from ops_metrics where job in ('kapt_sync', 'complex_match', 'geocode') order by id desc limit 20;
+
+select match_status, count(*), count(lat) as with_coords from complexes group by 1;
+```
+
+### 처음 배포 (QA 통과 후, 머지 직전)
+1. 마이그레이션 적용: `supabase db push` (운영 DB)
+2. 함수 배포: `supabase functions deploy sync-complexes` (`DATA_GO_KR_KEY`·`KAKAO_REST_KEY`·`CRON_SECRET`은 이미 등록됨)
+3. Vault 비밀 1개(`sync_complexes_url`) 등록 후 `supabase/scripts/schedule_sync_complexes.sql` 실행
+4. 첫 달 동기화가 끝나면(`kapt_sync` 에 `complete: true`) 위 쿼리로 매칭률·좌표 성공률을 본다.
