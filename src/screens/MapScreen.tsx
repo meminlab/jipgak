@@ -55,9 +55,11 @@ interface Props {
   /** 지도 탭이 보이는지(숨겨져 있다 돌아오면 크기 재계산·내 조건 다시 읽기) */
   active: boolean
   onOpenConditions: () => void
+  /** 요약 시트에서 단지 상세 열기(QA C-13). areaTypeId = 시트에 보이던 평형 */
+  onOpenDetail: (complexId: number, areaTypeId: number | null) => void
 }
 
-export default function MapScreen({ kakaoKey, active, onOpenConditions }: Props) {
+export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDetail }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<KMap | null>(null)
   const overlaysRef = useRef<KCustomOverlay[]>([])
@@ -508,6 +510,7 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions }: Props)
           todayYear={todayYear}
           onClose={() => setSelectedId(null)}
           onOpenConditions={onOpenConditions}
+          onOpenDetail={() => onOpenDetail(selected.complex.id, selected.rep?.id ?? null)}
         />
       )}
 

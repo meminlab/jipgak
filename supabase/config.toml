@@ -410,6 +410,10 @@ verify_jwt = false
 [functions.sync-complexes]
 verify_jwt = false
 
+# 공급면적 지연 수집 (BANB-69). 단지 상세 화면이 로그인 사용자 JWT 로 부른다.
+[functions.supply-area]
+verify_jwt = true
+
 [analytics]
 enabled = true
 port = 55427

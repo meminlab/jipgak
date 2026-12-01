@@ -1,10 +1,11 @@
 import type { Session } from '@supabase/supabase-js'
 import { Map as MapIcon, SlidersHorizontal, Star } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { EmptyState } from './components/ui'
 import { readPublicEnv } from './lib/env'
 import { getSession, onSessionChange } from './lib/repo'
 import ConditionsScreen from './screens/ConditionsScreen'
+import DetailScreen from './screens/DetailScreen'
 import LoginScreen from './screens/LoginScreen'
 import MapScreen from './screens/MapScreen'
 
@@ -60,12 +61,43 @@ function AuthGate({ kakaoKey }: { kakaoKey: string | null }) {
 function Shell({ userId, kakaoKey }: { userId: string; kakaoKey: string | null }) {
   // 지도가 첫 화면(시안: 탭 지도·내 단지·내 조건). 내 단지 목록은 BANB-70에서 만든다.
   const [tab, setTab] = useState<Tab>('map')
+  // 단지 상세는 탭 위에 덮는 푸시 화면(docs/design.md 레이아웃). 브라우저·안드로이드 뒤로 가기로 닫힌다.
+  const [detail, setDetail] = useState<{ complexId: number; areaTypeId: number | null } | null>(null)
+
+  useEffect(() => {
+    const onPop = (e: PopStateEvent) => {
+      const s = e.state as { jipgakDetail?: { complexId: number; areaTypeId: number | null } } | null
+      setDetail(s?.jipgakDetail ?? null)
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
+
+  const openDetail = useCallback((complexId: number, areaTypeId: number | null) => {
+    const next = { complexId, areaTypeId }
+    window.history.pushState({ jipgakDetail: next }, '')
+    setDetail(next)
+  }, [])
+  const closeDetail = useCallback(() => {
+    if ((window.history.state as { jipgakDetail?: unknown } | null)?.jipgakDetail) window.history.back()
+    else setDetail(null)
+  }, [])
+  const openConditions = useCallback(() => {
+    closeDetail()
+    setTab('conditions')
+  }, [closeDetail])
+
   return (
     <div className="shell">
       <div className="shell-body">
         {/* 지도는 탭을 옮겨도 위치·선택이 유지되도록 숨기기만 한다 */}
         <div hidden={tab !== 'map'}>
-          <MapScreen kakaoKey={kakaoKey} active={tab === 'map'} onOpenConditions={() => setTab('conditions')} />
+          <MapScreen
+            kakaoKey={kakaoKey}
+            active={tab === 'map' && detail === null}
+            onOpenConditions={() => setTab('conditions')}
+            onOpenDetail={openDetail}
+          />
         </div>
         {tab === 'conditions' && <ConditionsScreen userId={userId} />}
         {tab === 'list' && (
@@ -76,7 +108,16 @@ function Shell({ userId, kakaoKey }: { userId: string; kakaoKey: string | null }
           </section>
         )}
       </div>
-      <nav className="tabbar" aria-label="화면">
+      {detail && (
+        <DetailScreen
+          key={detail.complexId}
+          complexId={detail.complexId}
+          initialAreaId={detail.areaTypeId}
+          onBack={closeDetail}
+          onOpenConditions={openConditions}
+        />
+      )}
+      <nav className="tabbar" aria-label="화면" hidden={detail !== null}>
         {TABS.map(({ id, label, Icon }) => (
           <button
             key={id}

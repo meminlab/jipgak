@@ -1,10 +1,19 @@
 /** 마커를 누르면 나오는 요약 시트(docs/design.md "바텀시트"): 단지·연식·최근가·필요 자금·부족/여유 */
-import { X } from 'lucide-react'
+import { ChevronRight, X } from 'lucide-react'
 import { Disclaimer } from '../../components/ui'
 import { displayBalance, displayNeed } from '../../lib/calc/engine'
 import { disclaimerText, NOTICE_TEXT } from '../../lib/calc/notices'
-import { ageYears, formatTradeDate, markerAreaLabel, type ComplexView } from '../../lib/map/summary'
+import { ageYears, formatTradeDate, pyeongOf, type AreaSummary, type ComplexView } from '../../lib/map/summary'
 import { formatManwon } from '../../lib/money'
+
+/**
+ * 시트의 평형 표기. 마커("전용 85㎡")와 달리 전용을 소수 둘째 자리까지 보여준다.
+ * 같은 단지의 84.79㎡·84.98㎡ 평형이 둘 다 "전용 85㎡"로 보여 구분되지 않던 문제(BANB-68 → BANB-69).
+ */
+function sheetAreaLabel(a: AreaSummary): string {
+  const ex = `전용 ${a.exclusiveArea.toFixed(2)}㎡`
+  return a.supplyArea !== null ? `${pyeongOf(a.supplyArea)}평 · ${ex}` : ex
+}
 
 interface Props {
   view: ComplexView
@@ -15,6 +24,8 @@ interface Props {
   todayYear: number
   onClose: () => void
   onOpenConditions: () => void
+  /** 단지 상세 열기(시안: 시트를 누르면 상세) */
+  onOpenDetail: () => void
 }
 
 export default function ComplexSheet({
@@ -25,6 +36,7 @@ export default function ComplexSheet({
   todayYear,
   onClose,
   onOpenConditions,
+  onOpenDetail,
 }: Props) {
   const { complex, rep, need } = view
   const age = ageYears(complex.approvedOn, complex.buildYear, todayYear)
@@ -40,7 +52,11 @@ export default function ComplexSheet({
       <div className="grab" aria-hidden />
       <div className="sheet-head">
         <div>
-          <h2 className="sheet-title">{complex.name}</h2>
+          <h2 className="sheet-title">
+            <button type="button" className="sheet-title-btn" onClick={onOpenDetail}>
+              {complex.name}
+            </button>
+          </h2>
           <p className="caption">{meta.length > 0 ? meta.join(' · ') : '단지 정보 없음'}</p>
         </div>
         <button type="button" className="iconbtn" onClick={onClose} aria-label="요약 닫기">
@@ -53,7 +69,7 @@ export default function ComplexSheet({
           <div className="sheet-nums">
             <div>
               <p className="caption">
-                {markerAreaLabel(rep)} 최근 거래 · {formatTradeDate(rep.latestDate, todayYear)}
+                {sheetAreaLabel(rep)} 최근 거래 · {formatTradeDate(rep.latestDate, todayYear)}
               </p>
               <p className="money-m">{formatManwon(rep.latestPrice)}</p>
             </div>
@@ -85,6 +101,9 @@ export default function ComplexSheet({
       ) : (
         <p className="caption sheet-hint">7년간 거래가 없어 필요 자금을 계산하지 않아요.</p>
       )}
+      <button type="button" className="btn secondary sheet-detail" onClick={onOpenDetail}>
+        단지 상세 보기 <ChevronRight aria-hidden size={18} strokeWidth={1.75} />
+      </button>
     </section>
   )
 }

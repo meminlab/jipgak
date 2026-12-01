@@ -306,6 +306,9 @@ isOneToOne: false
               "half": number,"in_progress": boolean,"max_date": string,"max_price": number,"median_price": number,"min_price": number,"period_start": string,"trade_count": number,"year": number
             }[]
                            },
+"claim_supply_area_target":
+{ Args: { "p_complex_id": number }; Returns: Json
+                           },
 "complex_name_variants":
 { Args: { "p_name": string,"p_umd_name": string }; Returns: (string)[]
                            },
@@ -364,6 +367,9 @@ isOneToOne: false
                            },
 "save_geocodes":
 { Args: { "p_rows": Json }; Returns: number
+                           },
+"save_supply_areas":
+{ Args: { "p_complex_id": number,"p_results": Json }; Returns: number
                            },
 "strip_dong_prefix":
 { Args: { "p_name": string,"p_umd_name": string }; Returns: string
