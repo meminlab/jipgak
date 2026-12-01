@@ -1,4 +1,4 @@
-/** 내 조건 화면(명세 2절, 시안 4-conditions). user_profile 에 저장한다. */
+/** 내 조건 화면(명세 2절, 시안 4-conditions). user_profile 에 저장한다. 맨 아래 DB 사용량(명세 7절, BANB-71). */
 import { LogOut } from 'lucide-react'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Banner, Disclaimer, MoneyField, Segmented, Toggle } from '../components/ui'
@@ -15,7 +15,8 @@ import {
   type ProfileForm,
   type ProfileRow,
 } from '../lib/profileForm'
-import { fetchPolicyRules, fetchProfile, saveProfile, signOut } from '../lib/repo'
+import { dbUsageView } from '../lib/dbUsage'
+import { fetchDbUsage, fetchPolicyRules, fetchProfile, saveProfile, signOut } from '../lib/repo'
 
 const HOUSE_OPTIONS = [
   { value: 0, label: '무주택' },
@@ -31,6 +32,11 @@ type Load =
   | { state: 'loading' }
   | { state: 'error'; message: string }
   | { state: 'ready'; row: ProfileRow | null; regulationDate: string | null; defaultRate: number | null }
+
+type Usage =
+  | { state: 'loading' }
+  | { state: 'error' }
+  | { state: 'ready'; usage: { bytes: number; recordedAt: string } | null }
 
 type Save = { state: 'idle' } | { state: 'saving' } | { state: 'saved' } | { state: 'error'; message: string }
 
@@ -59,6 +65,57 @@ async function loadConditions(): Promise<Load> {
   } catch {
     return { state: 'error', message: '내 조건을 불러오지 못했어요. 연결을 확인하고 다시 시도해 주세요.' }
   }
+}
+
+/** DB 사용량: ops_metrics 최신값. 실패해도 내 조건 입력은 그대로 쓸 수 있게 따로 불러온다. */
+function DbUsage() {
+  const [usage, setUsage] = useState<Usage>({ state: 'loading' })
+  useEffect(() => {
+    let alive = true
+    fetchDbUsage()
+      .then((u) => alive && setUsage({ state: 'ready', usage: u }))
+      .catch(() => alive && setUsage({ state: 'error' }))
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  if (usage.state === 'loading') return null
+  if (usage.state === 'error' || usage.usage === null) {
+    return (
+      <p className="usage-note">
+        {usage.state === 'error' ? 'DB 사용량을 불러오지 못했어요.' : 'DB 사용량 기록이 아직 없어요.'}
+      </p>
+    )
+  }
+  const v = dbUsageView(usage.usage.bytes, usage.usage.recordedAt)
+  return (
+    <div className={`usage ${v.level}`}>
+      <div className="usage-row">
+        <span id="db-usage-label">DB 사용량</span>
+        <span>
+          <b>{v.mb.toLocaleString('ko-KR')} MB</b> / 500MB
+        </span>
+      </div>
+      <div
+        className="usage-bar"
+        role="meter"
+        aria-labelledby="db-usage-label"
+        aria-valuemin={0}
+        aria-valuemax={500}
+        aria-valuenow={v.mb}
+        aria-valuetext={`${v.mb}MB / 500MB`}
+      >
+        <div style={{ width: `${v.percent}%` }} />
+      </div>
+      {v.message && (
+        <p className="usage-msg" role="status">
+          {v.message}
+        </p>
+      )}
+      <p className="usage-note">{v.recordedLabel}</p>
+    </div>
+  )
 }
 
 export default function ConditionsScreen({ userId }: { userId: string }) {
@@ -279,6 +336,8 @@ export default function ConditionsScreen({ userId }: { userId: string }) {
           <Disclaimer>{disclaimerText(load.regulationDate)}</Disclaimer>
         </form>
       )}
+
+      {load.state !== 'loading' && <DbUsage />}
     </section>
   )
 }

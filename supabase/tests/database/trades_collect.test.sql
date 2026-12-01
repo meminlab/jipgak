@@ -85,7 +85,10 @@ select results_eq(
   $$values (170000, date '2026-09-20', 170000, 170000), (228000, date '2026-08-10', 228000, 228000)$$,
   '요약값: 해제 거래 제외, 6개월(2026-05-28~) 범위');
 
-select ok((select bool_and(peak_price is null) from public.area_types), '전고점은 건드리지 않음(BANB-71)');
+select results_eq(
+  $$select peak_price, peak_date, early_peak_price from public.area_types order by exclusive_area$$,
+  $$values (170000, date '2026-09-20', null::integer), (228000, date '2026-08-10', null::integer)$$,
+  '전고점(2013~)은 반기 요약에서 계산, 해제 거래 제외(BANB-71). 2006~2012 거래 없으면 전전고점 null');
 
 -- ---------------------------------------------------------------------------
 -- archive_trades
@@ -99,14 +102,21 @@ do $$ begin perform public.ingest_trades('11680', jsonb_build_array(
   jsonb_build_object('apt_seq','11680-1','exclusive_area',84.97,'contract_date','2019-12-01','price',151000,'floor',2,'is_direct',false,'dong','101')
 ), date '2026-11-27'); end $$;
 
+-- 2019 하반기(반기 27)는 7년 원본이 6개월 다 남지 않은 고정 반기다. 백필이 끝난 상태를 흉내 내 요약을 넣어 둔다(BANB-71).
+--   요약이 없으면 archive_trades 는 7년 넘은 원본을 지우지 않는다(area_type_halves.test.sql D-61).
+update public.area_type_halves x
+set stats = public.pack_half_stats(27::smallint, 2, 151000, date '2019-12-01', 150000, 150500) || x.stats
+from public.area_types a
+where a.id = x.area_type_id and a.exclusive_area = 84.97;
+
 create temp table t_before on commit drop as
 select area_type_id, contract_date, price, floor, is_direct, is_cancelled
 from public.trades_7y where contract_date >= date '2019-12-01';
 
 select is(
   public.archive_trades(date '2026-11-27') - 'recent_from' - 'keep_from',
-  '{"moved_trades": 3, "deleted_archive_rows": 0, "trimmed_archive_rows": 0, "latest_refreshed": 0}'::jsonb,
-  '24개월 지난 3건 이관(84개월 밖 1건은 버림)');
+  '{"moved_trades": 4, "deleted_archive_rows": 0, "trimmed_archive_rows": 1, "kept_without_summary": 0, "latest_refreshed": 0}'::jsonb,
+  '24개월 지난 4건 이관, 84개월 밖 1건은 반기 요약이 있어 배열에서 잘라냄(BANB-71)');
 
 select is((select min(contract_date) from public.trades_recent), date '2025-01-03',
   'recent 에는 2024-12 이후만 남음');
@@ -135,7 +145,7 @@ select is(
 -- 한 달 뒤(2027-01): 2019년 행 삭제, 2020-01 이후만 남음 / 2025-01 거래가 이관됨
 select is(
   public.archive_trades(date '2027-01-05') - 'recent_from' - 'keep_from',
-  '{"moved_trades": 1, "deleted_archive_rows": 1, "trimmed_archive_rows": 0, "latest_refreshed": 0}'::jsonb,
+  '{"moved_trades": 1, "deleted_archive_rows": 1, "trimmed_archive_rows": 0, "kept_without_summary": 0, "latest_refreshed": 0}'::jsonb,
   '2027-01 기준: 2025-01 이관, 2019년 행 삭제');
 
 -- 경계 연도 일부만 잘림: 2027-04 기준 keep_from = 2020-05-01 → 2020-01-10 은 빠지고 2020-05-10 만 남음
@@ -144,6 +154,8 @@ select id, 2020, array[
   public.pack_archived_trade(date '2020-01-10', 160000, 3::smallint, false, false),
   public.pack_archived_trade(date '2020-05-10', 161000, 3::smallint, false, false)]
 from public.area_types where exclusive_area = 59.99;
+-- 실제로는 이 원본이 7년 동안 원본 반기로 요약돼 있었다. 2020 상반기(반기 28)가 원본 반기였던 날짜로 요약을 만든다(BANB-71).
+do $$ begin perform public.refresh_area_type_summary(array(select id from public.area_types where exclusive_area = 59.99), date '2026-12-01'); end $$;
 
 select is(
   public.archive_trades(date '2027-04-01') ->> 'trimmed_archive_rows', '1', '경계 연도 원소만 잘라냄');
@@ -187,7 +199,7 @@ select results_eq(
   $$values (100000, 100000)$$, '(b) 2026-12-01 기준 6개월 10억~10억');
 do $$ begin perform public.ingest_trades('11680', jsonb_build_array(
   jsonb_build_object('apt_seq','11680-7','exclusive_area',59.00,'contract_date','2020-03-01','price',50000,'floor',2,'is_direct',false,'dong','1')
-), date '2027-01-15'); end $$;
+), date '2026-12-01'); end $$;  -- 2020 상반기가 원본 반기인 날짜로 적재해 반기 요약이 생기게 한다(BANB-71)
 do $$ begin perform public.archive_trades(date '2027-01-15'); end $$;
 select ok(public.refresh_6m_window(date '2027-01-15') >= 1, '(b) 일일 재계산이 창이 빈 평형을 갱신');
 select results_eq(
