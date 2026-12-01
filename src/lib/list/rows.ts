@@ -265,6 +265,13 @@ export const MEMO_MAX = 1000
 export const COUNT_MAX = 20
 export const SUPPLY_MAX = 9999.99
 
+/** DB char_length 와 같은 글자 수(코드 포인트). 이모지 1개 = 1자(UTF-16 length 는 2) */
+export function charLength(text: string): number {
+  let n = 0
+  for (const _ of text) n++
+  return n
+}
+
 export function noteForm(note: AreaNote | null): NoteForm {
   return {
     rooms: note?.rooms != null ? String(note.rooms) : '',
@@ -308,7 +315,8 @@ export function validateNote(form: NoteForm, allowSupply: boolean, keepSupply: n
     if (supply === 'invalid') errors.supplyArea = '0보다 큰 ㎡ 값(소수 둘째 자리까지)으로 넣어 주세요'
   }
   const memo = form.memo.trim()
-  if (memo.length > MEMO_MAX) errors.memo = `메모는 ${MEMO_MAX.toLocaleString('ko-KR')}자까지 쓸 수 있어요 (지금 ${memo.length.toLocaleString('ko-KR')}자)`
+  const memoLen = charLength(memo)
+  if (memoLen > MEMO_MAX) errors.memo = `메모는 ${MEMO_MAX.toLocaleString('ko-KR')}자까지 쓸 수 있어요 (지금 ${memoLen.toLocaleString('ko-KR')}자)`
   if (Object.keys(errors).length > 0) return { ok: false, errors }
   return {
     ok: true,

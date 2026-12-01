@@ -15,6 +15,7 @@ import { formatChange } from '../lib/detail/stats'
 import {
   budgetRows,
   buildRow,
+  charLength,
   COUNT_MAX,
   isSortKey,
   MEMO_MAX,
@@ -488,7 +489,7 @@ function NoteEditor({
     }
   }
 
-  const memoLen = form.memo.trim().length
+  const memoLen = charLength(form.memo.trim())
   const supplyPreview = (() => {
     const n = Number(form.supplyArea)
     return allowSupply && form.supplyArea.trim() !== '' && Number.isFinite(n) && n > 0 ? `= ${Math.round(n / 3.3058)}평` : null

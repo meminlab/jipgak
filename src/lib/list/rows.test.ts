@@ -6,6 +6,7 @@ import { formatChange } from '../detail/stats'
 import {
   budgetRows,
   buildRow,
+  charLength,
   defaultScrapArea,
   noteForm,
   scrapDiff,
@@ -274,6 +275,12 @@ describe('defaultScrapArea — 스크랩 기본 평형(E-01, E-02)', () => {
   })
 })
 
+describe('charLength', () => {
+  it('코드 포인트로 센다', () => {
+    expect(charLength('🏠a한')).toBe(3)
+  })
+})
+
 describe('validateNote — 직접 입력(E-08, E-10, E-11)', () => {
   const form = (over: Partial<ReturnType<typeof noteForm>> = {}) => ({ ...noteForm(null), ...over })
 
@@ -312,6 +319,14 @@ describe('validateNote — 직접 입력(E-08, E-10, E-11)', () => {
     expect(r.ok).toBe(false)
     if (!r.ok) expect(r.errors.memo).toBe('메모는 1,000자까지 쓸 수 있어요 (지금 1,001자)')
     expect(validateNote(form({ memo: 'a'.repeat(1000) }), false, null).ok).toBe(true)
+  })
+
+  it('메모 글자 수는 DB char_length 기준: 이모지 600개(UTF-16 1,200) 허용, 1,001개 거부 (QA 경미 결함)', () => {
+    expect(validateNote(form({ memo: '🏠'.repeat(600) }), false, null).ok).toBe(true)
+    expect(validateNote(form({ memo: '🏠'.repeat(1000) }), false, null).ok).toBe(true)
+    const r = validateNote(form({ memo: '🏠'.repeat(1001) }), false, null)
+    expect(r.ok).toBe(false)
+    if (!r.ok) expect(r.errors.memo).toContain('지금 1,001자')
   })
 
   it('공급면적 0·음수·소수 셋째 자리·10000 → 거부', () => {
