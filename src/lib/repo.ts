@@ -94,3 +94,20 @@ export async function fetchPolicyRules(): Promise<PolicyRuleRow[]> {
   if (error) throw new RepoError(error.message)
   return data
 }
+
+// ---------------------------------------------------------------------------
+// DB 사용량 (ops_metrics 최신값, 로그인 사용자 읽기) — BANB-71
+// ---------------------------------------------------------------------------
+
+export async function fetchDbUsage(): Promise<{ bytes: number; recordedAt: string } | null> {
+  const { data, error } = await db()
+    .from('ops_metrics')
+    .select('db_size_bytes, recorded_at')
+    .not('db_size_bytes', 'is', null)
+    .order('recorded_at', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  if (error) throw new RepoError(error.message)
+  if (!data || data.db_size_bytes === null) return null
+  return { bytes: Number(data.db_size_bytes), recordedAt: data.recorded_at }
+}

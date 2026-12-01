@@ -22,16 +22,36 @@ export type Database = {
           }
         },"public": {
           Tables: {
-            "area_types": {
+            "area_type_halves": {
                   Row: {
-                    "complex_id": number,"exclusive_area": number,"id": number,"latest_date": string | null,"latest_price": number | null,"max_price_6m": number | null,"min_price_6m": number | null,"peak_date": string | null,"peak_price": number | null,"summary_updated_at": string | null,"supply_area": number | null,"supply_area_checked_at": string | null,"supply_area_source": string | null
+                    "area_type_id": number,"stats": (number)[]
                   }
                   ComputedFields: never
                   Insert: {
-                    "complex_id": number,"exclusive_area": number,"id"?: never,"latest_date"?: string | null,"latest_price"?: number | null,"max_price_6m"?: number | null,"min_price_6m"?: number | null,"peak_date"?: string | null,"peak_price"?: number | null,"summary_updated_at"?: string | null,"supply_area"?: number | null,"supply_area_checked_at"?: string | null,"supply_area_source"?: string | null
+                    "area_type_id": number,"stats": (number)[]
                   }
                   Update: {
-                    "complex_id"?: number,"exclusive_area"?: number,"id"?: never,"latest_date"?: string | null,"latest_price"?: number | null,"max_price_6m"?: number | null,"min_price_6m"?: number | null,"peak_date"?: string | null,"peak_price"?: number | null,"summary_updated_at"?: string | null,"supply_area"?: number | null,"supply_area_checked_at"?: string | null,"supply_area_source"?: string | null
+                    "area_type_id"?: number,"stats"?: (number)[]
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "area_type_halves_area_type_id_fkey"
+      columns: ["area_type_id"]
+isOneToOne: true
+      referencedRelation: "area_types"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"area_types": {
+                  Row: {
+                    "complex_id": number,"early_peak_date": string | null,"early_peak_price": number | null,"exclusive_area": number,"id": number,"latest_date": string | null,"latest_price": number | null,"max_price_6m": number | null,"min_price_6m": number | null,"peak_date": string | null,"peak_price": number | null,"summary_updated_at": string | null,"supply_area": number | null,"supply_area_checked_at": string | null,"supply_area_source": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "complex_id": number,"early_peak_date"?: string | null,"early_peak_price"?: number | null,"exclusive_area": number,"id"?: never,"latest_date"?: string | null,"latest_price"?: number | null,"max_price_6m"?: number | null,"min_price_6m"?: number | null,"peak_date"?: string | null,"peak_price"?: number | null,"summary_updated_at"?: string | null,"supply_area"?: number | null,"supply_area_checked_at"?: string | null,"supply_area_source"?: string | null
+                  }
+                  Update: {
+                    "complex_id"?: number,"early_peak_date"?: string | null,"early_peak_price"?: number | null,"exclusive_area"?: number,"id"?: never,"latest_date"?: string | null,"latest_price"?: number | null,"max_price_6m"?: number | null,"min_price_6m"?: number | null,"peak_date"?: string | null,"peak_price"?: number | null,"summary_updated_at"?: string | null,"supply_area"?: number | null,"supply_area_checked_at"?: string | null,"supply_area_source"?: string | null
                   }
                   Relationships: [
                     {
@@ -44,18 +64,38 @@ isOneToOne: false
                   ]
                 },"complexes": {
                   Row: {
-                    "approved_on": string | null,"apt_seq": string | null,"bonbun": number | null,"bubun": number | null,"build_year": number | null,"builder": string | null,"buildings": number | null,"created_at": string,"hallway_type": string | null,"households": number | null,"id": number,"jibun": string | null,"kapt_code": string | null,"kapt_synced_at": string | null,"lat": number | null,"lng": number | null,"match_status": string,"name": string,"parking_spaces": number | null,"sigungu_code": string,"umd_code": string | null,"umd_name": string | null,"updated_at": string
+                    "approved_on": string | null,"apt_seq": string | null,"bonbun": number | null,"bubun": number | null,"build_year": number | null,"builder": string | null,"buildings": number | null,"created_at": string,"geocoded_at": string | null,"hallway_type": string | null,"households": number | null,"id": number,"jibun": string | null,"kapt_code": string | null,"kapt_synced_at": string | null,"lat": number | null,"lng": number | null,"match_status": string,"name": string,"parking_spaces": number | null,"sigungu_code": string,"umd_code": string | null,"umd_name": string | null,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "approved_on"?: string | null,"apt_seq"?: string | null,"bonbun"?: number | null,"bubun"?: number | null,"build_year"?: number | null,"builder"?: string | null,"buildings"?: number | null,"created_at"?: string,"hallway_type"?: string | null,"households"?: number | null,"id"?: never,"jibun"?: string | null,"kapt_code"?: string | null,"kapt_synced_at"?: string | null,"lat"?: number | null,"lng"?: number | null,"match_status"?: string,"name": string,"parking_spaces"?: number | null,"sigungu_code": string,"umd_code"?: string | null,"umd_name"?: string | null,"updated_at"?: string
+                    "approved_on"?: string | null,"apt_seq"?: string | null,"bonbun"?: number | null,"bubun"?: number | null,"build_year"?: number | null,"builder"?: string | null,"buildings"?: number | null,"created_at"?: string,"geocoded_at"?: string | null,"hallway_type"?: string | null,"households"?: number | null,"id"?: never,"jibun"?: string | null,"kapt_code"?: string | null,"kapt_synced_at"?: string | null,"lat"?: number | null,"lng"?: number | null,"match_status"?: string,"name": string,"parking_spaces"?: number | null,"sigungu_code": string,"umd_code"?: string | null,"umd_name"?: string | null,"updated_at"?: string
                   }
                   Update: {
-                    "approved_on"?: string | null,"apt_seq"?: string | null,"bonbun"?: number | null,"bubun"?: number | null,"build_year"?: number | null,"builder"?: string | null,"buildings"?: number | null,"created_at"?: string,"hallway_type"?: string | null,"households"?: number | null,"id"?: never,"jibun"?: string | null,"kapt_code"?: string | null,"kapt_synced_at"?: string | null,"lat"?: number | null,"lng"?: number | null,"match_status"?: string,"name"?: string,"parking_spaces"?: number | null,"sigungu_code"?: string,"umd_code"?: string | null,"umd_name"?: string | null,"updated_at"?: string
+                    "approved_on"?: string | null,"apt_seq"?: string | null,"bonbun"?: number | null,"bubun"?: number | null,"build_year"?: number | null,"builder"?: string | null,"buildings"?: number | null,"created_at"?: string,"geocoded_at"?: string | null,"hallway_type"?: string | null,"households"?: number | null,"id"?: never,"jibun"?: string | null,"kapt_code"?: string | null,"kapt_synced_at"?: string | null,"lat"?: number | null,"lng"?: number | null,"match_status"?: string,"name"?: string,"parking_spaces"?: number | null,"sigungu_code"?: string,"umd_code"?: string | null,"umd_name"?: string | null,"updated_at"?: string
                   }
                   Relationships: [
                     {
       foreignKeyName: "complexes_sigungu_code_fkey"
+      columns: ["sigungu_code"]
+isOneToOne: false
+      referencedRelation: "sigungu_codes"
+      referencedColumns: ["code"]
+    }
+                  ]
+                },"kapt_complexes": {
+                  Row: {
+                    "addr": string | null,"approved_on": string | null,"bonbun": number | null,"bubun": number | null,"builder": string | null,"buildings": number | null,"hallway_type": string | null,"households": number | null,"info_synced_at": string | null,"is_san": boolean | null,"kapt_code": string,"listed_at": string,"name": string,"parking_spaces": number | null,"road_addr": string | null,"sigungu_code": string,"umd_code": string | null,"umd_name": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "addr"?: string | null,"approved_on"?: string | null,"bonbun"?: number | null,"bubun"?: number | null,"builder"?: string | null,"buildings"?: number | null,"hallway_type"?: string | null,"households"?: number | null,"info_synced_at"?: string | null,"is_san"?: boolean | null,"kapt_code": string,"listed_at"?: string,"name": string,"parking_spaces"?: number | null,"road_addr"?: string | null,"sigungu_code": string,"umd_code"?: string | null,"umd_name"?: string | null
+                  }
+                  Update: {
+                    "addr"?: string | null,"approved_on"?: string | null,"bonbun"?: number | null,"bubun"?: number | null,"builder"?: string | null,"buildings"?: number | null,"hallway_type"?: string | null,"households"?: number | null,"info_synced_at"?: string | null,"is_san"?: boolean | null,"kapt_code"?: string,"listed_at"?: string,"name"?: string,"parking_spaces"?: number | null,"road_addr"?: string | null,"sigungu_code"?: string,"umd_code"?: string | null,"umd_name"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "kapt_complexes_sigungu_code_fkey"
       columns: ["sigungu_code"]
 isOneToOne: false
       referencedRelation: "sigungu_codes"
@@ -144,6 +184,26 @@ isOneToOne: false
                   Relationships: [
                     {
       foreignKeyName: "trades_archive_area_type_id_fkey"
+      columns: ["area_type_id"]
+isOneToOne: false
+      referencedRelation: "area_types"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"trades_history_staging": {
+                  Row: {
+                    "area_type_id": number,"contract_date": string,"dong": string | null,"floor": number | null,"is_cancelled": boolean,"price": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "area_type_id": number,"contract_date": string,"dong"?: string | null,"floor"?: number | null,"is_cancelled": boolean,"price": number
+                  }
+                  Update: {
+                    "area_type_id"?: number,"contract_date"?: string,"dong"?: string | null,"floor"?: number | null,"is_cancelled"?: boolean,"price"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "trades_history_staging_area_type_id_fkey"
       columns: ["area_type_id"]
 isOneToOne: false
       referencedRelation: "area_types"
@@ -241,20 +301,83 @@ isOneToOne: false
             "archive_trades":
 { Args: { "p_today"?: string }; Returns: Json
                            },
+"area_type_half_series":
+{ Args: { "p_area_type_id": number,"p_today"?: string }; Returns: {
+              "half": number,"in_progress": boolean,"max_date": string,"max_price": number,"median_price": number,"min_price": number,"period_start": string,"trade_count": number,"year": number
+            }[]
+                           },
+"complex_name_variants":
+{ Args: { "p_name": string,"p_umd_name": string }; Returns: (string)[]
+                           },
+"complexes_to_geocode":
+{ Args: { "p_limit"?: number }; Returns: {
+              "bonbun": number,"id": number,"jibun": string,"kapt_addr": string,"road_addr": string,"sido_name": string,"sigungu_code": string,"sigungu_name": string,"umd_name": string
+            }[]
+                           },
+"finalize_history_half":
+{ Args: { "p_half": number,"p_today"?: string }; Returns: Json
+                           },
+"half_of":
+{ Args: { "p_date": string }; Returns: number
+                           },
+"half_start":
+{ Args: { "p_half": number }; Returns: string
+                           },
+"ingest_history_trades":
+{ Args: { "p_rows": Json }; Returns: Json
+                           },
 "ingest_trades":
 { Args: { "p_rows": Json,"p_sigungu_code": string,"p_today"?: string }; Returns: Json
                            },
 "log_ops_metric":
 { Args: { "p_detail"?: Json,"p_error_count"?: number,"p_fetched_count"?: number,"p_job": string,"p_upserted_count"?: number }; Returns: number
                            },
+"match_complexes":
+{ Args: { "p_force"?: boolean }; Returns: Json
+                           },
+"normalize_complex_name":
+{ Args: { "p_drop_bracketed"?: boolean,"p_name": string }; Returns: string
+                           },
 "pack_archived_trade":
 { Args: { "p_contract_date": string,"p_floor": number,"p_is_cancelled": boolean,"p_is_direct": boolean,"p_price": number }; Returns: number
+                           },
+"pack_half_stats":
+{ Args: { "p_count": number,"p_half": number,"p_max_date": string,"p_max_price": number,"p_median_price": number,"p_min_price": number }; Returns: (number)[]
+                           },
+"raw_half_from":
+{ Args: { "p_today": string }; Returns: number
+                           },
+"rebuild_area_type_halves":
+{ Args: { "p_today"?: string }; Returns: Json
                            },
 "refresh_6m_window":
 { Args: { "p_today"?: string }; Returns: number
                            },
+"refresh_area_type_halves":
+{ Args: { "p_area_type_ids": (number)[],"p_today"?: string }; Returns: number
+                           },
+"refresh_area_type_peaks":
+{ Args: { "p_area_type_ids": (number)[] }; Returns: number
+                           },
 "refresh_area_type_summary":
 { Args: { "p_area_type_ids": (number)[],"p_today"?: string }; Returns: number
+                           },
+"save_geocodes":
+{ Args: { "p_rows": Json }; Returns: number
+                           },
+"strip_dong_prefix":
+{ Args: { "p_name": string,"p_umd_name": string }; Returns: string
+                           },
+"unpack_half_stats":
+{ Args: { "p_stats": (number)[] }; Returns: {
+              "half_no": number,"max_date": string,"max_price": number,"median_price": number,"min_price": number,"trade_count": number
+            }[]
+                           },
+"upsert_kapt_info":
+{ Args: { "p_rows": Json }; Returns: number
+                           },
+"upsert_kapt_list":
+{ Args: { "p_rows": Json,"p_sigungu_code": string }; Returns: number
                            }
           }
           Enums: {

@@ -61,6 +61,13 @@ describe('금액 입력', () => {
     expect(formatRateInput('4..2567')).toBe('4.25')
     expect(formatRateInput('a4%')).toBe('4')
   })
+  it('음수 부호는 지우지 않고 남겨 저장을 막는다(BANB-65 QA D3 이관 결함)', () => {
+    expect(formatRateInput('-1')).toBe('-1')
+    expect(formatRateInput('-')).toBe('-')
+    const r = validateForm({ ...EMPTY_FORM, seedMoney: '1', interestRate: formatRateInput('-1') })
+    expect(r.ok).toBe(false)
+    if (!r.ok) expect(r.errors.interestRate).toBe('0~20% 사이, 소수 둘째 자리까지 입력해 주세요')
+  })
 })
 
 describe('주택 수와 생애최초 (Q10)', () => {

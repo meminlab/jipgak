@@ -44,4 +44,61 @@
 | 테이블 | `trades_recent` 45MB / `trades_archive` 21MB / `area_types` 7.6MB(60,874) / `complexes` 3.8MB(18,795) |
 | DB 전체 | 압축 후 94MB, 적재 직후 135MB(이관 과정에서 생긴 빈 공간. autovacuum 이 재사용) |
 - 300MB 기준 안이라 명세 4절의 줄이는 방법은 적용하지 않는다. 보관 기간이 7년으로 고정이라 이후에도 비슷하게 유지될 것으로 본다.
-- `ops_metrics.db_size_bytes`에 호출마다 DB 용량이 남는다. 화면 표시와 350MB 경고는 BANB-71이 맡는다.
+- `ops_metrics.db_size_bytes`에 호출마다 DB 용량이 남는다. 내 조건 화면 맨 아래에 최신값을 "N MB / 500MB"로 보여 주고, 350MB(70%)를 넘으면 주황 경고, 450MB(90%)를 넘으면 빨강으로 바뀐다. MB = 1,000,000바이트, 경계는 초과 기준(BANB-64 Q17)(BANB-71).
+
+## 반기 요약·전고점·전전고점 (BANB-71)
+
+명세 v0.4 4·5·7절. 마이그레이션 `20261203000000_area_type_halves.sql`.
+
+### 구성
+| 무엇 | 하는 일 |
+|---|---|
+| `area_type_halves` | 평형 1행. `stats int[]`에 거래가 있는 반기만 반기마다 int 4개 `[meta, 최고가, 최저가, 중앙값]`. meta = 건수·최고가 계약일·반기 번호. 공개 읽기 |
+| `area_types.peak_*` / `early_peak_*` | 전고점(2013~) / 전전고점(2006~2012). 반기 요약에서 계산, 해제 제외, 같은 가격이면 먼저 도달한 날짜 |
+| `refresh_area_type_summary()` | (교체) 기존 요약 + 원본 반기 재계산 + 고점. `ingest_trades`가 바뀐 평형마다 부르므로 일일 수집·해제가 자동 반영된다 |
+| `rebuild_area_type_halves()` | 전체 평형의 원본 반기·고점 재계산. 배포 직후 1회 |
+| `archive_trades()` | (교체) 7년 넘은 원본은 그 반기 요약이 있을 때만 지운다. 없으면 남기고 `kept_without_summary`로 보고 |
+| `area_type_half_series(평형 id)` | 장기 차트 조회(공개). 2006 상반기~현재 반기, 거래 없는 반기는 건수 0·가격 null, 진행 중 반기 표시 |
+| `collect-trades` `{"mode":"history"}` | 2006-01~2019-12 백필. 반기의 83개 시군구 × 6개월을 다 받으면 `finalize_history_half()`가 요약만 남기고 임시 보관분(`trades_history_staging`)을 지운다 |
+
+- **원본 반기와 고정 반기:** 7년 보관 시작일(이번 달 1일 − 83개월)부터 6개월이 다 남은 첫 반기(`raw_half_from`, 2026-12 기준 2020 상반기)부터는 원본에서 다시 계산한다. 그 앞 반기는 저장된 값을 그대로 쓴다(백필 값, 또는 원본이 지워지기 전 마지막 계산값). 두 차트 값 맞춤 대상은 원본 반기다(Q22).
+- **일일 갱신 범위:** 바뀐 평형의 원본 반기 14개 안팎을 다시 계산한다. 거래가 바뀌지 않은 반기는 값이 그대로 나온다. 1개월치 평형 11,647개를 한 번에 갱신하는 데 1.6초가 걸렸다(로컬, 운영 데이터 사본).
+
+### 백필 실행 조건 (함수가 스스로 확인)
+1. 7년 적재 완료(`trades_backfill` run=init `complete`). 기존 평형에만 매칭하므로 평형이 다 만들어진 뒤에 돈다.
+2. 오늘(서울) 일일 수집 완료. 일일 수집 호출을 먼저 확보한다.
+3. 오늘 RTMS 호출 합계(일일·7년 적재·백필, 실패 포함) < 8,000. 한도에 닿으면 그 호출에서 멈추고 다음 날 이어 받는다.
+4. 백필 누적 호출 < 14,000(83 × 168 = 13,944 + 여유 56). 페이지가 2쪽 이상인 달이 많아 넘으면 멈추고 보고한다. `pageSize`로 한 페이지 행 수를 늘릴 수 있다(기본 1,000).
+
+- 매칭: `apt_seq` + 전용면적(0.01㎡)이 기존 평형과 같아야 한다. 안 맞으면 버리고 `unmatched`로 센다(새 단지·평형을 만들지 않음).
+- 재건축 전 건물 제외 [추정 규칙]: 거래 `buildYear` ≠ `complexes.build_year`이면 뺀다(`rebuild_excluded`). 어느 한쪽이 비면 포함하고 `build_year_unknown`으로 센다(Q20).
+- 같은 달을 다시 받아도 임시 보관 유니크 키(평형·계약일·가격·층·동)로 두 번 세지 않는다.
+- 호출마다 `ops_metrics`(job = `trades_history`)에 `done`(끝난 시군구:월), `finalized`(마감한 반기), `calls`, `counts`(rows / out_of_range / unmatched / rebuild_excluded / build_year_unknown / cancelled / staged)를 남긴다.
+
+### 배포 (QA 통과 후, 머지 직전)
+1. `supabase db push` (마이그레이션 적용)
+2. `supabase functions deploy collect-trades`
+3. `select public.rebuild_area_type_halves((now() at time zone 'Asia/Seoul')::date);` — 원본 반기·고점 첫 계산(7년 적재가 아직 진행 중이어도 된다. 이후 적재분은 `ingest_trades`가 갱신한다)
+4. `supabase/scripts/schedule_history.sql` 실행 (cron `collect-trades-history`, 5분마다)
+5. 진행 확인:
+   ```sql
+   select recorded_at, detail->>'stopped' stopped, detail->>'remaining' remaining, (detail->>'calls')::int calls,
+          detail->'finalized' finalized, detail->'counts' counts
+   from ops_metrics where job = 'trades_history' order by id desc limit 10;
+   ```
+6. 끝나면(`complete: true`) `select cron.unschedule('collect-trades-history');`
+
+### 용량 실측 (2026-12-01, 로컬, API 호출 0)
+운영 데이터 사본(평형 47,553개, 원본 2024-07~2026-11)으로 쟀다. 로컬에 있던 7년 원본은 지워진 상태였고, 운영 7년 적재는 진행 중이다(2024-07까지).
+2006년~(반기 42개) 크기는 평형마다 건축연도부터 2026 하반기까지 반기 수 × 실제 채움률(2025 상반기~2026 상반기에 거래가 있던 반기 비율 0.63)로 반기 수를 잡고, 그 길이의 배열을 만들어 쟀다.
+
+| 저장 방식 | 평형 47,553개 | 평형 60,874개 환산(7년 적재 완료 기준) |
+|---|---|---|
+| **채택: 평형 1행, int[] 1개, 거래 있는 반기만(반기당 16B)** | **19MB** | **약 24MB** |
+| 평형 1행, int[] 1개, 빈 반기도 채움 | 28MB | 약 36MB |
+| 평형 1행, 항목별 배열 5개(최고·최고일·최저·중앙·건수) | 36MB | 약 46MB |
+| 반기마다 1행 | 79MB | 약 100MB |
+| (참고) 현재 원본 반기만 실제 적재 | 6.1MB (141,915 반기) | |
+
+- 50MB 이하라 반기 단위로 간다(연 단위로 바꾸지 않음). 채움률은 지금 평형(최근 거래가 있는 평형)으로 잰 값이라, 거래가 뜸한 평형이 더해지는 7년 적재 뒤에는 더 낮아져 크기가 줄어드는 쪽이다 [추정].
+- 백필 후 실제 크기와 DB 전체 크기는 백필이 끝나면 이 표에 더한다.
