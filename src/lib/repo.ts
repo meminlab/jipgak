@@ -3,6 +3,7 @@
  * (클라이언트 생성은 supabase.ts, 데이터 보호는 DB RLS)
  */
 import type { Session } from '@supabase/supabase-js'
+import { AUTH_ERROR_MESSAGES, classifyAuthError, signUpOutcome, type AuthErrorKind, type SignUpOutcome } from './authForm'
 import type { PolicyRuleRow } from './calc/policy'
 import type { Bounds, SigunguRow } from './map/regions'
 import type { ComplexSummary } from './map/summary'
@@ -39,14 +40,27 @@ export function onSessionChange(cb: (session: Session | null) => void): () => vo
 
 export async function signIn(email: string, password: string): Promise<void> {
   const { error } = await db().auth.signInWithPassword({ email, password })
-  if (error) throw new RepoError(authMessage(error.message))
+  if (error) throw new AuthFailure(classifyAuthError(error))
 }
 
-/** 가입. 이메일 확인이 켜져 있으면 세션 없이 돌아온다(needsConfirm=true). */
-export async function signUp(email: string, password: string): Promise<{ needsConfirm: boolean }> {
+/**
+ * 가입. 이메일 확인이 켜져 있으면 세션 없이 돌아온다('confirm_sent').
+ * 이미 가입된 이메일은 서버 설정에 따라 422 오류 또는 identities 빈 배열로 온다 → 둘 다 'already_registered'.
+ */
+export async function signUp(email: string, password: string): Promise<SignUpOutcome> {
   const { data, error } = await db().auth.signUp({ email, password })
-  if (error) throw new RepoError(authMessage(error.message))
-  return { needsConfirm: data.session === null }
+  if (error) {
+    const kind = classifyAuthError(error)
+    if (kind === 'user_exists') return 'already_registered'
+    throw new AuthFailure(kind)
+  }
+  return signUpOutcome(data)
+}
+
+/** 가입 확인 메일 다시 보내기. */
+export async function resendSignupEmail(email: string): Promise<void> {
+  const { error } = await db().auth.resend({ type: 'signup', email })
+  if (error) throw new AuthFailure(classifyAuthError(error))
 }
 
 export async function signOut(): Promise<void> {
@@ -54,12 +68,14 @@ export async function signOut(): Promise<void> {
   if (error) throw new RepoError(error.message)
 }
 
-function authMessage(message: string): string {
-  if (/invalid login credentials/i.test(message)) return '이메일 또는 비밀번호가 맞지 않아요'
-  if (/email not confirmed/i.test(message)) return '메일함에서 가입 확인 링크를 먼저 눌러 주세요'
-  if (/already registered/i.test(message)) return '이미 가입된 이메일이에요. 로그인해 주세요'
-  if (/password/i.test(message)) return '비밀번호는 6자 이상으로 입력해 주세요'
-  return '로그인하지 못했어요. 잠시 후 다시 시도해 주세요'
+/** 로그인·가입 서버 오류. kind 로 배너 문구와 행동 버튼(다시 보내기·로그인하기)을 고른다. */
+export class AuthFailure extends RepoError {
+  readonly kind: AuthErrorKind
+  constructor(kind: AuthErrorKind) {
+    super(AUTH_ERROR_MESSAGES[kind])
+    this.name = 'AuthFailure'
+    this.kind = kind
+  }
 }
 
 // ---------------------------------------------------------------------------

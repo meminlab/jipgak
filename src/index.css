@@ -98,11 +98,101 @@ button { cursor: pointer; }
 .tabbar button { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; font-weight: 600; color: var(--ink-400); background: transparent; border: 0; }
 .tabbar button.on { color: var(--brand-600); }
 
-/* ---------- 로그인 ---------- */
-.login { padding-top: 15dvh; }
-.login .brand { text-align: center; margin-bottom: var(--s6); }
-.login .brand h1 { font-size: 28px; font-weight: 800; color: var(--brand-600); }
-.login .brand p { font-size: 14px; color: var(--ink-500); margin-top: 6px; }
+/* ---------- 로그인·가입 (BANB-74 시안 B 브랜드형) ---------- */
+.login { min-height: 100dvh; background: var(--surface); word-break: keep-all; }
+.login .d-only { display: none; }
+
+/* 히어로: 초록 면 + 지도 모티프(장식) */
+.login-hero { position: relative; height: 310px; background: var(--brand-600); color: #fff; overflow: hidden; }
+.login.is-done .login-hero { height: 220px; }
+.hero-map { position: absolute; inset: 0; width: 100%; height: 100%; }
+.hero-in { position: relative; height: 100%; max-width: 480px; margin: 0 auto; padding: 40px 20px 0; display: flex; flex-direction: column; }
+.brand-mark { position: relative; display: flex; align-items: center; gap: 8px; font-size: 24px; font-weight: 800; letter-spacing: -0.04em; line-height: 1; }
+.brand-mark .brand-symbol { flex: none; }
+.hero-txt { position: relative; margin-top: auto; padding-bottom: 44px; }
+.hero-head { font-size: 23px; font-weight: 800; line-height: 1.36; letter-spacing: -0.02em; }
+.hero-head .ln { display: block; }
+.hero-chips { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+.hero-chips li { display: flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 700; padding: 6px 10px; border-radius: var(--r-full); background: rgba(255, 255, 255, 0.14); white-space: nowrap; }
+.hero-chips svg { flex: none; }
+.login.is-done .hero-chips { display: none; }
+/* 가격 마커: 앱 지도 마커 모양(예산 안 = 흰 채움, 밖 = 흰 22%) */
+.hero-mk { position: absolute; padding: 4px 8px; border-radius: 8px; font-size: 12px; font-weight: 800; line-height: 1.15; text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hero-mk small { display: block; font-size: 10px; font-weight: 600; opacity: 0.85; }
+.hero-mk::after { content: ''; position: absolute; left: 50%; bottom: -5px; margin-left: -5px; border: 5px solid transparent; border-bottom: 0; }
+.hero-mk.in { background: #fff; color: var(--brand-700); box-shadow: var(--sh-float); }
+.hero-mk.in::after { border-top-color: #fff; }
+.hero-mk.out { background: rgba(255, 255, 255, 0.22); color: #fff; }
+.hero-mk.out::after { border-top-color: rgba(255, 255, 255, 0.22); }
+
+/* 폼 시트(모바일): 히어로에 20 겹침 */
+.login-sheet { position: relative; max-width: 480px; margin: -20px auto 0; background: var(--surface); border-radius: var(--r-lg) var(--r-lg) 0 0; padding: 8px 20px 24px; display: flex; flex-direction: column; gap: var(--s4); }
+.login.is-done .login-sheet { padding-top: 36px; }
+.login-tabs { display: flex; border-bottom: 1px solid var(--ink-200); }
+.login-tabs button { flex: 1; height: 46px; background: transparent; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; font-size: 15px; font-weight: 700; color: var(--ink-400); }
+.login-tabs button.on { color: var(--ink-900); border-bottom-color: var(--ink-900); }
+.login-tabs button:disabled { cursor: default; }
+.login-form { display: flex; flex-direction: column; gap: var(--s4); }
+.input.has-act { padding-right: 4px; }
+.input input:disabled { opacity: 0.6; }
+.pw-toggle { flex: none; width: 40px; height: 40px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink-500); display: grid; place-items: center; }
+/* 터치 영역 44: 40 버튼 + 바깥 투명 여백 */
+.pw-toggle { position: relative; }
+.pw-toggle::before { content: ''; position: absolute; inset: -2px; }
+.auth-help { display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 500; color: var(--ink-500); line-height: 1.4; }
+.auth-help svg { flex: none; }
+.auth-help.ok { color: var(--brand-600); }
+.auth-help.error { color: var(--danger); }
+.login .banner { font-size: 14px; font-weight: 600; }
+.login .banner b { font-weight: 600; }
+.banner-act { display: inline-flex; align-items: center; min-height: 44px; margin: -6px 0 -12px; padding: 0; background: none; border: 0; font-size: 13px; font-weight: 700; color: var(--ink-900); text-decoration: underline; text-underline-offset: 3px; }
+.banner-act:disabled { color: var(--ink-400); cursor: default; }
+.login-submit:disabled { cursor: progress; }
+.spin { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin { animation-duration: 3s; } }
+.login-fine { display: flex; gap: 6px; font-size: 12px; font-weight: 500; line-height: 1.5; color: var(--ink-500); margin-top: 4px; }
+.login-fine svg { flex: none; margin-top: 1px; }
+
+/* 가입 완료: 폼 대신 */
+.login-done { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; }
+.login-done .ic { width: 64px; height: 64px; border-radius: 50%; background: var(--brand-50); color: var(--brand-600); display: grid; place-items: center; margin-bottom: 6px; }
+.login-done h3 { font-size: 20px; font-weight: 800; }
+.login-done h3:focus { outline: none; }
+.login-done p { font-size: 14px; line-height: 1.6; color: var(--ink-700); }
+.login-done p b { color: var(--ink-900); word-break: break-all; }
+.login-done-banner { width: 100%; text-align: left; }
+.login-done .btns { width: 100%; display: flex; flex-direction: column; gap: 4px; margin-top: 14px; }
+.btn.text:disabled { color: var(--ink-400); cursor: default; }
+
+@media (max-width: 360px) {
+  .login-hero { height: 290px; }
+  .hero-head { font-size: 21px; }
+  /* 칩 3개를 한 줄로 유지(디자인 리뷰 항목) */
+  .hero-chips { gap: 4px; }
+  .hero-chips li { padding: 6px 8px; gap: 4px; }
+  .hero-chips svg { width: 14px; height: 14px; }
+}
+
+/* 데스크톱(≥1024): 전체 폭 히어로 400 + 가운데 카드 440(히어로와 100 겹침) */
+@media (min-width: 1024px) {
+  .login { background: var(--bg); padding-bottom: 40px; }
+  .login .m-only { display: none; }
+  .login .d-only { display: block; }
+  .login-hero, .login.is-done .login-hero { height: 400px; }
+  .hero-stage { position: absolute; top: 0; left: 50%; width: 1280px; height: 100%; margin-left: -640px; }
+  .hero-in { max-width: 1040px; padding: 36px 0 0; text-align: center; }
+  .brand-mark { justify-content: center; }
+  .brand-mark .brand-symbol { width: 36px; height: 36px; }
+  .hero-txt { margin-top: 40px; padding-bottom: 0; }
+  .hero-head { font-size: 32px; }
+  .hero-head .ln { display: inline; }
+  .hero-head .ln:first-child { display: block; }
+  .hero-chips { justify-content: center; margin-top: 18px; }
+  .login.is-done .hero-chips { display: flex; }
+  .login-sheet, .login.is-done .login-sheet { width: 440px; max-width: none; margin: -100px auto 0; border-radius: 16px; box-shadow: 0 8px 30px rgba(20, 24, 28, 0.14); padding: 8px 28px 28px; }
+  .login.is-done .login-sheet { padding-top: 36px; }
+}
 
 @media (max-width: 360px) {
   .seg button { font-size: 13px; }
