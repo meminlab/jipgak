@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(27);
+select plan(36);
 
 -- ---------------------------------------------------------------------------
 -- 시군구 시드
@@ -101,7 +101,7 @@ from public.trades_7y where contract_date >= date '2019-12-01';
 
 select is(
   public.archive_trades(date '2026-11-27') - 'recent_from' - 'keep_from',
-  '{"moved_trades": 3, "deleted_archive_rows": 0, "trimmed_archive_rows": 0}'::jsonb,
+  '{"moved_trades": 3, "deleted_archive_rows": 0, "trimmed_archive_rows": 0, "latest_refreshed": 0}'::jsonb,
   '24개월 지난 3건 이관(84개월 밖 1건은 버림)');
 
 select is((select min(contract_date) from public.trades_recent), date '2025-01-03',
@@ -131,7 +131,7 @@ select is(
 -- 한 달 뒤(2027-01): 2019년 행 삭제, 2020-01 이후만 남음 / 2025-01 거래가 이관됨
 select is(
   public.archive_trades(date '2027-01-05') - 'recent_from' - 'keep_from',
-  '{"moved_trades": 1, "deleted_archive_rows": 1, "trimmed_archive_rows": 0}'::jsonb,
+  '{"moved_trades": 1, "deleted_archive_rows": 1, "trimmed_archive_rows": 0, "latest_refreshed": 0}'::jsonb,
   '2027-01 기준: 2025-01 이관, 2019년 행 삭제');
 
 -- 경계 연도 일부만 잘림: 2027-04 기준 keep_from = 2020-05-01 → 2020-01-10 은 빠지고 2020-05-10 만 남음
@@ -153,6 +153,50 @@ select is(
 do $$ begin perform public.refresh_area_type_summary(array(select id from public.area_types), date '2026-11-27'); end $$;
 select is((select latest_date from public.area_types where exclusive_area = 84.97), date '2026-08-10',
   '요약 재계산 정상');
+
+-- ---------------------------------------------------------------------------
+-- refresh_6m_window: 새 거래 없이 시간만 지나도 6개월 최저·최고가 맞아야 한다 (QA 결함 1 회귀)
+-- ---------------------------------------------------------------------------
+select ok(not has_function_privilege('anon', 'public.refresh_6m_window(date)', 'execute'),
+  'anon 은 refresh_6m_window 실행 불가');
+
+-- (a) 창 안에 새 거래가 남아 있어도 오래된 최저가가 창 밖으로 나가면 바뀐다
+do $$ begin perform public.ingest_trades('11680', jsonb_build_array(
+  jsonb_build_object('apt_seq','11680-8','exclusive_area',84.00,'contract_date','2026-06-05','price',90000,'floor',3,'is_direct',false,'dong','1'),
+  jsonb_build_object('apt_seq','11680-8','exclusive_area',84.00,'contract_date','2026-11-01','price',120000,'floor',4,'is_direct',false,'dong','1')
+), date '2026-12-01'); end $$;
+select results_eq(
+  $$select a.min_price_6m, a.max_price_6m from public.area_types a join public.complexes c on c.id = a.complex_id where c.apt_seq = '11680-8'$$,
+  $$values (90000, 120000)$$, '(a) 2026-12-01 기준 6개월 9억~12억');
+do $$ begin perform public.refresh_6m_window(date '2026-12-20'); end $$;
+select results_eq(
+  $$select a.min_price_6m, a.max_price_6m from public.area_types a join public.complexes c on c.id = a.complex_id where c.apt_seq = '11680-8'$$,
+  $$values (120000, 120000)$$, '(a) 2026-12-20: 2026-06-05 거래가 창 밖 → 12억~12억');
+select is(public.refresh_6m_window(date '2026-12-20'), 0, '(a) 같은 날 다시 부르면 바뀐 평형 없음');
+
+-- (b) QA 재현: 6개월 안 거래가 없어지면 null, 최근가는 유지
+do $$ begin perform public.ingest_trades('11680', jsonb_build_array(
+  jsonb_build_object('apt_seq','11680-9','apt_name','QA-1','exclusive_area',84.00,'contract_date','2026-06-10','price',100000,'floor',5,'is_direct',false,'dong','1')
+), date '2026-12-01'); end $$;
+select results_eq(
+  $$select a.min_price_6m, a.max_price_6m from public.area_types a join public.complexes c on c.id = a.complex_id where c.apt_seq = '11680-9'$$,
+  $$values (100000, 100000)$$, '(b) 2026-12-01 기준 6개월 10억~10억');
+do $$ begin perform public.ingest_trades('11680', jsonb_build_array(
+  jsonb_build_object('apt_seq','11680-7','exclusive_area',59.00,'contract_date','2020-03-01','price',50000,'floor',2,'is_direct',false,'dong','1')
+), date '2027-01-15'); end $$;
+do $$ begin perform public.archive_trades(date '2027-01-15'); end $$;
+select ok(public.refresh_6m_window(date '2027-01-15') >= 1, '(b) 일일 재계산이 창이 빈 평형을 갱신');
+select results_eq(
+  $$select a.min_price_6m, a.max_price_6m, a.latest_price, a.latest_date from public.area_types a join public.complexes c on c.id = a.complex_id where c.apt_seq = '11680-9'$$,
+  $$values (null::integer, null::integer, 100000, date '2026-06-10')$$,
+  '(b) 6개월 거래 없음 → 최저·최고 null, 최근 1건은 유지(명세 5절)');
+
+-- (c) 7년 삭제로 최근 거래가 사라진 평형은 최근가도 비운다
+select ok((public.archive_trades(date '2027-05-01') ->> 'latest_refreshed')::int >= 1,
+  '(c) 7년 지난 거래가 최근가였던 평형 재계산');
+select is(
+  (select a.latest_date from public.area_types a join public.complexes c on c.id = a.complex_id where c.apt_seq = '11680-7'),
+  null::date, '(c) 남은 거래가 없어 최근가 null');
 
 -- ---------------------------------------------------------------------------
 -- log_ops_metric

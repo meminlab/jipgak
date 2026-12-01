@@ -29,6 +29,10 @@ select cron.schedule('collect-trades-backfill', '*/5 * * * *',
      body := '{"mode":"backfill"}'::jsonb,
      timeout_milliseconds := 150000)$$);
 
+-- 6개월 최저·최고 재계산: 매일 06:00 KST (UTC 21:00). 수집 성공 여부와 상관없이 날짜가 바뀌면 창이 밀리므로 따로 돈다.
+select cron.schedule('refresh-6m-window-daily', '0 21 * * *',
+  $$select public.log_ops_metric('refresh_6m', null, public.refresh_6m_window((now() at time zone 'Asia/Seoul')::date), 0, null)$$);
+
 -- 월 1회 이관·삭제: 매월 2일 03:00 KST (UTC 1일 18:00)
 select cron.schedule('archive-trades-monthly', '0 18 1 * *',
   $$select public.log_ops_metric('trades_archive', null, null, 0, public.archive_trades((now() at time zone 'Asia/Seoul')::date))$$);

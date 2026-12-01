@@ -4,6 +4,7 @@
 --   1. 수도권 시군구 코드 + 행정구역 개편 매핑 (수집 대상 목록)
 --   2. ingest_trades()      : 수집 함수가 API 1회 응답분(시군구×월)을 넘기면 단지·평형·실거래를 한 번에 upsert
 --   3. refresh_area_type_summary() : 평형 요약값(최근가, 6개월 최저·최고) 갱신. 전고점은 BANB-71 이 채운다.
+--      refresh_6m_window()         : 시간이 지나 6개월 창이 밀린 평형의 최저·최고 재계산(매일)
 --   4. archive_trades()     : 24개월 지난 거래를 trades_archive 배열로 이관 + 7년(84개월) 넘은 거래 삭제
 --   5. log_ops_metric()     : ops_metrics 기록 + DB 용량(pg_database_size) 자동 측정
 -- 모든 함수는 service_role(수집 Edge Function, pg_cron) 전용. anon/authenticated 는 실행 불가.
@@ -183,6 +184,47 @@ $$;
 comment on function public.refresh_area_type_summary is
   '평형 요약(최근가·6개월 최저/최고) 재계산. 해제 거래 제외. 전고점은 BANB-71 담당.';
 
+-- 시간이 지나 6개월 창이 밀리면 새 거래가 없는 평형도 최저·최고가 바뀐다(창 밖으로 나간 거래, 창이 빈 평형).
+-- 6개월 값이 있는 평형 전체를 trades_recent 에서 한 번에 다시 계산한다. 매일 pg_cron 이 1회 부른다.
+-- 6개월 값이 없는 평형은 새 거래가 들어올 때 ingest_trades 가 계산하므로 여기서 볼 필요가 없다.
+create function public.refresh_6m_window(p_today date default current_date)
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_count integer;
+begin
+  with six as (
+    select r.area_type_id, min(r.price) as min_p, max(r.price) as max_p
+    from public.trades_recent r
+    where r.cancelled_on is null
+      and r.contract_date > (p_today - interval '6 months')::date
+      and r.contract_date <= p_today
+    group by r.area_type_id
+  ),
+  target as (
+    select a.id, s.min_p, s.max_p
+    from public.area_types a
+    left join six s on s.area_type_id = a.id
+    where a.min_price_6m is not null
+      and (a.min_price_6m, a.max_price_6m) is distinct from (s.min_p, s.max_p)
+  )
+  update public.area_types a
+  set min_price_6m       = t.min_p,
+      max_price_6m       = t.max_p,
+      summary_updated_at = now()
+  from target t
+  where a.id = t.id;
+
+  get diagnostics v_count = row_count;
+  return v_count;
+end;
+$$;
+comment on function public.refresh_6m_window is
+  '6개월 창이 밀려 바뀐 평형의 최저·최고를 다시 계산(새 거래 없는 평형 포함). 매일 pg_cron.';
+
 -- ---------------------------------------------------------------------------
 -- 2. 실거래 적재 (API 응답 1회분 = 시군구 × 계약월)
 --   p_rows: 수집 함수가 정규화한 배열. 원소 키:
@@ -329,6 +371,7 @@ declare
   v_moved        bigint;
   v_purged_rows  integer;
   v_trimmed_rows integer;
+  v_relatest     integer;
 begin
   -- 1) 24개월 지난 거래 → 배열 (84개월 지난 것은 이관하지 않고 버림)
   drop table if exists pg_temp._moved;
@@ -376,12 +419,17 @@ begin
       where make_date(a.year, 1, 1) + ((t.v >> 10) & 511)::int < v_keep_from);
   get diagnostics v_trimmed_rows = row_count;
 
+  -- 4) 7년 삭제로 최근 거래가 사라진 평형은 최근가를 다시 계산
+  select public.refresh_area_type_summary(array_agg(id), p_today) into v_relatest
+  from public.area_types where latest_date < v_keep_from;
+
   return jsonb_build_object(
     'recent_from', v_recent_from,
     'keep_from', v_keep_from,
     'moved_trades', v_moved,
     'deleted_archive_rows', v_purged_rows,
-    'trimmed_archive_rows', v_trimmed_rows
+    'trimmed_archive_rows', v_trimmed_rows,
+    'latest_refreshed', coalesce(v_relatest, 0)
   );
 end;
 $$;
@@ -414,10 +462,12 @@ comment on function public.log_ops_metric is '수집 결과 + 현재 DB 용량�
 -- 권한: service_role 전용
 -- ---------------------------------------------------------------------------
 revoke all on function public.refresh_area_type_summary(integer[], date) from public, anon, authenticated;
+revoke all on function public.refresh_6m_window(date) from public, anon, authenticated;
 revoke all on function public.ingest_trades(text, jsonb, date) from public, anon, authenticated;
 revoke all on function public.archive_trades(date) from public, anon, authenticated;
 revoke all on function public.log_ops_metric(text, integer, integer, integer, jsonb) from public, anon, authenticated;
 grant execute on function public.refresh_area_type_summary(integer[], date) to service_role;
+grant execute on function public.refresh_6m_window(date) to service_role;
 grant execute on function public.ingest_trades(text, jsonb, date) to service_role;
 grant execute on function public.archive_trades(date) to service_role;
 grant execute on function public.log_ops_metric(text, integer, integer, integer, jsonb) to service_role;

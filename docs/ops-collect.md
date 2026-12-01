@@ -8,13 +8,14 @@
 | `collect-trades` Edge Function | `supabase/functions/collect-trades` | 공공데이터 API 호출 → `ingest_trades()` 적재 → `ops_metrics` 기록 |
 | 응답 해석(순수 함수) | `supabase/functions/_shared/rtms.ts` | XML 파싱, `dealAmount` 쉼표 제거, 해제(`cdealType=O`)·등기일 변환, 작업 목록 계산. 단위 테스트 있음 |
 | DB 함수 | `supabase/migrations/20261201000000_trades_collect.sql` | `ingest_trades` / `refresh_area_type_summary` / `archive_trades` / `log_ops_metric` (service_role 전용) + 수도권 시군구 시드 |
-| cron | `supabase/scripts/schedule_collect.sql` | 일일 갱신·최초 적재·월 이관 스케줄 (운영 DB 에 1회 실행) |
+| cron | `supabase/scripts/schedule_collect.sql` | 일일 갱신·최초 적재·6개월 창 재계산(매일 06:00)·월 이관 스케줄 (운영 DB 에 1회 실행) |
 
 ### 모드
 - `daily`: 이번 달 포함 최근 3개월을 다시 받는다. 신규 거래는 추가되고 해제는 같은 키로 덮어써 `cancelled_on`이 채워진다.
 - `backfill`: 84개월(7년)을 최근 달부터 받는다. 호출마다 끝난 `시군구:월`을 `ops_metrics.detail.done`에 남기고, 다음 호출은 남은 것부터 받는다. 호출이 끝날 때마다 `archive_trades()`로 24개월 지난 달을 배열로 압축한다.
 - 특정 시군구·월만: `{"mode":"backfill","codes":["11680"],"months":["202610"]}` (run = `manual:날짜`)
 - 한도 초과·인증 오류면 그 호출은 즉시 멈추고 기록한다. 다음 cron 호출이 이어서 시도한다(명세 6절).
+- 평형 요약: 새 거래가 들어오면 `ingest_trades`가 그 평형을 다시 계산한다. 새 거래가 없어도 날짜가 바뀌면 6개월 창이 밀리므로 `refresh_6m_window()`가 매일 06:00에 6개월 값이 있는 평형 전체를 다시 계산한다(평형 3만 개·거래 50만 건 기준 0.12초). 7년 삭제로 최근 거래가 사라진 평형은 `archive_trades()`가 최근가를 다시 계산한다.
 
 ### 처음 배포 (QA 통과 후, 머지 직전)
 1. 마이그레이션 적용: `supabase db push` (운영 DB)

@@ -250,6 +250,9 @@ isOneToOne: false
 "pack_archived_trade":
 { Args: { "p_contract_date": string,"p_floor": number,"p_is_cancelled": boolean,"p_is_direct": boolean,"p_price": number }; Returns: number
                            },
+"refresh_6m_window":
+{ Args: { "p_today"?: string }; Returns: number
+                           },
 "refresh_area_type_summary":
 { Args: { "p_area_type_ids": (number)[],"p_today"?: string }; Returns: number
                            }
