@@ -24,7 +24,8 @@ max_rows = 1000
 # `postgres` are reachable through the Data API roles (`anon`, `authenticated`, `service_role`)
 # without explicit GRANTs, matching the cloud default. Set to `false` to require explicit GRANTs
 # instead. Left unset, a fresh project falls back to `true`.
-# auto_expose_new_tables = true
+# 클라우드 프로젝트와 같게 맞춘다(BANB-66: 로컬만 자동 GRANT 돼 운영 권한 누락을 놓쳤음).
+auto_expose_new_tables = false
 
 [api.tls]
 # Enable HTTPS endpoints locally using a self-signed certificate.
@@ -399,6 +400,11 @@ deno_version = 2
 
 # [edge_runtime.secrets]
 # secret_key = "env(SECRET_VALUE)"
+
+# 실거래 수집 (BANB-66). pg_cron + pg_net 이 JWT 없이 호출하므로 게이트웨이 JWT 검사를 끄고,
+# 함수 안에서 x-cron-secret 헤더(CRON_SECRET)로 호출자를 확인한다.
+[functions.collect-trades]
+verify_jwt = false
 
 [analytics]
 enabled = true
