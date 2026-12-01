@@ -11,6 +11,7 @@ import {
   parseYmd,
   positiveInt,
   redactSecrets,
+  remainingDailyCalls,
 } from './kapt.ts'
 
 // 실제 응답(2026-12-01)에서 줄인 표본
@@ -185,5 +186,23 @@ describe('redactSecrets', () => {
     const m = 'error sending request for url (https://apis.data.go.kr/x?serviceKey=abc%2B%3D&kaptCode=A1): timed out'
     expect(redactSecrets(m)).toBe('error sending request for url (https://apis.data.go.kr/x?serviceKey=***&kaptCode=A1): timed out')
     expect(redactSecrets('Authorization: KakaoAK abc123 rejected')).toBe('Authorization: KakaoAK *** rejected')
+  })
+})
+
+describe('remainingDailyCalls', () => {
+  it('오늘 기록의 calls_by_api 를 더해 API별 남은 수를 구한다(기본 상한 8,000)', () => {
+    const details = [
+      { calls_by_api: { list: 83, basis: 120 } },
+      { calls_by_api: { list: 0, basis: 7_000 } },
+      { run: '2026-12' }, // 예전 기록(calls_by_api 없음)
+      null,
+    ]
+    expect(remainingDailyCalls(details)).toEqual({ list: 7_917, basis: 880 })
+  })
+  it('상한을 넘겨도 0 아래로 내려가지 않는다', () => {
+    expect(remainingDailyCalls([{ calls_by_api: { basis: 9_000 } }], { list: 10, basis: 8_000 })).toEqual({
+      list: 10,
+      basis: 0,
+    })
   })
 })

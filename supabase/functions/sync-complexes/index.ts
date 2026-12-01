@@ -11,12 +11,15 @@
 //         "budgetMs": 110000  한 번 호출에서 쓸 시간(무료 플랜 wall clock 150초 안)
 //         "maxKapt": 400      한 번 호출에서 기본·상세를 받을 단지 수(무료 플랜 CPU 2초 안)
 //         "maxGeocode": 1500  한 번 호출에서 좌표 변환할 단지 수
+//         "dailyCap": 8000    K-apt API별 하루 호출 상한(기본 KAPT_DAILY_CAP). 실패 호출도 센다.
 //
 // 진행 상태는 ops_metrics 에 남긴다(일이 있었을 때만).
-//   kapt_sync    detail = { run: 'YYYY-MM', done: ['list:11680', …], info_saved, failed, stopped, complete? }
+//   kapt_sync    detail = { run: 'YYYY-MM', done: ['list:11680', …], info_saved, failed, stopped, complete?,
+//                           calls_by_api: { list, basis } }  ← 하루 상한 계산에 쓴다(수동 호출 포함)
 //   complex_match detail = match_complexes() 결과
 //   geocode      detail = { tried, found, not_found, stopped }
-// 한도 초과(22·429)·인증 오류면 그 단계는 멈추고, 같은 날(서울 기준) 다시 시도하지 않는다.
+// 한도 초과(22·429)·인증 오류·하루 상한(daily_cap)이면 그 단계는 멈추고, 같은 날(서울 기준) 다시 시도하지 않는다.
+// 첫 동기화(약 1만 단지 × 2회)는 하루 상한 안에서 여러 날에 나눠 받는다(남은 것부터 이어 받기).
 //
 // 필요한 secrets: DATA_GO_KR_KEY, KAKAO_REST_KEY, CRON_SECRET (SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY 는 기본 제공)
 
@@ -26,7 +29,10 @@ import {
   KAPT_BASIC_PATH,
   KAPT_DETAIL_PATH,
   KAPT_LIST_PATH,
+  KAPT_DAILY_CAP,
   KAPT_PAGE_SIZE,
+  type KaptApi,
+  type KaptCalls,
   type KaptEnvelope,
   type KaptErrorKind,
   type KaptInfoRow,
@@ -37,6 +43,7 @@ import {
   normalizeKaptList,
   parseKaptResponse,
   redactSecrets,
+  remainingDailyCalls,
 } from '../_shared/kapt.ts'
 import {
   buildKakaoUrl,
@@ -71,7 +78,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 class StopError extends Error {
   constructor(
-    public kind: KaptErrorKind | KakaoErrorKind,
+    public kind: KaptErrorKind | KakaoErrorKind | 'daily_cap',
     message: string,
   ) {
     super(message)
@@ -92,6 +99,7 @@ interface Ctx {
   budgetMs: number
   codes: string[] | null
   maxKapt: number
+  dailyCap: KaptCalls
 }
 
 const timeLeft = (c: Ctx) => c.budgetMs - (Date.now() - c.started)
@@ -109,24 +117,33 @@ async function stoppedSince(db: SupabaseClient, job: string, kinds: string[], si
   return (data ?? []).length > 0
 }
 
-/** 한도 초과·인증 오류는 그날(서울) 다시 시도하지 않는다 */
+const seoulDayStartUtc = (today: string) => new Date(Date.parse(`${today}T00:00:00+09:00`)).toISOString()
+
+/** 한도 초과·인증 오류·하루 상한은 그날(서울) 다시 시도하지 않는다 */
 const stoppedToday = (db: SupabaseClient, job: string, today: string) =>
-  stoppedSince(db, job, ['limit', 'auth'], new Date(Date.parse(`${today}T00:00:00+09:00`)).toISOString())
+  stoppedSince(db, job, ['limit', 'auth', 'daily_cap'], seoulDayStartUtc(today))
 
 // ---------------------------------------------------------------------------
 // 1. K-apt
 // ---------------------------------------------------------------------------
 let kaptLastCallAt = 0
 const kaptStats = { calls: 0, transient: 0 }
+/** 이번 호출에서 API별로 쓴 수 / 오늘 남은 수(runKapt 시작 때 ops_metrics 로 계산) */
+const kaptUsed: KaptCalls = { list: 0, basis: 0 }
+let kaptRemaining: KaptCalls = { list: Infinity, basis: Infinity }
 
-async function fetchKapt(url: string): Promise<KaptEnvelope> {
+async function fetchKapt(url: string, api: KaptApi): Promise<KaptEnvelope> {
   let transient = 0
   let rate = 0
   for (;;) {
+    if (kaptUsed[api] >= kaptRemaining[api]) {
+      throw new StopError('daily_cap', `${api} 하루 상한 도달`)
+    }
     const wait = kaptLastCallAt + KAPT_MIN_INTERVAL_MS - Date.now()
     if (wait > 0) await sleep(wait)
     kaptLastCallAt = Date.now()
     kaptStats.calls++
+    kaptUsed[api]++
     let env: KaptEnvelope
     try {
       const res = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })
@@ -159,6 +176,7 @@ async function kaptList(key: string, code: string): Promise<KaptListRow[]> {
   for (let page = 1; ; page++) {
     const env = await fetchKapt(
       buildKaptUrl(KAPT_LIST_PATH, key, { sigunguCode: code, pageNo: String(page), numOfRows: String(KAPT_PAGE_SIZE) }),
+      'list',
     )
     if (!env.ok) {
       const msg = `list ${code} p${page}: ${env.code} ${env.message}`.trim()
@@ -174,9 +192,9 @@ async function kaptList(key: string, code: string): Promise<KaptListRow[]> {
 
 /** 기본+상세를 받는다. 일시 오류로 끝내 못 받으면 null(다음 호출에서 다시). */
 async function kaptInfo(key: string, kaptCode: string): Promise<KaptInfoRow | null> {
-  const basic = await fetchKapt(buildKaptUrl(KAPT_BASIC_PATH, key, { kaptCode }))
+  const basic = await fetchKapt(buildKaptUrl(KAPT_BASIC_PATH, key, { kaptCode }), 'basis')
   if (!basic.ok) return null
-  const detail = await fetchKapt(buildKaptUrl(KAPT_DETAIL_PATH, key, { kaptCode }))
+  const detail = await fetchKapt(buildKaptUrl(KAPT_DETAIL_PATH, key, { kaptCode }), 'basis')
   if (!detail.ok) return null
   const item = (b: KaptEnvelope) => (b.body?.item ?? null) as Record<string, unknown> | null
   return normalizeKaptInfo(kaptCode, item(basic), item(detail))
@@ -198,6 +216,18 @@ async function runKapt(c: Ctx, key: string, reserveMs = 0): Promise<Record<strin
   if (priorErr) throw new Error(priorErr.message)
   if (prior.some((r) => r.detail?.complete === true)) return { run, complete: true, skipped: true }
   if (!manual && (await stoppedToday(db, 'kapt_sync', c.today))) return { run, skipped: 'stopped_today' }
+
+  // 오늘(서울) 이미 쓴 호출 수 → 남은 상한. 수동 호출(run=manual:…)도 같은 키·같은 한도라 함께 센다.
+  const { data: todayRows, error: todayErr } = await db
+    .from('ops_metrics')
+    .select('detail')
+    .eq('job', 'kapt_sync')
+    .gte('recorded_at', seoulDayStartUtc(c.today))
+  if (todayErr) throw new Error(todayErr.message)
+  kaptRemaining = remainingDailyCalls(todayRows.map((r) => r.detail), c.dailyCap)
+  kaptUsed.list = 0
+  kaptUsed.basis = 0
+  if (kaptRemaining.list <= 0 && kaptRemaining.basis <= 0) return { run, skipped: 'daily_cap' }
   if (
     !manual &&
     (await stoppedSince(db, 'kapt_sync', ['upstream'], new Date(Date.now() - KAPT_UPSTREAM_COOLDOWN_MS).toISOString()))
@@ -320,6 +350,8 @@ async function runKapt(c: Ctx, key: string, reserveMs = 0): Promise<Record<strin
     failed: failed.slice(0, 20),
     stopped,
     calls: kaptStats.calls - calls0,
+    calls_by_api: { ...kaptUsed },
+    remaining_today: { list: kaptRemaining.list - kaptUsed.list, basis: kaptRemaining.basis - kaptUsed.basis },
     transient_errors: kaptStats.transient - transient0,
     ...(complete ? { complete: true } : {}),
     ...(match ? { match } : {}),
@@ -485,6 +517,7 @@ Deno.serve(async (req) => {
     budgetMs?: number
     maxKapt?: number
     maxGeocode?: number
+    dailyCap?: number
   }
   const mode = body.mode ?? 'auto'
   const ctx: Ctx = {
@@ -496,6 +529,10 @@ Deno.serve(async (req) => {
     budgetMs: Math.min(Math.max(body.budgetMs ?? DEFAULT_BUDGET_MS, 5_000), 140_000),
     codes: body.codes?.length ? body.codes : null,
     maxKapt: Math.max(body.maxKapt ?? DEFAULT_MAX_KAPT, 1),
+    dailyCap:
+      typeof body.dailyCap === 'number' && body.dailyCap >= 0
+        ? { list: body.dailyCap, basis: body.dailyCap }
+        : KAPT_DAILY_CAP,
   }
   const maxGeocode = Math.max(body.maxGeocode ?? DEFAULT_MAX_GEOCODE, 1)
 

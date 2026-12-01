@@ -221,6 +221,28 @@ export function normalizeKaptInfo(
   }
 }
 
+/** 공공데이터포털 API 단위 일일 호출 수. list = AptListService4, basis = AptBasisInfoServiceV5(기본+상세를 한 API 로 본다). */
+export type KaptApi = 'list' | 'basis'
+export type KaptCalls = Record<KaptApi, number>
+
+/**
+ * 개발계정 한도는 API별 하루 10,000건이고 실패 호출도 세어진다고 본다(클라이언트 지시 2026-12-01).
+ * 80%(8,000건)를 하루 상한으로 두고, 넘으면 그날은 멈추고 다음 날 이어 받는다.
+ */
+export const KAPT_DAILY_CAP: KaptCalls = { list: 8_000, basis: 8_000 }
+
+/** 오늘 기록(ops_metrics.detail 목록)의 calls_by_api 를 더해 API별 남은 호출 수를 구한다. */
+export function remainingDailyCalls(todayDetails: unknown[], cap: KaptCalls = KAPT_DAILY_CAP): KaptCalls {
+  const used: KaptCalls = { list: 0, basis: 0 }
+  for (const d of todayDetails) {
+    const c = (d as { calls_by_api?: Partial<KaptCalls> } | null)?.calls_by_api
+    if (!c) continue
+    used.list += Number(c.list) || 0
+    used.basis += Number(c.basis) || 0
+  }
+  return { list: Math.max(cap.list - used.list, 0), basis: Math.max(cap.basis - used.basis, 0) }
+}
+
 /** K-apt 동기화 회차 = 서울 기준 연-월. 매월 새 회차가 시작된다. */
 export function kaptRunId(seoulToday: string): string {
   return seoulToday.slice(0, 7)
