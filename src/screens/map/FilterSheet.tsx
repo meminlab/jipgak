@@ -4,6 +4,7 @@
  */
 import { Check, X } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import type { AreaUnit } from '../../lib/areaUnit'
 import {
   BUCKETS,
@@ -51,7 +52,8 @@ export default function FilterSheet(props: Props) {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  return (
+  // body 에 그린다: .mapscreen(position: fixed)이 쌓임 맥락을 만들어 모달이 하단 탭바(z 5) 아래로 깔리던 문제(BANB-80 QA D-1·D-2)
+  return createPortal(
     <div className="modal" role="presentation" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal-sheet" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} ref={sheetRef}>
         <div className="grab" aria-hidden />
@@ -67,7 +69,8 @@ export default function FilterSheet(props: Props) {
         {kind === 'area' && <AreaBody {...props} />}
         {kind === 'households' && <HouseholdsBody {...props} />}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 

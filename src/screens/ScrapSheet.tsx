@@ -7,6 +7,7 @@
  */
 import { Check, LoaderCircle, Star, X } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { defaultScrapArea, scrapDiff } from '../lib/list/rows'
 import type { AreaUnit } from '../lib/areaUnit'
 import { m2, m2SupplySub } from '../lib/detail/area'
@@ -125,7 +126,8 @@ export default function ScrapSheet({ userId, complexId, complexName, areas, scra
   const count = selected?.size ?? 0
   const already = scrapped.length > 0
 
-  return (
+  // body 에 그린다: .mapscreen(position: fixed)이 쌓임 맥락을 만들어 모달이 하단 탭바(z 5) 아래로 깔리던 문제(BANB-80 QA D-1·D-2)
+  return createPortal(
     <div className="modal" role="presentation" onClick={(e) => e.target === e.currentTarget && !saving && onClose()}>
       <div className="modal-sheet" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} ref={sheetRef}>
         <div className="grab" aria-hidden />
@@ -188,6 +190,7 @@ export default function ScrapSheet({ userId, complexId, complexName, areas, scra
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
