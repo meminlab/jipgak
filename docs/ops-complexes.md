@@ -81,6 +81,32 @@
 - 첫 동기화(1만 단지 × 2회 ≈ 2만 건)는 하루 8,000건 안에서 약 3일에 나눠 받는다. 처리량(하루 약 3,900단지 ≈ 7,800건)과 상한이 비슷하다.
 - **주의:** 함수 밖에서 같은 키로 부른 호출(로컬 테스트 등)은 세지 못한다. 그런 날은 `{"dailyCap": 남은 수}`로 낮춰 부르거나 다음 날 시작한다.
 
+### 장애 기록: 매칭 statement timeout (2026-12-02)
+- 증상: 12:00 KST부터 `sync-complexes`가 매번 500(`match_complexes: canceling statement due to statement timeout`). cron 기록은 `succeeded`라 정상처럼 보였다.
+- 원인: PostgREST 호출은 8초 제한(`authenticator`의 `statement_timeout`)을 받는다. 매칭할 때마다 이름 변형을 전체 단지에 새로 계산했다(운영 실측 5.8초 + 3.1초). 플래너는 매칭 결과 조인에 중첩 루프를 골랐다(1.1억 비교).
+- 영향: K-apt 기본·상세 수집은 계속 됐다(매칭 전에 저장됨). 매칭 오류로 요청이 끝나서 **좌표 단계가 09:11 이후 멈췄고**, `complexes`는 전부 `pending`으로 남았다.
+- 수정(`20261206000000_complex_match_perf`):
+  - 이름 키·변형을 컬럼에 저장한다(이름이 바뀔 때만 트리거가 계산).
+  - 함수 안에서 `enable_nestloop=off`로 해시 조인을 고정한다.
+  - 한 번에 1,000행씩 나눠 갱신한다(`more=true`면 Edge Function이 다시 부름).
+  - Edge Function은 단계마다 오류를 따로 잡는다. 한 단계가 실패해도 다음 단계는 돌고, 응답만 500으로 돌려준다.
+- 운영 사본 로컬 실측: 변경 없는 실행 2.3초 → 0.09초, 1,000행 갱신 실행 약 0.1초. 운영은 로컬보다 약 4.5배 느리다.
+
+### 점검: cron 이 succeeded 여도 함수가 실패할 수 있다
+`cron.job_run_details`의 `succeeded`는 "HTTP 요청을 보냈다"는 뜻일 뿐이다. 함수 결과는 `net._http_response`(pg_net, 기본 6시간 보관)와 `ops_metrics`로 본다.
+```sql
+-- 최근 6시간 응답 코드(500 이 있으면 본문 확인)
+select status_code, count(*) from net._http_response where created > now() - interval '6 hours' group by 1;
+select created at time zone 'Asia/Seoul' as at, status_code, left(content, 200)
+from net._http_response where status_code <> 200 order by id desc limit 10;
+-- 함수가 남긴 오류(6시간보다 오래된 것도 남음)
+select job, recorded_at at time zone 'Asia/Seoul', detail->>'stopped', left(detail->>'failed', 200)
+from ops_metrics where job in ('kapt_sync','geocode','complex_match')
+  and (error_count > 0 or detail->>'stopped' in ('error','auth','limit','daily_cap','upstream')) order by id desc limit 10;
+-- 단계가 멈췄는지: 마지막 기록 시각
+select job, max(recorded_at) at time zone 'Asia/Seoul' from ops_metrics where job in ('kapt_sync','geocode','complex_match') group by 1;
+```
+
 ### 진행 상태 보기
 ```sql
 select job, recorded_at, error_count, detail->>'run' run, detail->>'stopped' stopped,
