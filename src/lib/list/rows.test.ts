@@ -344,3 +344,15 @@ describe('validateNote — 직접 입력(E-08, E-10, E-11)', () => {
     })
   })
 })
+
+describe('U-05 평/㎡ 단위는 표기만 바꾼다(BANB-80)', () => {
+  it('필요 자금·정렬 결과 불변', () => {
+    const items = [item({ latestPrice: 120000, minPrice6m: 110000, maxPrice6m: 120000 }), item({ latestPrice: 90000, minPrice6m: 90000, maxPrice6m: 95000, supplyArea: null })]
+    const p = items.map((it) => buildRow(it, null, ctx, YEAR, 'pyeong'))
+    const m = items.map((it) => buildRow(it, null, ctx, YEAR, 'm2'))
+    const strip = (r: ListRow) => ({ ...r, title: '', areaText: '' })
+    expect(m.map(strip)).toEqual(p.map(strip))
+    expect(sortRows(m, 'need').map((r) => r.item.areaTypeId)).toEqual(sortRows(p, 'need').map((r) => r.item.areaTypeId))
+    expect(m[0].title).toBe('84.90㎡')
+  })
+})

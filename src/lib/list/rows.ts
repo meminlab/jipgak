@@ -14,6 +14,8 @@
 import { computeNeed, computeNeedRange, displayBalance, displayNeed, type Balance, type BuyerProfile, type LoanBinding, type NeedResult } from '../calc/engine'
 import { regionOf, type Policy } from '../calc/policy'
 import { changeTenths } from '../detail/stats'
+import type { AreaUnit } from '../areaUnit'
+import { m2SupplySub } from '../detail/area'
 import { ageYears, pyeongOf } from '../map/summary'
 
 /** 스크랩한 평형 1개(area_types 요약값 + 단지 정보) */
@@ -88,16 +90,28 @@ export function effectiveSupply(item: Pick<ListItem, 'supplyArea'>, note: AreaNo
   return null
 }
 
-export function areaTexts(exclusiveArea: number, supply: ListRow['supply']): { title: string; areaText: string } {
+export function areaTexts(
+  exclusiveArea: number,
+  supply: ListRow['supply'],
+  unit: AreaUnit = 'pyeong',
+): { title: string; areaText: string } {
+  // ㎡ 모드(BANB-80 3절): 제목 "84.80㎡", 부제 "공급 111.52㎡ · 34평" / "공급 미확인"
+  if (unit === 'm2') return { title: `${m2(exclusiveArea)}㎡`, areaText: supply ? m2SupplySub(supply.value) : '공급 미확인' }
   if (supply) {
     return { title: `${pyeongOf(supply.value)}평`, areaText: `전용 ${m2(exclusiveArea)} / 공급 ${m2(supply.value)}㎡` }
   }
   return { title: `전용 ${m2(exclusiveArea)}㎡`, areaText: `전용 ${m2(exclusiveArea)}㎡(전용 ${pyeongOf(exclusiveArea)}평)` }
 }
 
-export function buildRow(item: ListItem, note: AreaNote | null, ctx: CalcContext | null, todayYear: number): ListRow {
+export function buildRow(
+  item: ListItem,
+  note: AreaNote | null,
+  ctx: CalcContext | null,
+  todayYear: number,
+  unit: AreaUnit = 'pyeong',
+): ListRow {
   const supply = effectiveSupply(item, note)
-  const { title, areaText } = areaTexts(item.exclusiveArea, supply)
+  const { title, areaText } = areaTexts(item.exclusiveArea, supply, unit)
   const traded = item.latestPrice !== null && item.latestDate !== null
   const row: ListRow = {
     item,

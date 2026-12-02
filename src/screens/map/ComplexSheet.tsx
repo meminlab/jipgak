@@ -4,19 +4,12 @@ import { useMemo, useState } from 'react'
 import { Disclaimer } from '../../components/ui'
 import { displayBalance, displayNeed } from '../../lib/calc/engine'
 import { disclaimerText, NOTICE_TEXT } from '../../lib/calc/notices'
-import { ageYears, formatTradeDate, pyeongOf, type AreaSummary, type ComplexView } from '../../lib/map/summary'
+import type { AreaUnit } from '../../lib/areaUnit'
+import { sheetAreaLabel } from '../../lib/detail/area'
+import { ageYears, formatTradeDate, type ComplexView } from '../../lib/map/summary'
 import { formatManwon } from '../../lib/money'
 import ScrapSheet, { StarButton, type ScrapArea } from '../ScrapSheet'
 import useScrapState from '../useScrapState'
-
-/**
- * 시트의 평형 표기. 마커("전용 85㎡")와 달리 전용을 소수 둘째 자리까지 보여준다.
- * 같은 단지의 84.79㎡·84.98㎡ 평형이 둘 다 "전용 85㎡"로 보여 구분되지 않던 문제(BANB-68 → BANB-69).
- */
-function sheetAreaLabel(a: AreaSummary): string {
-  const ex = `전용 ${a.exclusiveArea.toFixed(2)}㎡`
-  return a.supplyArea !== null ? `${pyeongOf(a.supplyArea)}평 · ${ex}` : ex
-}
 
 interface Props {
   userId: string
@@ -32,6 +25,9 @@ interface Props {
   onOpenDetail: () => void
   /** 스크랩이 바뀌면 알린다 */
   onScrapChange: () => void
+  /** 바뀌면 스크랩 상태(☆)를 다시 읽는다(BANB-76) */
+  scrapReloadKey: number
+  unit: AreaUnit
 }
 
 export default function ComplexSheet({
@@ -45,6 +41,8 @@ export default function ComplexSheet({
   onOpenConditions,
   onOpenDetail,
   onScrapChange,
+  scrapReloadKey,
+  unit,
 }: Props) {
   const { complex, rep, need } = view
   const [scrapOpen, setScrapOpen] = useState(false)
@@ -53,7 +51,7 @@ export default function ComplexSheet({
     [complex.areas],
   )
   const areaIds = useMemo(() => (scrapAreas.length > 0 ? scrapAreas.map((a) => a.id) : null), [scrapAreas])
-  const [scrapped, setScrapped] = useScrapState(areaIds)
+  const [scrapped, setScrapped] = useScrapState(areaIds, scrapReloadKey)
   const age = ageYears(complex.approvedOn, complex.buildYear, todayYear)
   const meta = [
     age !== null ? `${age}년차` : null,
@@ -104,7 +102,7 @@ export default function ComplexSheet({
           <div className="sheet-nums">
             <div>
               <p className="caption">
-                {sheetAreaLabel(rep)} 최근 거래 · {formatTradeDate(rep.latestDate, todayYear)}
+                {sheetAreaLabel(rep, unit)} 최근 거래 · {formatTradeDate(rep.latestDate, todayYear)}
               </p>
               <p className="money-m">{formatManwon(rep.latestPrice)}</p>
             </div>

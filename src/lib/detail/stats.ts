@@ -47,7 +47,10 @@ export function daysBetween(fromIso: string, toIso: string): number {
   return Math.round((Date.parse(`${toIso}T00:00:00Z`) - Date.parse(`${fromIso}T00:00:00Z`)) / DAY_MS)
 }
 
-/** 최근 6개월 시작일(그날 포함) */
+/**
+ * 최근 6개월 경계일 = 6개월 전 같은 날(없으면 말일). **경계일 자체는 구간에서 뺀다**
+ * — DB 요약(refresh_6m_window: contract_date > today − 6 months)과 같은 기준(BANB-76 결정 기록).
+ */
 export function sixMonthStart(today: string): string {
   return addMonths(today, -6)
 }
@@ -86,10 +89,13 @@ export function priceStats(prices: readonly number[]): PriceStats | null {
   return { count: prices.length, min, max, median: median(prices) }
 }
 
-/** 기준가 구간: 최근 6개월 유효 거래의 최저~최고(+건수). 없으면 null → 최근 1건만 쓴다(명세 5절). */
+/**
+ * 기준가 구간: 최근 6개월 유효 거래의 최저~최고(+건수). 없으면 null → 최근 1건만 쓴다(명세 5절).
+ * 구간 = (6개월 전 같은 날, 오늘] — 목록·지도가 쓰는 DB 요약(min/max_price_6m)과 같은 구간(BANB-76).
+ */
 export function recentRange(trades: readonly Trade[], today: string): PriceStats | null {
   const start = sixMonthStart(today)
-  return priceStats(valid(trades).filter((t) => t.date >= start && t.date <= today).map((t) => t.price))
+  return priceStats(valid(trades).filter((t) => t.date > start && t.date <= today).map((t) => t.price))
 }
 
 /** 가장 최근 유효 거래(같은 날이면 높은 층 → 높은 가격 순, 결정적으로) */

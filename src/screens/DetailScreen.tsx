@@ -7,7 +7,7 @@
  */
 import { AlertCircle, Ban, ChevronDown, ChevronLeft, FileX, Info, Wallet } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Disclaimer, EmptyState } from '../components/ui'
+import { Disclaimer, EmptyState, UnitToggle } from '../components/ui'
 import { computeNeed, displayBalance, displayNeed, isProfileReady, type BuyerProfile, type NeedResult } from '../lib/calc/engine'
 import { disclaimerText, NOTICE_TEXT } from '../lib/calc/notices'
 import { buildPolicy, num, regionOf, requireRule, type Policy, type Region } from '../lib/calc/policy'
@@ -41,6 +41,7 @@ import {
 } from '../lib/repo'
 import PriceChart, { type ChartMark } from './detail/PriceChart'
 import ScrapSheet, { StarButton, type ScrapArea } from './ScrapSheet'
+import useAreaUnit from './useAreaUnit'
 import useScrapState from './useScrapState'
 
 interface Props {
@@ -97,6 +98,7 @@ export default function DetailScreen({ userId, complexId, initialAreaId, onBack,
   )
   const areaIds = useMemo(() => (scrapAreas && scrapAreas.length > 0 ? scrapAreas.map((a) => a.id) : null), [scrapAreas])
   const [scrapped, setScrapped] = useScrapState(areaIds)
+  const [unit, setUnit] = useAreaUnit()
 
   // 1) 단지 + 평형 (App 이 단지마다 key 를 바꿔 새로 그리므로 complexId 는 바뀌지 않는다)
   useEffect(() => {
@@ -213,9 +215,13 @@ export default function DetailScreen({ userId, complexId, initialAreaId, onBack,
       <Header complex={c} todayYear={Number(today.slice(0, 4))} />
       {c.areas.length > 0 ? (
         <>
+          <div className="areatabs-head">
+            <span className="caption">평형</span>
+            <UnitToggle value={unit} onChange={setUnit} />
+          </div>
           <div className="areatabs" role="tablist" aria-label="평형">
             {c.areas.map((a) => {
-              const l = areaLabel(a, supplyChecking)
+              const l = areaLabel(a, supplyChecking, unit)
               return (
                 <button
                   key={a.id}
@@ -316,6 +322,7 @@ interface BodyProps {
 }
 
 function AreaBody({ area, today, policy, region, profile, lastCollected, supplyChecking, onOpenConditions }: BodyProps) {
+  const [unit] = useAreaUnit()
   const [trades, setTrades] = useState<Load<Trade[]>>({ state: 'loading' })
   const [halves, setHalves] = useState<Load<HalfPoint[]>>({ state: 'loading' })
   const [retry, setRetry] = useState(0)
@@ -331,7 +338,7 @@ function AreaBody({ area, today, policy, region, profile, lastCollected, supplyC
     return () => ac.abort()
   }, [area.id, retry])
 
-  const label = areaLabel(area, supplyChecking)
+  const label = areaLabel(area, supplyChecking, unit)
   const range = trades.state === 'ready' ? recentRange(trades.data, today) : null
   const latest = area.latestPrice !== null && area.latestDate !== null ? { price: area.latestPrice, date: area.latestDate } : null
   const latestTrade =

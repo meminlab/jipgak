@@ -7,8 +7,12 @@
  */
 import { Check, LoaderCircle, Star, X } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { defaultScrapArea, scrapDiff } from '../lib/list/rows'
+import type { AreaUnit } from '../lib/areaUnit'
+import { m2, m2SupplySub } from '../lib/detail/area'
 import { pyeongOf } from '../lib/map/summary'
+import useAreaUnit from './useAreaUnit'
 import { formatManwon } from '../lib/money'
 import { fetchAreaTradeCounts, requestSupplyArea, saveScraps } from '../lib/repo'
 
@@ -35,7 +39,10 @@ export function StarButton({ scrapped, onClick, disabled }: { scrapped: boolean;
   )
 }
 
-function areaTitle(a: ScrapArea): { title: string; sub: string } {
+function areaTitle(a: ScrapArea, unit: AreaUnit): { title: string; sub: string } {
+  if (unit === 'm2') {
+    return { title: m2(a.exclusiveArea), sub: a.supplyArea !== null ? m2SupplySub(a.supplyArea) : '공급 미확인' }
+  }
   const ex = `전용 ${a.exclusiveArea.toFixed(2)}㎡`
   return a.supplyArea !== null ? { title: `${pyeongOf(a.supplyArea)}평`, sub: ex } : { title: ex, sub: `전용 ${pyeongOf(a.exclusiveArea)}평 · 공급 미확인` }
 }
@@ -59,6 +66,7 @@ export default function ScrapSheet({ userId, complexId, complexName, areas, scra
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const sheetRef = useRef<HTMLDivElement>(null)
+  const [unit] = useAreaUnit()
 
   // 평형별 거래 수(기본 평형 고르기 + 표시)
   useEffect(() => {
@@ -118,7 +126,8 @@ export default function ScrapSheet({ userId, complexId, complexName, areas, scra
   const count = selected?.size ?? 0
   const already = scrapped.length > 0
 
-  return (
+  // body 에 그린다: .mapscreen(position: fixed)이 쌓임 맥락을 만들어 모달이 하단 탭바(z 5) 아래로 깔리던 문제(BANB-80 QA D-1·D-2)
+  return createPortal(
     <div className="modal" role="presentation" onClick={(e) => e.target === e.currentTarget && !saving && onClose()}>
       <div className="modal-sheet" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} ref={sheetRef}>
         <div className="grab" aria-hidden />
@@ -140,7 +149,7 @@ export default function ScrapSheet({ userId, complexId, complexName, areas, scra
         ) : (
           <ul className="scrap-list" aria-label="평형">
             {areas.map((a) => {
-              const { title, sub } = areaTitle(a)
+              const { title, sub } = areaTitle(a, unit)
               const on = selected.has(a.id)
               const n = counts instanceof Map ? counts.get(a.id) ?? 0 : null
               return (
@@ -181,6 +190,7 @@ export default function ScrapSheet({ userId, complexId, complexName, areas, scra
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
