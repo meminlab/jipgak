@@ -35,6 +35,7 @@
 - 원인 1순위: `ingest_trades`가 매번 부르던 요약 갱신이 `trades_7y` 전체를 해시 조인하며 임시 파일로 넘쳤다(누적 임시 쓰기 약 7.3GB, 호출당 약 1.1MB). 핫픽스 #10(평형별 인덱스 조회) 뒤 11분 측정에서 임시 쓰기 1.2MB로 사실상 사라졌다.
 - 남은 쓰기는 최초 적재 자체(적재 + 24개월 지난 달 배열 이관)다. WAL 약 290MB/시간(5분·25,000건 기준).
 - 조치: 최초 적재 cron 을 15분·15,000건으로 줄였고, 끝나면 스스로 해제한다. 2006~2019 백필(BANB-71)도 15분 주기로 바꿨고, 7년 적재가 끝난 뒤에만 돈다(함수 조건).
+- BANB-71 백필 등록 시점: 7년 적재 완료 기록(`ops_metrics` job=`trades_backfill`, run=`init`, complete) 뒤 **12시간이 지나야** `schedule_history.sql`을 실행한다. 이 조건은 cron 이 아니라 BANB-71 확인 wakeup(매일 09:00 KST)이 지킨다.
 - 확인 방법: `extensions.pg_stat_statements`의 `temp_blks_written`·`wal_bytes`, `pg_stat_wal.wal_bytes`를 일정 시간 간격으로 두 번 재서 차이를 본다.
 
 ### 실데이터로 확인한 것 (2026-12-01, 로컬 전체 적재)
