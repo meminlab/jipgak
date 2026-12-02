@@ -7,7 +7,7 @@
  */
 import { AlertCircle, Star, Wallet } from 'lucide-react'
 import { useEffect, useId, useMemo, useState } from 'react'
-import { Disclaimer, EmptyState } from '../components/ui'
+import { Disclaimer, EmptyState, UnitToggle } from '../components/ui'
 import { isProfileReady, type BuyerProfile } from '../lib/calc/engine'
 import { disclaimerText } from '../lib/calc/notices'
 import { buildPolicy, type Policy } from '../lib/calc/policy'
@@ -33,6 +33,7 @@ import {
 import { formatManwon } from '../lib/money'
 import { profileFromRow } from '../lib/profileForm'
 import { fetchMyList, fetchPolicyRules, fetchProfile, saveAreaNote, saveScraps } from '../lib/repo'
+import useAreaUnit from './useAreaUnit'
 
 interface Props {
   userId: string
@@ -77,6 +78,7 @@ export default function ListScreen({ userId, reloadKey, onOpenDetail, onOpenMap,
   const [sort, setSortState] = useState<SortKey>(loadSort)
   const [budgetOnly, setBudgetOnly] = useState(false)
   const [editing, setEditing] = useState<number | null>(null)
+  const [unit, setUnit] = useAreaUnit()
 
   const setSort = (k: SortKey) => {
     setSortState(k)
@@ -122,8 +124,8 @@ export default function ListScreen({ userId, reloadKey, onOpenDetail, onOpenMap,
   const ctx = useMemo(() => (policy && profile && isProfileReady(profile) ? { policy, profile } : null), [policy, profile])
   const todayYear = Number(today.slice(0, 4))
   const rows = useMemo(
-    () => (list.state === 'ready' ? list.data.items.map((it) => buildRow(it, list.data.notes.get(it.areaTypeId) ?? null, ctx, todayYear)) : []),
-    [list, ctx, todayYear],
+    () => (list.state === 'ready' ? list.data.items.map((it) => buildRow(it, list.data.notes.get(it.areaTypeId) ?? null, ctx, todayYear, unit)) : []),
+    [list, ctx, todayYear, unit],
   )
   const sorted = useMemo(() => sortRows(rows, sort), [rows, sort])
   const shown = budgetRows(sorted, budgetOnly && ready)
@@ -146,6 +148,7 @@ export default function ListScreen({ userId, reloadKey, onOpenDetail, onOpenMap,
       <h1>
         내 단지 {list.state === 'ready' && <span className="count num">{list.data.items.length}</span>}
       </h1>
+      <UnitToggle value={unit} onChange={setUnit} />
     </div>
   )
 

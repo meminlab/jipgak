@@ -1,23 +1,39 @@
 /**
  * 지도·지역 조회 화면(명세 2절 지도, 시나리오 3, 시안 1-map).
  * - 카카오맵 + 화면 안 단지 마커(area_types 요약값만) + 축척별 클러스터
- * - 지역 선택(시·도 > 시·군·구 > 동), "내 예산 안" 토글
+ * - 지역 선택(시·도 > 시·군·구 > 동)
+ * - 필터 칩(BANB-80): 금액(하한 ~ 상한/내 예산까지) · 평형 · 세대수 · 평/㎡. 마지막 설정은 기기에 저장
  * - 좌표 없는 단지는 마커에서 뺀다(지역을 고르면 뺀 수를 안내).
  */
-import { LocateFixed, MapPinOff, Search, SlidersHorizontal, Wallet, X } from 'lucide-react'
+import { ChevronDown, LocateFixed, MapPinOff, Search, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { EmptyState } from '../components/ui'
+import { EmptyState, UnitToggle } from '../components/ui'
 import { computeNeed, isProfileReady, type BuyerProfile } from '../lib/calc/engine'
 import { buildPolicy, regionOf, type Policy } from '../lib/calc/policy'
 import { CLUSTER_RADIUS_PX, greedyCluster, shouldCluster, type ScreenPoint } from '../lib/map/cluster'
 import { boundsOf, countMissingCoords, groupRegions, regionAddress, type Bounds, type SidoGroup } from '../lib/map/regions'
-import { viewComplex, visibleViews, type ComplexSummary, type ComplexView, type Judge } from '../lib/map/summary'
+import {
+  applyMapFilter,
+  bucketSummary,
+  clusterCounts,
+  DEFAULT_FILTER,
+  effectiveFilter,
+  householdSummary,
+  isFilterOn,
+  priceSummary,
+  unknownHouseholdCount,
+  type MapFilter,
+} from '../lib/map/filter'
+import type { ComplexSummary, ComplexView, Judge } from '../lib/map/summary'
 import { geocode, loadKakaoMaps, type KakaoMaps, type KCustomOverlay, type KMap } from '../lib/kakaoMap'
 import { profileFromRow } from '../lib/profileForm'
+import { loadMapFilter, saveMapFilter } from '../lib/prefs'
 import { fetchComplexesInBounds, fetchPolicyRules, fetchProfile, fetchSigunguCodes } from '../lib/repo'
 import ComplexSheet from './map/ComplexSheet'
+import FilterSheet, { type FilterKind } from './map/FilterSheet'
 import { clusterElement, markerElement } from './map/overlays'
 import RegionPicker, { type RegionChoice } from './map/RegionPicker'
+import useAreaUnit from './useAreaUnit'
 
 /** 처음 위치: 서울시청, 레벨 6 */
 const START = { lat: 37.5665, lng: 126.978, level: 6 }
@@ -76,12 +92,15 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
   /** 어떤 요청(viewport·retry)에 대한 결과인지 함께 둬서 "읽는 중"을 파생한다 */
   const [result, setResult] = useState<{ vp: Viewport; retry: number; ok: boolean; truncated: boolean } | null>(null)
   const [fetchRetry, setFetchRetry] = useState(0)
-  const [budgetOnly, setBudgetOnly] = useState(false)
+  const [filter, setFilterState] = useState<MapFilter>(loadMapFilter)
+  const [filterOpen, setFilterOpen] = useState<FilterKind | null>(null)
+  const [unit, setUnit] = useAreaUnit()
+  /** 지도 탭이 다시 보일 때마다 올려 요약 시트가 스크랩 상태(☆)를 다시 읽게 한다(BANB-76) */
+  const [shownSeq, setShownSeq] = useState(0)
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [region, setRegion] = useState<RegionChoice | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
-  const [guideOpen, setGuideOpen] = useState(false)
   const today = todayIso()
   const todayYear = Number(today.slice(0, 4))
 
@@ -125,6 +144,12 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
   useEffect(() => {
     if (active) mapRef.current?.relayout()
   }, [active])
+  // 탭이 다시 보이면 시트 ☆ 다시 읽기(렌더 중 이전 값과 비교 — effect 안 setState 대신)
+  const [wasActive, setWasActive] = useState(active)
+  if (active !== wasActive) {
+    setWasActive(active)
+    if (active) setShownSeq((n) => n + 1)
+  }
 
   // 2) 설정값·지역 목록(1회), 내 조건(탭이 보일 때마다 — 내 조건 화면에서 바꾼 값을 반영)
   useEffect(() => {
@@ -202,17 +227,30 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
       computeNeed(policy, profile, regionOf(policy, c.sigunguCode, capital.get(c.sigunguCode) ?? true), a.latestPrice, a.exclusiveArea)
   }, [policy, profile, base])
 
-  const { views, calcFailed } = useMemo(() => {
-    try {
-      return { views: complexes.map((c) => viewComplex(c, judge)), calcFailed: false }
-    } catch {
-      return { views: complexes.map((c) => viewComplex(c, null)), calcFailed: judge !== null }
+  // 5) 필터(BANB-80). 내 조건이 없거나 계산이 실패하면 "내 예산까지"는 적용하지 않는다(S-04)
+  const { visible, unknownCandidates, applied, calcFailed } = useMemo(() => {
+    const run = (j: Judge | null) => {
+      const f = effectiveFilter(filter, j !== null)
+      const r = applyMapFilter(complexes, f, j)
+      // 세대수 시트의 "미확인 N곳": 세대수 조건을 뺀 나머지 조건 기준(Q2)
+      const n = unknownHouseholdCount(complexes, f, j)
+      return { visible: r.views, unknownCandidates: n, applied: f }
     }
-  }, [complexes, judge])
+    try {
+      return { ...run(judge), calcFailed: false }
+    } catch {
+      return { ...run(null), calcFailed: judge !== null }
+    }
+  }, [complexes, judge, filter])
   const judged = judge !== null && !calcFailed
-  const effectiveBudgetOnly = budgetOnly && judged
-  const visible = useMemo(() => visibleViews(views, effectiveBudgetOnly), [views, effectiveBudgetOnly])
+  const filterOn = isFilterOn(applied)
+  const budgetFiltered = applied.priceMax === 'budget'
   const selected = visible.find((v) => v.complex.id === selectedId) ?? null
+
+  const setFilter = useCallback((next: MapFilter) => {
+    setFilterState(next)
+    saveMapFilter(next)
+  }, [])
 
   // 5) 마커·클러스터 그리기
   useEffect(() => {
@@ -226,7 +264,7 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
 
     const addMarker = (v: ComplexView) => {
       const isSel = v.complex.id === selectedId
-      const content = markerElement(v, isSel, () => setSelectedId(v.complex.id))
+      const content = markerElement(v, isSel, { level: viewport.level, unit }, () => setSelectedId(v.complex.id))
       const o = new maps.CustomOverlay({
         position: new maps.LatLng(v.complex.lat, v.complex.lng),
         content,
@@ -251,9 +289,11 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
         }
         const members = c.ids.map((id) => byId.get(id)!)
         const seed = members[0].complex // 기준점 위치에 그려 클러스터끼리 겹치지 않게
-        const inBudget = judged && !effectiveBudgetOnly ? members.filter((m) => m.inBudget).length : null
+        const counts = clusterCounts(members)
+        // "내 예산까지"로 거른 상태면 모두 예산 안이라 "예산 안 N"은 생략(기존 토글과 같음)
+        const inBudget = judged && !budgetFiltered ? counts.inBudget : null
         const center = new maps.LatLng(seed.lat, seed.lng)
-        const content = clusterElement(members.length, inBudget, () => {
+        const content = clusterElement(counts.count, inBudget, () => {
           map.setLevel(Math.max(1, viewport.level - 2), { anchor: center })
         })
         const o = new maps.CustomOverlay({ position: center, content, zIndex: 1, clickable: true })
@@ -266,7 +306,7 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
     const sel = selectedId !== null ? byId.get(selectedId) : undefined
     if (sel) addMarker(sel)
     overlaysRef.current = next
-  }, [sdk, viewport, visible, selectedId, judged, effectiveBudgetOnly])
+  }, [sdk, viewport, visible, selectedId, judged, budgetFiltered, unit])
 
   // 지역 선택 → 지도 이동
   const moveToRegion = useCallback(
@@ -329,14 +369,6 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
     )
   }
 
-  const toggleBudget = () => {
-    if (!judged) {
-      setGuideOpen(true)
-      return
-    }
-    setBudgetOnly((on) => !on)
-  }
-
   // ---------------------------------------------------------------------------
   if (!kakaoKey) {
     return (
@@ -351,8 +383,12 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
   const crumb = region
     ? [region.sido.short, region.sigungu.name, region.umd?.name].filter(Boolean)
     : null
-  const budgetEmpty =
-    effectiveBudgetOnly && fetchState.state === 'ready' && complexes.length > 0 && visible.length === 0
+  const filterEmpty = filterOn && fetchState.state === 'ready' && complexes.length > 0 && visible.length === 0
+  const chips: { kind: FilterKind; label: string; on: string | null }[] = [
+    { kind: 'price', label: '금액', on: priceSummary(applied) },
+    { kind: 'area', label: '평형', on: bucketSummary(applied.buckets, unit) },
+    { kind: 'households', label: '세대수', on: householdSummary(applied) },
+  ]
   const status = (() => {
     if (sdk.state !== 'ready') return null
     if (base.state === 'error') return {
@@ -417,16 +453,26 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
           </span>
           <Search aria-hidden size={20} strokeWidth={1.75} />
         </button>
-        <div className="chiprow">
-          <button
-            type="button"
-            className={`chip float${effectiveBudgetOnly ? ' brand' : ''}`}
-            aria-pressed={effectiveBudgetOnly}
-            onClick={toggleBudget}
-          >
-            <Wallet aria-hidden size={16} strokeWidth={1.75} />
-            내 예산 안{effectiveBudgetOnly && <span className="chip-on"> ON</span>}
-          </button>
+        <div className="chiprow" role="toolbar" aria-label="지도 필터">
+          {chips.map((c) => (
+            <button
+              key={c.kind}
+              type="button"
+              className={`chip float${c.on ? ' brand' : ''}`}
+              aria-haspopup="dialog"
+              aria-label={c.on ? `${c.label} 필터: ${c.on}. 눌러서 바꾸기` : `${c.label} 필터`}
+              onClick={() => setFilterOpen(c.kind)}
+            >
+              {c.on ?? c.label}
+              <ChevronDown aria-hidden size={14} strokeWidth={2} />
+            </button>
+          ))}
+          <UnitToggle value={unit} onChange={setUnit} float />
+          {filterOn && (
+            <button type="button" className="chip float reset" onClick={() => setFilter(DEFAULT_FILTER)}>
+              초기화
+            </button>
+          )}
         </div>
         {judged && (
           <div className="legend" aria-hidden>
@@ -463,52 +509,31 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
 
       <button
         type="button"
-        className={`fab${selected || guideOpen || budgetEmpty ? ' raised' : ''}`}
+        className={`fab${selected || filterEmpty ? ' raised' : ''}`}
         onClick={locate}
         aria-label="현재 위치로 이동"
       >
         <LocateFixed aria-hidden size={20} strokeWidth={1.75} />
       </button>
 
-      {guideOpen && !judged && (
-        <section className="sheet" aria-label="내 조건 안내">
-          <div className="sheet-head end">
-            <button type="button" className="iconbtn" onClick={() => setGuideOpen(false)} aria-label="안내 닫기">
-              <X aria-hidden size={20} strokeWidth={1.75} />
-            </button>
-          </div>
-          <EmptyState icon={<SlidersHorizontal size={20} />} title="내 조건을 먼저 알려주세요">
-            종잣돈과 소득을 넣으면 예산 안 단지만 골라 볼 수 있어요.
+      {filterEmpty && !selected && (
+        <section className="sheet" aria-label="조건에 맞는 단지 없음">
+          <EmptyState icon={<MapPinOff size={20} />} title="조건에 맞는 단지가 없어요">
+            지도를 옮기거나 필터를 바꿔 보세요.
           </EmptyState>
-          <button
-            type="button"
-            className="btn primary"
-            onClick={() => {
-              setGuideOpen(false)
-              onOpenConditions()
-            }}
-          >
-            내 조건 입력하기
+          <button type="button" className="btn secondary" onClick={() => setFilter(DEFAULT_FILTER)}>
+            필터 초기화
           </button>
         </section>
       )}
 
-      {budgetEmpty && !guideOpen && !selected && (
-        <section className="sheet" aria-label="예산 안 단지 없음">
-          <EmptyState icon={<MapPinOff size={20} />} title="이 지역엔 예산 안 단지가 없어요">
-            지도를 옮기거나 필터를 꺼 보세요.
-          </EmptyState>
-          <button type="button" className="btn secondary" onClick={() => setBudgetOnly(false)}>
-            예산 필터 끄기
-          </button>
-        </section>
-      )}
-
-      {selected && !guideOpen && (
+      {selected && (
         <ComplexSheet
           key={selected.complex.id}
           userId={userId}
           onScrapChange={onScrapChange}
+          scrapReloadKey={shownSeq}
+          unit={unit}
           view={selected}
           profileReady={profileReady}
           seedMoney={profile?.seedMoney ?? null}
@@ -517,6 +542,22 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
           onClose={() => setSelectedId(null)}
           onOpenConditions={onOpenConditions}
           onOpenDetail={() => onOpenDetail(selected.complex.id, selected.rep?.id ?? null)}
+        />
+      )}
+
+      {filterOpen && (
+        <FilterSheet
+          kind={filterOpen}
+          filter={filter}
+          unit={unit}
+          canJudge={judged}
+          unknownHouseholds={unknownCandidates}
+          onApply={(next) => {
+            setFilter(next)
+            setFilterOpen(null)
+          }}
+          onClose={() => setFilterOpen(null)}
+          onOpenConditions={onOpenConditions}
         />
       )}
 

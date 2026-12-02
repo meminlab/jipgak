@@ -6,6 +6,8 @@
  *   단지에 평형이 여럿이면 한 평형이라도 예산 안이면 단지를 예산 안으로 본다. 거래 없는 평형은 판정에서 뺀다.
  */
 import type { NeedResult } from '../calc/engine'
+import { floorM2, type AreaUnit } from '../areaUnit'
+import { formatManwon } from '../money'
 
 /** 평형 요약(area_types 의 요약값만) */
 export interface AreaSummary {
@@ -54,10 +56,30 @@ export function pyeongOf(supplyArea: number): number {
   return Math.round(supplyArea / PYEONG_M2)
 }
 
-/** 마커 2번째 줄: 공급면적이 있으면 "34평", 없으면 "전용 84㎡"(공급 미확인) */
-export function markerAreaLabel(area: AreaSummary): string {
+/**
+ * 마커 평형 표기.
+ *   평 모드: 공급면적이 있으면 "34평", 없으면 "전용 84㎡"(공급 미확인)
+ *   ㎡ 모드: 전용 "84㎡"
+ * 정수 ㎡는 버림(결정 기록 Q3: 84.97 → 84).
+ */
+export function markerAreaLabel(area: Pick<AreaSummary, 'exclusiveArea' | 'supplyArea'>, unit: AreaUnit = 'pyeong'): string {
+  if (unit === 'm2') return `${floorM2(area.exclusiveArea)}㎡`
   if (area.supplyArea !== null) return `${pyeongOf(area.supplyArea)}평`
-  return `전용 ${Math.round(area.exclusiveArea)}㎡`
+  return `전용 ${floorM2(area.exclusiveArea)}㎡`
+}
+
+/** 이 레벨 이하(가까이)에서는 마커 2줄째에 세대수도 쓴다(BANB-80 2절, 디자인 리뷰에서 조정 가능) */
+export const HOUSEHOLDS_UNTIL_LEVEL = 3
+
+/** 마커 2번째 줄(QA M-04~M-06): 레벨 1~3 "34평 · 1,230세대", 그보다 멀거나 세대수 미확인이면 평형만 */
+export function markerSubLabel(
+  area: Pick<AreaSummary, 'exclusiveArea' | 'supplyArea'>,
+  households: number | null,
+  level: number,
+  unit: AreaUnit = 'pyeong',
+): string {
+  const a = markerAreaLabel(area, unit)
+  return households !== null && level <= HOUSEHOLDS_UNTIL_LEVEL ? `${a} · ${households.toLocaleString('ko-KR')}세대` : a
 }
 
 /** N년차 = 올해 − 사용승인 연도 + 1 (BANB-64 Q12). 사용승인일이 없으면 건축년도로. */
@@ -101,7 +123,15 @@ function mostRecent<T extends TradedArea>(areas: T[]): T | null {
  * - judge 가 null(내 조건 미입력)이면 판정하지 않고 가장 최근 거래 평형만 고른다.
  */
 export function viewComplex(complex: ComplexSummary, judge: Judge | null): ComplexView {
-  const traded = complex.areas.filter(isTraded)
+  return viewComplexOf(complex, complex.areas, judge)
+}
+
+/**
+ * viewComplex 규칙을 평형 일부(areas)에만 적용한다 — 지도 필터를 통과한 평형만으로 대표·색을 고를 때(BANB-80 Q1).
+ * 반환하는 complex 는 원래 단지 그대로(요약 시트의 스크랩 평형 목록 등은 전체 평형을 쓴다).
+ */
+export function viewComplexOf(complex: ComplexSummary, areas: readonly AreaSummary[], judge: Judge | null): ComplexView {
+  const traded = areas.filter(isTraded)
   if (judge === null) {
     return { complex, rep: mostRecent(traded), need: null, inBudget: null, tradedCount: traded.length }
   }
@@ -113,7 +143,12 @@ export function viewComplex(complex: ComplexSummary, judge: Judge | null): Compl
   return { complex, rep, need, inBudget: ok.length > 0, tradedCount: traded.length }
 }
 
-/** "내 예산 안" 토글이 켜져 있으면 예산 안 단지만 남긴다(QA C-05~C-10). */
-export function visibleViews(views: readonly ComplexView[], budgetOnly: boolean): ComplexView[] {
-  return budgetOnly ? views.filter((v) => v.inBudget === true) : [...views]
+/** 마커 aria-label(QA M-08): 세대수는 레벨과 무관하게 넣고, 미확인이면 뺀다 */
+export function markerAriaLabel(view: ComplexView, unit: AreaUnit): string {
+  const { complex, rep, inBudget } = view
+  const hh = complex.households !== null ? `, ${complex.households.toLocaleString('ko-KR')}세대` : ''
+  const budget = inBudget === true ? ', 예산 안' : inBudget === false ? ', 예산 밖' : ''
+  return rep
+    ? `${complex.name}${hh}, ${markerAreaLabel(rep, unit)} 최근 거래 ${formatManwon(rep.latestPrice)}${budget}`
+    : `${complex.name}${hh}, 거래 없음`
 }

@@ -143,3 +143,38 @@ export function EmptyState({ icon, title, children }: { icon: ReactNode; title: 
     </div>
   )
 }
+
+/** 평/㎡ 전환(BANB-80 3절). 지도 칩 줄·상세 평형 탭 옆·내 단지 목록 상단에 같은 토글 */
+export function UnitToggle({
+  value,
+  onChange,
+  float,
+}: {
+  value: 'pyeong' | 'm2'
+  onChange: (value: 'pyeong' | 'm2') => void
+  /** 지도 위에 떠 있는 칩 모양 */
+  float?: boolean
+}) {
+  return (
+    <div className={`unit-toggle${float ? ' float' : ''}`} role="radiogroup" aria-label="면적 단위">
+      {(
+        [
+          ['pyeong', '평'],
+          ['m2', '㎡'],
+        ] as const
+      ).map(([v, label]) => (
+        <button
+          key={v}
+          type="button"
+          role="radio"
+          aria-checked={value === v}
+          aria-label={v === 'pyeong' ? '평으로 보기' : '제곱미터로 보기'}
+          className={value === v ? 'on' : undefined}
+          onClick={() => onChange(v)}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  )
+}

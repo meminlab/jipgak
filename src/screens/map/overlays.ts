@@ -2,8 +2,9 @@
  * 지도 위 HTML 마커·클러스터(CustomOverlay 내용). docs/design.md "지도 마커" 기준.
  * 텍스트는 textContent 로만 넣는다(단지명 등 외부 데이터 → HTML 주입 방지).
  */
-import { formatManwon, formatMarkerPrice } from '../../lib/money'
-import { markerAreaLabel, type ComplexView } from '../../lib/map/summary'
+import { formatMarkerPrice } from '../../lib/money'
+import type { AreaUnit } from '../../lib/areaUnit'
+import { markerAriaLabel, markerSubLabel, type ComplexView } from '../../lib/map/summary'
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag)
@@ -12,26 +13,31 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, te
   return node
 }
 
-/** 말풍선 마커: 1줄 가격 + 1줄 평형. 예산 안 = 초록, 예산 밖 = 흐린 흰색, 판정 없음 = 흰색, 선택 = 검정 테두리 */
-export function markerElement(view: ComplexView, selected: boolean, onClick: () => void): HTMLElement {
+/**
+ * 말풍선 마커: 1줄 가격 + 1줄 평형(가까이 보면 세대수도, BANB-80 2절).
+ * 예산 안 = 초록, 예산 밖 = 흐린 흰색, 판정 없음 = 흰색, 선택 = 검정 테두리
+ */
+export function markerElement(
+  view: ComplexView,
+  selected: boolean,
+  opts: { level: number; unit: AreaUnit },
+  onClick: () => void,
+): HTMLElement {
   const { complex, rep, inBudget } = view
   const tone = inBudget === true ? ' in' : inBudget === false ? ' dim' : ''
   const button = el('button', `mk${tone}${selected ? ' sel' : ''}${rep ? '' : ' none'}`)
   button.type = 'button'
   const body = el('span', 'body')
   if (rep) {
-    body.append(el('span', 'p', formatMarkerPrice(rep.latestPrice)), el('span', 'a', markerAreaLabel(rep)))
+    body.append(
+      el('span', 'p', formatMarkerPrice(rep.latestPrice)),
+      el('span', 'a', markerSubLabel(rep, complex.households, opts.level, opts.unit)),
+    )
   } else {
     body.append(el('span', 'p', '–'), el('span', 'a', '거래 없음'))
   }
   button.append(body)
-  const budget = inBudget === true ? ', 예산 안' : inBudget === false ? ', 예산 밖' : ''
-  button.setAttribute(
-    'aria-label',
-    rep
-      ? `${complex.name}, ${markerAreaLabel(rep)} 최근 거래 ${formatManwon(rep.latestPrice)}${budget}`
-      : `${complex.name}, 거래 없음`,
-  )
+  button.setAttribute('aria-label', markerAriaLabel(view, opts.unit))
   if (selected) button.setAttribute('aria-pressed', 'true')
   button.addEventListener('click', (e) => {
     e.stopPropagation()

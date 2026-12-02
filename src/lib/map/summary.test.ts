@@ -9,7 +9,6 @@ import {
   markerAreaLabel,
   pyeongOf,
   viewComplex,
-  visibleViews,
   type AreaSummary,
   type ComplexSummary,
   type Judge,
@@ -151,29 +150,11 @@ describe('viewComplex — 실제 계산 엔진(시드 설정값)', () => {
   })
 })
 
-describe('visibleViews', () => {
-  const views = [
-    viewComplex(complex([area({ id: 1 })], { id: 1 }), fakeJudge({ 1: 0 })),
-    viewComplex(complex([area({ id: 2 })], { id: 2 }), fakeJudge({ 2: -1 })),
-    viewComplex(complex([area({ id: 3, latestPrice: null, latestDate: null })], { id: 3 }), fakeJudge({})),
-  ]
-  it('토글 ON → 예산 안 단지만', () => {
-    expect(visibleViews(views, true).map((v) => v.complex.id)).toEqual([1])
-  })
-  it('토글 OFF → 전체(거래 없음 포함)', () => {
-    expect(visibleViews(views, false).map((v) => v.complex.id)).toEqual([1, 2, 3])
-  })
-  it('조건 미입력(inBudget null)은 토글 ON 이면 모두 숨김', () => {
-    const v = viewComplex(complex([area({ id: 1 })]), null)
-    expect(visibleViews([v], true)).toEqual([])
-  })
-})
-
 describe('표시 도우미', () => {
   it('pyeongOf: 공급 112.4㎡ → 34평', () => expect(pyeongOf(112.4)).toBe(34))
-  it('markerAreaLabel: 공급 있으면 평, 없으면 전용㎡', () => {
+  it('markerAreaLabel: 공급 있으면 평, 없으면 전용㎡(정수 버림 — BANB-80 Q3)', () => {
     expect(markerAreaLabel(area({ id: 1, supplyArea: 112.4 }))).toBe('34평')
-    expect(markerAreaLabel(area({ id: 1, exclusiveArea: 84.97 }))).toBe('전용 85㎡')
+    expect(markerAreaLabel(area({ id: 1, exclusiveArea: 84.97 }))).toBe('전용 84㎡')
   })
   it.each([
     ['2020-05-01', null, 2026, 7], // Q12: 2020년 승인 → 2026년 7년차
