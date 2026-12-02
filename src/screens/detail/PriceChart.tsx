@@ -109,6 +109,13 @@ export default function PriceChart({ points, marks = [], ticks, partialText, ari
             />
           ),
         )}
+        {/* 고점 점 — 중앙값 선·점보다 먼저 그린다. 거래 1건뿐인 구간은 그 거래가 곧 고점이라 같은 자리에 겹치는데,
+            고점 점을 위에 그리면 거래 점이 가려져 "전고점만 보이는" 차트가 됐다(BANB-78). 지금은 빨간 고리 안에 거래 점이 보인다. */}
+        {marks.map((m) => (
+          <g key={m.label} className={`pc-mark ${m.tone}`}>
+            <circle cx={x(m.index)} cy={y(m.price)} r={4} />
+          </g>
+        ))}
         {/* 중앙값 선(완성 구간 실선, 집계·진행 중 구간으로 이어지는 마지막 마디는 점선) */}
         {segs.map((run) => {
           const done = run.filter((i) => !points[i].partial)
@@ -147,12 +154,6 @@ export default function PriceChart({ points, marks = [], ticks, partialText, ari
             />
           )
         })}
-        {/* 고점 점 */}
-        {marks.map((m) => (
-          <g key={m.label} className={`pc-mark ${m.tone}`}>
-            <circle cx={x(m.index)} cy={y(m.price)} r={4} />
-          </g>
-        ))}
         {/* 가로축 */}
         {ticks.map((t) => {
           // 양 끝 라벨이 잘리지 않게 끝에서는 정렬을 바꾼다
