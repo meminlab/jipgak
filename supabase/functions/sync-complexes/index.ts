@@ -577,6 +577,9 @@ Deno.serve(async (req) => {
   // 실패가 하나라도 있으면 500 으로 돌려준다 → net._http_response 로 알아챌 수 있다(docs/ops-complexes.md).
   const out: Record<string, unknown> = { mode }
   const errors: string[] = []
+  // kapt 는 runKapt 가 실패도 직접 기록한다. match·geocode 는 여기서 stopped=error 로 남겨
+  // net._http_response(6시간 보관)가 지워진 뒤에도 ops_metrics 점검 쿼리로 찾을 수 있게 한다(QA 제안, 2026-12-02).
+  const errorJob: Record<string, string> = { match: 'complex_match', geocode: 'geocode' }
   const phase = async (name: string, fn: () => Promise<unknown>) => {
     try {
       out[name] = await fn()
@@ -584,6 +587,18 @@ Deno.serve(async (req) => {
       const msg = redactSecrets(e instanceof Error ? e.message : String(e))
       out[name] = { error: msg }
       errors.push(`${name}: ${msg}`)
+      if (errorJob[name]) {
+        await ctx.db
+          .rpc('log_ops_metric', {
+            p_job: errorJob[name],
+            p_error_count: 1,
+            p_detail: { stopped: 'error', failed: [msg] },
+          })
+          .then(
+            () => undefined,
+            () => undefined,
+          )
+      }
     }
   }
   if (mode === 'auto' || mode === 'kapt') {
