@@ -453,7 +453,13 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
           </span>
           <Search aria-hidden size={20} strokeWidth={1.75} />
         </button>
+        {/* 순서: [초기화] [금액] [평형] [세대수] [평|㎡] — 좁은 화면에서도 초기화가 보이게(디자인 결정) */}
         <div className="chiprow" role="toolbar" aria-label="지도 필터">
+          {filterOn && (
+            <button type="button" className="chip float reset" onClick={() => setFilter(DEFAULT_FILTER)}>
+              초기화
+            </button>
+          )}
           {chips.map((c) => (
             <button
               key={c.kind}
@@ -468,11 +474,6 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
             </button>
           ))}
           <UnitToggle value={unit} onChange={setUnit} float />
-          {filterOn && (
-            <button type="button" className="chip float reset" onClick={() => setFilter(DEFAULT_FILTER)}>
-              초기화
-            </button>
-          )}
         </div>
         {judged && (
           <div className="legend" aria-hidden>

@@ -475,7 +475,8 @@ table.tr tr.cancel s { text-decoration: line-through; }
 .scrap-actions .btn.primary:disabled { cursor: not-allowed; }
 
 /* BANB-80 지도 필터·평/㎡ 전환 */
-.chiprow { max-width: 100%; overflow-x: auto; scrollbar-width: none; padding: 2px 2px 8px; margin: -2px -2px -8px; }
+/* 화면 끝까지 넓혀 그림자가 잘리지 않게, 오른쪽 끝 칩이 잘려 보여 더 밀 수 있음을 알리게(디자인 리뷰) */
+.chiprow { max-width: calc(100% + 24px); overflow-x: auto; scrollbar-width: none; padding: 2px 12px 16px; margin: -2px -12px -16px; }
 .chiprow::-webkit-scrollbar { display: none; }
 .chiprow .chip { flex: none; }
 .chiprow .chip.reset { color: var(--ink-500); padding: 0 12px; }
