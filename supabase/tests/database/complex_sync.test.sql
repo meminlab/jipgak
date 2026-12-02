@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(58);
+select plan(62);
 
 -- ---------------------------------------------------------------------------
 -- 권한
@@ -11,12 +11,14 @@ select ok(not has_table_privilege('anon', 'public.kapt_complexes', 'select'), 'a
 select ok(not has_table_privilege('authenticated', 'public.kapt_complexes', 'select'), 'authenticated 는 kapt_complexes 읽기 불가');
 select ok(has_table_privilege('service_role', 'public.kapt_complexes', 'select'), 'service_role 은 kapt_complexes 조회 가능(Edge Function)');
 select ok(not has_table_privilege('service_role', 'public.kapt_complexes', 'insert'), 'service_role 도 직접 쓰기는 불가(함수로만)');
-select ok(not has_function_privilege('anon', 'public.match_complexes(boolean)', 'execute'), 'anon 은 match_complexes 실행 불가');
+select ok(not has_function_privilege('anon', 'public.match_complexes(boolean, integer)', 'execute'), 'anon 은 match_complexes 실행 불가');
 select ok(not has_function_privilege('authenticated', 'public.save_geocodes(jsonb)', 'execute'), 'authenticated 는 save_geocodes 실행 불가');
 select ok(not has_function_privilege('anon', 'public.complexes_to_geocode(integer)', 'execute'), 'anon 은 complexes_to_geocode 실행 불가');
 select ok(has_function_privilege('service_role', 'public.upsert_kapt_list(text, jsonb)', 'execute'), 'service_role 은 upsert_kapt_list 실행 가능');
 select ok(has_function_privilege('service_role', 'public.upsert_kapt_info(jsonb)', 'execute'), 'service_role 은 upsert_kapt_info 실행 가능');
-select ok(has_function_privilege('service_role', 'public.match_complexes(boolean)', 'execute'), 'service_role 은 match_complexes 실행 가능');
+select ok(has_function_privilege('service_role', 'public.match_complexes(boolean, integer)', 'execute'), 'service_role 은 match_complexes 실행 가능');
+select ok((select 'enable_nestloop=off' = any(proconfig) from pg_proc where oid = 'public.match_complexes(boolean, integer)'::regprocedure),
+  'match_complexes 는 중첩 루프를 끄고 실행(운영 timeout 원인 방지)');
 select ok(has_function_privilege('service_role', 'public.complexes_to_geocode(integer)', 'execute'), 'service_role 은 complexes_to_geocode 실행 가능');
 select ok(has_function_privilege('service_role', 'public.save_geocodes(jsonb)', 'execute'), 'service_role 은 save_geocodes 실행 가능');
 
@@ -65,6 +67,7 @@ select is(
 select is(public.upsert_kapt_list('11680', '[{"kapt_code":"K1","name":"은마아파트","umd_code":"10600","umd_name":"대치동"}]'::jsonb),
   1, '같은 코드는 갱신');
 select is((select name from public.kapt_complexes where kapt_code = 'K1'), '은마아파트', '이름 갱신');
+select is((select name_key from public.kapt_complexes where kapt_code = 'K1'), '은마', '이름이 바뀌면 트리거가 매칭 키도 다시 계산');
 
 select is(
   public.upsert_kapt_info('[
@@ -105,9 +108,17 @@ values
   ('T13', '래미안A',            '11680', '10600', '대치동', '13',    13,  0),  -- 같은 동에 같은 이름 K-apt 2개 → 못 고름 → unmatched
   ('T14', '현대',               '11680', '10600', '대치동', '14',    14,  0);  -- 변형 겹침 2개(대치현대·현대) 중 정확히 같은 이름 1개 → 연결  -- 지번 후보 2개 중 이름 변형이 겹치는 "대치주공2단지"
 
-select is(public.match_complexes(false) - 'changed',
-  '{"total": 13, "matched_jibun": 5, "matched_name": 4, "unmatched": 4}'::jsonb,
-  '첫 매칭: 지번 5, 이름 4, 실패 4');
+select ok((select bool_and(name_key is not distinct from public.normalize_complex_name(name)
+                    and name_variants = public.complex_name_variants(name, umd_name)) from public.complexes),
+  '단지 추가 때 트리거가 name_key·name_variants 를 채움');
+
+-- 한 번에 바꾸는 행 수를 나눈다(운영 statement timeout 대응, 2026-12-02)
+select is((select (r ->> 'changed') || '/' || (r ->> 'more') from (select public.match_complexes(false, 4) as r) s), '4/true',
+  'p_max_changes=4: 4행만 바꾸고 more=true');
+
+select is(public.match_complexes(false) - 'changed' - 'more',
+  '{"total": 13, "matched_jibun": 5, "matched_name": 4, "unmatched": 4, "pending": 0}'::jsonb,
+  '나머지 매칭: 지번 5, 이름 4, 실패 4, pending 0');
 
 select is((select kapt_code || '/' || match_status from public.complexes where apt_seq = 'T1'), 'K1/matched_jibun', '지번 후보 1개 → 지번 매칭');
 select is((select kapt_code || '/' || match_status from public.complexes where apt_seq = 'T2'), 'K2B/matched_jibun', '지번 후보 여럿 → 이름 같은 후보');

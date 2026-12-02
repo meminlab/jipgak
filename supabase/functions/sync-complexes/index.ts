@@ -3,7 +3,7 @@
 // 호출: POST /functions/v1/sync-complexes   헤더 x-cron-secret: <CRON_SECRET>
 //   body { "mode": "auto" }   (기본) 아래 세 단계를 남은 시간 안에서 차례로 한다. pg_cron 이 10분마다 부른다.
 //     1. kapt    : 이번 달 K-apt 동기화가 안 끝났으면 이어서 한다.
-//                  시군구별 단지 목록 → 단지마다 기본·상세 정보(2회 호출) → 받은 만큼 match_complexes(전체 재계산)
+//                  시군구별 단지 목록 → 단지마다 기본·상세 정보(2회 호출) → 받은 만큼 match_complexes(1,000행씩 나눠 호출)
 //     2. match   : 새 실거래 단지(pending)가 있으면 매칭한다(K-apt 정보가 하나라도 들어온 뒤부터).
 //     3. geocode : 좌표 없는 단지를 카카오 주소검색으로 변환한다(단지당 1회, 실패는 30일 뒤 다시).
 //   "mode": "kapt" | "match" | "geocode" 로 한 단계만 돌릴 수 있다.
@@ -58,6 +58,8 @@ const DEFAULT_BUDGET_MS = 110_000
 const DEFAULT_MAX_KAPT = 400
 const DEFAULT_MAX_GEOCODE = 1_500
 const AUTO_GEOCODE_RESERVE_MS = 40_000
+// match_complexes 한 번에 고치는 행 수. 첫 매칭(약 1.9만 행)도 여러 번에 나눠 8초 제한 안에서 끝낸다.
+const MATCH_BATCH = 1_000
 const FETCH_TIMEOUT_MS = 20_000
 // K-apt 게이트웨이는 짧은 시간에 80회쯤 부르면 몇 분 동안 모든 요청에 04(HTTP_ERROR)를 돌려준다(2026-12-01 실측:
 // 0.3초 간격 → 80회 뒤 전부 실패 / 1초 간격 90회 → 69% 성공, 끊김 없음). 그래서 호출 간격을 1.2초 이상 둔다.
@@ -341,16 +343,14 @@ async function runKapt(c: Ctx, key: string, reserveMs = 0): Promise<Record<strin
     }
   }
 
-  // 받은 만큼 바로 매칭한다(전체 재계산, 2만 단지 기준 0.5초 미만). 동기화가 며칠 걸려도 받은 단지부터 화면에 나온다.
+  // 받은 만큼 바로 매칭한다. 동기화가 며칠 걸려도 받은 단지부터 화면에 나온다.
   let match: unknown = null
   if (!fatal && (complete || infoSaved > 0)) {
-    const { data, error } = await db.rpc('match_complexes', { p_force: true })
-    if (error) {
-      const err = new Error(`match_complexes: ${error.message}`)
-      fatal = err
-      failed.push(err.message)
-    } else {
-      match = data
+    try {
+      match = await matchLoop(c, true)
+    } catch (e) {
+      fatal = e
+      failed.push(e instanceof Error ? e.message : String(e))
     }
   }
 
@@ -384,6 +384,31 @@ async function runKapt(c: Ctx, key: string, reserveMs = 0): Promise<Record<strin
 // ---------------------------------------------------------------------------
 // 2. 매칭 (새 실거래 단지)
 // ---------------------------------------------------------------------------
+/**
+ * match_complexes 를 바뀌는 행이 없을 때까지(more=false) 나눠 부른다. 한 번에 MATCH_BATCH 행만 고쳐서
+ * PostgREST statement_timeout(8초)과 긴 트랜잭션을 피한다(2026-12-02 운영 장애). 시간이 모자라면 다음 호출로 넘긴다.
+ */
+async function matchLoop(c: Ctx, force: boolean): Promise<Record<string, unknown> | null> {
+  let last: Record<string, unknown> | null = null
+  let changed = 0
+  let calls = 0
+  for (;;) {
+    const { data, error } = await c.db.rpc('match_complexes', { p_force: force, p_max_changes: MATCH_BATCH })
+    calls++
+    if (error) throw new Error(`match_complexes: ${error.message}`)
+    last = data as Record<string, unknown> | null
+    if (last?.skipped) return last
+    changed += Number(last?.changed ?? 0)
+    if (!last?.more) break
+    if (timeLeft(c) < 15_000) {
+      last = { ...last, stopped: 'budget' }
+      break
+    }
+    force = true
+  }
+  return { ...last, changed, calls }
+}
+
 async function runMatch(c: Ctx): Promise<unknown> {
   const { data: ever, error: e1 } = await c.db
     .from('kapt_complexes')
@@ -392,9 +417,8 @@ async function runMatch(c: Ctx): Promise<unknown> {
     .limit(1)
   if (e1) throw new Error(e1.message)
   if (!ever.length) return { skipped: 'kapt_not_synced_yet' }
-  const { data, error } = await c.db.rpc('match_complexes', { p_force: false })
-  if (error) throw new Error(`match_complexes: ${error.message}`)
-  if (!(data as { skipped?: boolean } | null)?.skipped) {
+  const data = await matchLoop(c, false)
+  if (!data?.skipped) {
     await c.db.rpc('log_ops_metric', { p_job: 'complex_match', p_detail: data })
   }
   return data
@@ -549,17 +573,47 @@ Deno.serve(async (req) => {
   }
   const maxGeocode = Math.max(body.maxGeocode ?? DEFAULT_MAX_GEOCODE, 1)
 
+  // 단계마다 따로 잡는다. 한 단계가 실패해도 다음 단계(특히 좌표)는 돈다(2026-12-02: 매칭 실패가 좌표를 막음).
+  // 실패가 하나라도 있으면 500 으로 돌려준다 → net._http_response 로 알아챌 수 있다(docs/ops-complexes.md).
   const out: Record<string, unknown> = { mode }
-  try {
-    if (mode === 'auto' || mode === 'kapt') {
-      out.kapt = dataKey ? await runKapt(ctx, dataKey, mode === 'auto' && kakaoKey ? AUTO_GEOCODE_RESERVE_MS : 0) : { skipped: 'DATA_GO_KR_KEY not set' }
+  const errors: string[] = []
+  // kapt 는 runKapt 가 실패도 직접 기록한다. match·geocode 는 여기서 stopped=error 로 남겨
+  // net._http_response(6시간 보관)가 지워진 뒤에도 ops_metrics 점검 쿼리로 찾을 수 있게 한다(QA 제안, 2026-12-02).
+  const errorJob: Record<string, string> = { match: 'complex_match', geocode: 'geocode' }
+  const phase = async (name: string, fn: () => Promise<unknown>) => {
+    try {
+      out[name] = await fn()
+    } catch (e) {
+      const msg = redactSecrets(e instanceof Error ? e.message : String(e))
+      out[name] = { error: msg }
+      errors.push(`${name}: ${msg}`)
+      if (errorJob[name]) {
+        await ctx.db
+          .rpc('log_ops_metric', {
+            p_job: errorJob[name],
+            p_error_count: 1,
+            p_detail: { stopped: 'error', failed: [msg] },
+          })
+          .then(
+            () => undefined,
+            () => undefined,
+          )
+      }
     }
-    if (mode === 'auto' || mode === 'match') out.match = await runMatch(ctx)
-    if (mode === 'auto' || mode === 'geocode') out.geocode = await runGeocode(ctx, kakaoKey, maxGeocode)
-  } catch (e) {
-    out.error = e instanceof Error ? e.message : String(e)
+  }
+  if (mode === 'auto' || mode === 'kapt') {
+    await phase('kapt', async () =>
+      dataKey
+        ? await runKapt(ctx, dataKey, mode === 'auto' && kakaoKey ? AUTO_GEOCODE_RESERVE_MS : 0)
+        : { skipped: 'DATA_GO_KR_KEY not set' },
+    )
+  }
+  if (mode === 'auto' || mode === 'match') await phase('match', () => runMatch(ctx))
+  if (mode === 'auto' || mode === 'geocode') await phase('geocode', () => runGeocode(ctx, kakaoKey, maxGeocode))
+  out.elapsed_ms = Date.now() - ctx.started
+  if (errors.length) {
+    out.error = errors.join(' | ')
     return json(500, out)
   }
-  out.elapsed_ms = Date.now() - ctx.started
   return json(200, out)
 })
