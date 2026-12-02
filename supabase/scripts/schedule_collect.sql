@@ -19,15 +19,21 @@ select cron.schedule('collect-trades-daily', '*/10 19-20 * * *',
      body := '{"mode":"daily"}'::jsonb,
      timeout_milliseconds := 150000)$$);
 
--- 최초 7년 적재: 5분마다. 끝나면(ops_metrics 에 complete) 아래 unschedule 로 해제한다.
---   select cron.unschedule('collect-trades-backfill');
-select cron.schedule('collect-trades-backfill', '*/5 * * * *',
-  $$select net.http_post(
+-- 최초 7년 적재: 15분마다, 호출 1번에 15,000건까지 (BANB-66 디스크 I/O 경고 대응, 2026-12-02).
+--   5분·25,000건이던 것을 줄여 쓰기(WAL)가 한꺼번에 몰리지 않게 한다.
+--   끝나면(ops_metrics 에 complete) 스스로 해제한다. 첫 문장은 완료 후에만, 둘째 문장은 완료 전에만 실행된다.
+select cron.schedule('collect-trades-backfill', '*/15 * * * *',
+  $$select cron.unschedule('collect-trades-backfill')
+    where exists (select 1 from public.ops_metrics
+                  where job = 'trades_backfill' and detail ->> 'run' = 'init' and detail ->> 'complete' = 'true');
+    select net.http_post(
      url := (select decrypted_secret from vault.decrypted_secrets where name = 'collect_trades_url'),
      headers := jsonb_build_object('content-type', 'application/json',
        'x-cron-secret', (select decrypted_secret from vault.decrypted_secrets where name = 'collect_trades_cron_secret')),
-     body := '{"mode":"backfill"}'::jsonb,
-     timeout_milliseconds := 150000)$$);
+     body := '{"mode":"backfill","maxItems":15000}'::jsonb,
+     timeout_milliseconds := 150000)
+    where not exists (select 1 from public.ops_metrics
+                      where job = 'trades_backfill' and detail ->> 'run' = 'init' and detail ->> 'complete' = 'true')$$);
 
 -- 6개월 최저·최고 재계산: 매일 06:00 KST (UTC 21:00). 수집 성공 여부와 상관없이 날짜가 바뀌면 창이 밀리므로 따로 돈다.
 select cron.schedule('refresh-6m-window-daily', '0 21 * * *',
