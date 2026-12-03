@@ -26,14 +26,14 @@ import {
   type Period,
 } from '../lib/detail/view'
 import { formatManwon } from '../lib/money'
-import { profileFromRow } from '../lib/profileForm'
+import { buyerProfileOf, type FundsData } from '../lib/myFunds'
 import {
   fetchAreaTrades,
   fetchComplexDetail,
   fetchHalfSeries,
   fetchLastCollectedAt,
   fetchPolicyRules,
-  fetchProfile,
+  fetchFunds,
   requestSupplyArea,
   type ComplexDetail,
   type DetailArea,
@@ -85,7 +85,9 @@ export default function DetailScreen({ userId, complexId, initialAreaId, onBack,
   const [supplyChecking, setSupplyChecking] = useState(false)
   /** undefined = 불러오는 중, null = 설정값 없음·오류 */
   const [policy, setPolicy] = useState<Policy | null | undefined>(undefined)
-  const [profile, setProfile] = useState<BuyerProfile | null | undefined>(undefined)
+  /** 소득·대출 조건 + 자산 + 대출(undefined = 불러오는 중, null = 오류) */
+  const [funds, setFunds] = useState<FundsData | null | undefined>(undefined)
+  const profile = useMemo(() => buyerProfileOf(funds, policy), [funds, policy])
   const [lastCollected, setLastCollected] = useState<string | null>(null)
   const [scrapOpen, setScrapOpen] = useState(false)
   /** 내용 탭(저장하지 않음 — 열 때마다 시세) */
@@ -157,9 +159,9 @@ export default function DetailScreen({ userId, complexId, initialAreaId, onBack,
         }
       })
       .catch(() => alive && setPolicy(null))
-    fetchProfile()
-      .then((row) => alive && setProfile(row ? profileFromRow(row) : null))
-      .catch(() => alive && setProfile(null))
+    fetchFunds()
+      .then((d) => alive && setFunds(d))
+      .catch(() => alive && setFunds(null))
     fetchLastCollectedAt()
       .then((t) => alive && setLastCollected(t))
       .catch(() => undefined)
@@ -365,7 +367,7 @@ function HeadPrice(props: {
       {hb.kind === 'balance' && <span className={`gap-pill num ${hb.balance.kind}`}>{balanceText(hb.balance)}</span>}
       {hb.kind === 'needProfile' && (
         <button type="button" className="linkbtn" onClick={onOpenConditions}>
-          내 조건 입력 ›
+          내 자금 입력 ›
         </button>
       )}
     </p>

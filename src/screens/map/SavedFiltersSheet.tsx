@@ -15,10 +15,10 @@ import {
   findByName,
   nameError,
   nameLength,
-  SAVE_BLOCK_MESSAGES,
   SAVED_ERROR_MESSAGES,
   SAVED_NAME_MAX,
   saveBlock,
+  saveHint,
   type SavedFilter,
 } from '../../lib/map/savedFilters'
 import { SavedFilterError } from '../../lib/repo'
@@ -204,7 +204,7 @@ function SaveForm({
     else insert()
   }
 
-  const help = invalid ?? (block ? SAVE_BLOCK_MESSAGES[block] : null)
+  const help = saveHint(invalid, block, done, name)
 
   return (
     <form
@@ -250,7 +250,7 @@ function SaveForm({
               )}
             </>
           ) : (
-            (help ?? done)
+            help
           )}
         </p>
       </div>

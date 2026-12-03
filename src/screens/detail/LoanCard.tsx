@@ -1,7 +1,7 @@
 /**
  * 살 각 탭 카드(명세 5절: 대출 가능액 = min(LTV, 가격 구간 한도, DSR), 필요 자금).
  * 계산은 BANB-69 그대로. BANB-82(C안)에서 순서만 바꿨다:
- *   필요 자금(display, 화면 유일 강조) + 종잣돈·부족/여유 → LTV | DSR 2칸(적용 배지) → 계산 내역(매매가·대출 가능액·부대비용 펼침) → 안내 문구
+ *   필요 자금(display, 화면 유일 강조) + 가용 현금·부족/여유 → LTV | DSR 2칸(적용 배지) → 계산 내역(매매가·대출 가능액·부대비용 펼침) → 안내 문구
  * 안내 문구는 조건 없음·거래 없음 상태에도 항상 붙인다(QA V-03).
  */
 import { Ban, ChevronDown, FileX, Info, Wallet } from 'lucide-react'
@@ -77,11 +77,11 @@ export default function LoanCard(props: {
     return (
       <div className="card">
         {head}
-        <EmptyState icon={<Wallet size={20} />} title="내 조건을 먼저 알려주세요">
-          종잣돈과 소득을 넣으면 이 평형을 살 수 있는지 바로 계산해요.
+        <EmptyState icon={<Wallet size={20} />} title="자산을 입력하세요">
+          자산과 소득을 넣으면 이 평형을 살 수 있는지 바로 계산해요.
         </EmptyState>
         <button type="button" className="btn primary" onClick={onOpenConditions}>
-          내 조건 입력하기
+          내 자금 입력하기
         </button>
         {disclaimer}
       </div>
@@ -133,7 +133,7 @@ export default function LoanCard(props: {
         </div>
         {balance && profile.seedMoney !== null && (
           <div className="right">
-            <p className="caption num">종잣돈 {formatManwon(profile.seedMoney)}</p>
+            <p className="caption num">가용 현금 {formatManwon(profile.seedMoney)}</p>
             <span className={`gap-pill num ${balance.kind}`}>{balanceText(balance)}</span>
           </div>
         )}

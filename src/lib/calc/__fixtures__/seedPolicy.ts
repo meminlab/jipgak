@@ -3,15 +3,31 @@
  * 단위 테스트가 실제로 DB 에 들어갈 값으로 QA 손계산을 검증하게 하려는 것이다.
  */
 import seedSql from '../../../../supabase/migrations/20261127000000_policy_rules_seed.sql?raw'
+import fundsSql from '../../../../supabase/migrations/20261208000000_user_funds.sql?raw'
 import { buildPolicy, type Policy, type PolicyRuleRow } from '../policy'
 
-export function seedRows(): PolicyRuleRow[] {
-  const m = /jsonb_to_recordset\(\$seed\$([\s\S]*?)\$seed\$::jsonb/.exec(seedSql)
-  if (!m) throw new Error('시드 마이그레이션에서 $seed$ JSON 을 찾지 못했습니다')
+function rowsOf(sql: string, file: string): PolicyRuleRow[] {
+  const m = /jsonb_to_recordset\(\$seed\$([\s\S]*?)\$seed\$::jsonb/.exec(sql)
+  if (!m) throw new Error(`${file} 에서 $seed$ JSON 을 찾지 못했습니다`)
   return JSON.parse(m[1]) as PolicyRuleRow[]
 }
 
-/** QA 케이스 기준일(2026-11-19) 기준 Policy */
+export function seedRows(): PolicyRuleRow[] {
+  return rowsOf(seedSql, '시드 마이그레이션')
+}
+
+/** BANB-90 마이그레이션이 추가하는 dsr.existing_loan 행 */
+export function fundsRows(): PolicyRuleRow[] {
+  return rowsOf(fundsSql, 'user_funds 마이그레이션')
+}
+
+/** QA 케이스 기준일(2026-11-19) 기준 Policy(BANB-64 회귀용: dsr.existing_loan 없음) */
 export function seedPolicy(onDate = '2026-11-19'): Policy {
   return buildPolicy(seedRows(), onDate)
+}
+
+/** 내 자금 손계산(tc-my-funds-v1) 기준 Policy: 시드 + dsr.existing_loan, 기준일 2026-12-03 */
+export function fundsPolicy(onDate = '2026-12-03', patch?: (rows: PolicyRuleRow[]) => PolicyRuleRow[]): Policy {
+  const rows = [...seedRows(), ...fundsRows()]
+  return buildPolicy(patch ? patch(rows) : rows, onDate)
 }

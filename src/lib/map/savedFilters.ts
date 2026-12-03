@@ -58,6 +58,17 @@ export const SAVE_BLOCK_MESSAGES: Record<Exclude<SaveBlock, null>, string> = {
   limit: `${SAVED_LIMIT}개까지 저장할 수 있어요. 하나를 지운 뒤 저장해 주세요.`,
 }
 
+/**
+ * 이름 칸 아래 안내 우선순위: 이름 오류 > (방금 저장한 직후 이름 칸이 비어 있으면) 완료 문구 > 막힘 문구.
+ * 저장 후 이름 칸을 비우면 saveBlock 이 빈 이름을 "새 이름"으로 봐서 20개일 때 덮어쓰기 완료 대신
+ * 상한 문구가 나오던 결함(BANB-89 QA 경미 → BANB-90). 이름을 다시 입력하면 막힘 문구가 돌아온다.
+ */
+export function saveHint(nameErr: string | null, block: SaveBlock, done: string | null, name: string): string | null {
+  if (nameErr) return nameErr
+  if (done && name.trim() === '') return done
+  return block ? SAVE_BLOCK_MESSAGES[block] : done
+}
+
 /** 저장 결과 해석: 지금 필터 + 깨진 항목이 있었는지 */
 export function loadSaved(s: SavedFilter): { filter: MapFilter; broken: boolean } {
   return readMapFilter(s.filter)

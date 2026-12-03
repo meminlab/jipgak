@@ -250,6 +250,20 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"user_assets": {
+                  Row: {
+                    "amount": number,"created_at": string,"id": number,"kind": string,"updated_at": string,"use_for_purchase": boolean,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount": number,"created_at"?: string,"id"?: never,"kind": string,"updated_at"?: string,"use_for_purchase"?: boolean,"user_id"?: string
+                  }
+                  Update: {
+                    "amount"?: number,"created_at"?: string,"id"?: never,"kind"?: string,"updated_at"?: string,"use_for_purchase"?: boolean,"user_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"user_complexes": {
                   Row: {
                     "area_type_id": number,"created_at": string,"user_id": string
@@ -269,6 +283,20 @@ isOneToOne: false
       referencedRelation: "area_types"
       referencedColumns: ["id"]
     }
+                  ]
+                },"user_loans": {
+                  Row: {
+                    "balance": number,"created_at": string,"credit_limit": number | null,"id": number,"interest_rate": number,"jeonse_regulated": boolean,"kind": string,"monthly_payment_won": number | null,"remaining_months": number,"repay_before_purchase": boolean,"repayment": string,"updated_at": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "balance": number,"created_at"?: string,"credit_limit"?: number | null,"id"?: never,"interest_rate": number,"jeonse_regulated"?: boolean,"kind": string,"monthly_payment_won"?: number | null,"remaining_months": number,"repay_before_purchase"?: boolean,"repayment": string,"updated_at"?: string,"user_id"?: string
+                  }
+                  Update: {
+                    "balance"?: number,"created_at"?: string,"credit_limit"?: number | null,"id"?: never,"interest_rate"?: number,"jeonse_regulated"?: boolean,"kind"?: string,"monthly_payment_won"?: number | null,"remaining_months"?: number,"repay_before_purchase"?: boolean,"repayment"?: string,"updated_at"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    
                   ]
                 },"user_profile": {
                   Row: {

@@ -29,8 +29,10 @@ interface Props {
   kind: FilterKind
   filter: MapFilter
   unit: AreaUnit
-  /** 내 조건이 있어 "내 예산까지"를 고를 수 있는지 */
+  /** 내 자금이 있어 "내 예산까지"를 고를 수 있는지 */
   canJudge: boolean
+  /** "내 예산까지" 아래 줄: "규제 N · 비규제 M" / "가용 현금 없음"(BANB-84 S4). 없으면 null */
+  budgetLine?: string | null
   /** 지금 불러온 영역에서 다른 조건은 통과하고 그 조건만 미확인인 단지 수(결정 기록 Q2, BANB-85 Q1) */
   unknown: UnknownCounts
   onApply: (next: MapFilter) => void
@@ -133,25 +135,25 @@ function Opt({
 type UpperMode = 'budget' | 'price' | 'none'
 const DEFAULT_UPPER = 100000 // "금액 직접"을 처음 고를 때 10억
 
-function PriceBody({ filter, canJudge, onApply, onOpenConditions, onClose }: Props) {
+function PriceBody({ filter, canJudge, budgetLine, onApply, onOpenConditions, onClose }: Props) {
   const minId = useId()
   const maxId = useId()
   const [min, setMin] = useState<number | null>(filter.priceMin)
   const [mode, setMode] = useState<UpperMode>(() => {
     if (typeof filter.priceMax === 'number') return 'price'
     if (filter.priceMax === 'budget') return canJudge ? 'budget' : 'none'
-    // 금액 필터를 처음 켤 때: 내 조건이 있으면 "내 예산까지"가 기본(F-13)
+    // 금액 필터를 처음 켤 때: 내 자금이 있으면 "내 예산까지"가 기본(F-13)
     return !isPriceOn(filter) && canJudge ? 'budget' : 'none'
   })
   const [upper, setUpper] = useState<number>(typeof filter.priceMax === 'number' ? filter.priceMax : DEFAULT_UPPER)
   const max = mode === 'budget' ? 'budget' : mode === 'price' ? upper : null
   const error = priceRangeError(min, max)
 
-  const modes: { value: UpperMode; label: string; disabled?: boolean }[] = [
-    { value: 'budget', label: '내 예산까지', disabled: !canJudge },
-    { value: 'price', label: '금액 직접' },
-    { value: 'none', label: '제한 없음' },
-  ]
+  const pick = (m: UpperMode) => {
+    setMode(m)
+    // "금액 직접"으로 바꿀 때 최소보다 작으면 최소에 맞춰 시작
+    if (m === 'price' && min !== null && upper < min) setUpper(min)
+  }
 
   return (
     <>
@@ -169,29 +171,24 @@ function PriceBody({ filter, canJudge, onApply, onOpenConditions, onClose }: Pro
       </div>
       <fieldset className="field">
         <legend>최대</legend>
-        <div className="seg" role="radiogroup" aria-label="최대 금액">
-          {modes.map((m) => (
-            <button
-              key={m.value}
-              type="button"
-              role="radio"
-              aria-checked={mode === m.value}
-              disabled={m.disabled}
-              className={mode === m.value ? 'on' : undefined}
-              onClick={() => {
-                setMode(m.value)
-                // "금액 직접"으로 바꿀 때 최소보다 작으면 최소에 맞춰 시작
-                if (m.value === 'price' && min !== null && upper < min) setUpper(min)
-              }}
-            >
-              {m.label}
-            </button>
-          ))}
+        {/* BANB-87 A-3: 선택지 카드 + "내 예산까지" 아래에 규제·비규제 최대 금액(BANB-84 S4) */}
+        <div className="scrap-list" role="radiogroup" aria-label="최대 금액">
+          <Opt role="radio" on={mode === 'budget'} disabled={!canJudge} onClick={() => pick('budget')}>
+            <b>내 예산까지</b>
+            {canJudge && budgetLine && <span className="caption num budget-line">{budgetLine}</span>}
+            {canJudge && <span className="caption">단지 지역에 맞는 금액으로 걸러요</span>}
+          </Opt>
+          <Opt role="radio" on={mode === 'price'} onClick={() => pick('price')}>
+            <b>금액 직접</b>
+          </Opt>
+          <Opt role="radio" on={mode === 'none'} onClick={() => pick('none')}>
+            <b>제한 없음</b>
+          </Opt>
         </div>
       </fieldset>
       {!canJudge && (
         <p className="caption">
-          내 조건(종잣돈·소득)을 넣으면 "내 예산까지"를 고를 수 있어요.{' '}
+          내 자금(자산·소득)을 넣으면 "내 예산까지"를 고를 수 있어요.{' '}
           <button
             type="button"
             className="linkbtn"
@@ -200,11 +197,11 @@ function PriceBody({ filter, canJudge, onApply, onOpenConditions, onClose }: Pro
               onOpenConditions()
             }}
           >
-            내 조건 입력 ›
+            내 자금 입력 ›
           </button>
         </p>
       )}
-      {mode === 'budget' && <p className="caption">최근 1건으로 계산한 필요 자금이 종잣돈 안인 평형만 보여요.</p>}
+      {mode === 'budget' && <p className="caption">최근 1건으로 계산한 필요 자금이 가용 현금 안인 평형만 보여요.</p>}
       {mode === 'price' && (
         <div className="field">
           <label htmlFor={maxId}>최대 금액</label>

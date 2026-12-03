@@ -1,8 +1,10 @@
 /**
- * 내 조건 폼(명세 2절) ↔ user_profile 행 변환과 검증. 순수 함수(화면과 분리).
+ * 소득·대출 조건 폼(명세 2절, "내 자금" 화면 아래 카드) ↔ user_profile 행 변환과 검증. 순수 함수(화면과 분리).
  * 금액 입력 단위는 만원(DB 와 같음). 입력 문자열은 숫자만 남기고 천 단위 쉼표로 보여준다.
+ * BANB-90: 종잣돈·기존 연 원리금은 자산·대출 목록(user_assets·user_loans)으로 옮겼다.
+ *   옛 seed_money·existing_annual_debt 컬럼은 읽기만 하고(행 타입 유지) 이 폼은 쓰지 않는다.
  */
-import type { BuyerProfile, HouseCount, LenderType } from './calc/engine'
+import type { HouseCount, LenderType } from './calc/engine'
 
 export interface ProfileRow {
   seed_money: number | null
@@ -19,12 +21,11 @@ export interface ProfileRow {
   updated_at?: string
 }
 
-export type ProfileValues = Omit<ProfileRow, 'updated_at'>
+/** 저장하는 값(옛 seed_money·existing_annual_debt 는 건드리지 않는다) */
+export type ProfileValues = Omit<ProfileRow, 'updated_at' | 'seed_money' | 'existing_annual_debt'>
 
 export interface ProfileForm {
-  seedMoney: string
   annualIncome: string
-  existingAnnualDebt: string
   houseCount: HouseCount
   isFirstTimeBuyer: boolean
   lenderType: LenderType
@@ -41,9 +42,7 @@ export type ProfileErrors = Partial<Record<ProfileField, string>>
 export const MAX_MANWON = 9_999_999
 
 export const EMPTY_FORM: ProfileForm = {
-  seedMoney: '',
   annualIncome: '',
-  existingAnnualDebt: '0',
   houseCount: 0,
   isFirstTimeBuyer: false,
   lenderType: 'bank',
@@ -98,9 +97,7 @@ export function formFromRow(row: ProfileRow | null): ProfileForm {
   const money = (v: number | null) => (v === null ? '' : v.toLocaleString('ko-KR'))
   const houseCount = Math.min(Math.max(row.house_count, 0), 2) as HouseCount
   return {
-    seedMoney: money(row.seed_money),
     annualIncome: money(row.annual_income),
-    existingAnnualDebt: money(row.existing_annual_debt),
     houseCount,
     isFirstTimeBuyer: row.is_first_time_buyer && houseCount === 0,
     lenderType: row.lender_type === 'non_bank' ? 'non_bank' : 'bank',
@@ -129,10 +126,7 @@ export function validateForm(form: ProfileForm): ValidateResult {
     return v
   }
 
-  const seedMoney = money('seedMoney', form.seedMoney, true)
-  if (errors.seedMoney === '금액을 입력해 주세요') errors.seedMoney = '종잣돈을 입력해야 계산할 수 있어요'
   const annualIncome = money('annualIncome', form.annualIncome, false)
-  const existingAnnualDebt = money('existingAnnualDebt', form.existingAnnualDebt, false) ?? 0
 
   let interestRate: number | null = null
   const rateText = form.interestRate.trim()
@@ -159,9 +153,7 @@ export function validateForm(form: ProfileForm): ValidateResult {
   return {
     ok: true,
     values: {
-      seed_money: seedMoney,
       annual_income: annualIncome,
-      existing_annual_debt: existingAnnualDebt,
       house_count: form.houseCount,
       is_first_time_buyer: form.houseCount === 0 && form.isFirstTimeBuyer,
       interest_rate: interestRate,
@@ -171,21 +163,5 @@ export function validateForm(form: ProfileForm): ValidateResult {
       moving_cost: movingCost,
       lender_type: form.lenderType,
     },
-  }
-}
-
-/** user_profile 행 → 계산 엔진 입력 */
-export function profileFromRow(row: ProfileRow): BuyerProfile {
-  return {
-    seedMoney: row.seed_money,
-    annualIncome: row.annual_income,
-    existingAnnualDebt: row.existing_annual_debt,
-    houseCount: Math.min(Math.max(row.house_count, 0), 2) as HouseCount,
-    isFirstTimeBuyer: row.is_first_time_buyer,
-    interestRatePct: row.interest_rate === null ? null : Number(row.interest_rate),
-    loanTermYears: row.loan_term_years,
-    lenderType: row.lender_type === 'non_bank' ? 'non_bank' : 'bank',
-    includeMovingCost: row.include_moving_cost,
-    movingCost: row.moving_cost,
   }
 }

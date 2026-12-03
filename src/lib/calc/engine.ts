@@ -14,8 +14,9 @@ import { lookup, num, pctToBp, PolicyError, requireRule, type Policy, type Regio
 export type HouseCount = 0 | 1 | 2 // 무주택 / 1주택 / 2주택 이상
 export type LenderType = 'bank' | 'non_bank'
 
-/** 내 조건(명세 2절). 금액은 만원. */
+/** 내 조건(명세 2절). 금액은 만원. BANB-90 부터 seedMoney = 가용 현금, existingAnnualDebt = 대출 목록의 DSR 연 원리금 합(lib/calc/funds). */
 export interface BuyerProfile {
+  /** 가용 현금(만원). null = 자산 미입력 */
   seedMoney: number | null
   /** 연소득(세전). null = 미입력 */
   annualIncome: number | null
@@ -75,6 +76,8 @@ export interface CostResult {
 
 export interface NeedResult {
   price: number // 만원
+  /** 적용한 대출 상품 id(지금은 general_mortgage) */
+  productId: string
   loan: LoanResult
   costs: CostResult
   /** 필요 자금(원) = 가격 − 대출 가능액 + 부대비용 */
@@ -183,6 +186,38 @@ export function computeLoan(policy: Policy, profile: BuyerProfile, region: Regio
   }
 
   return { ltv, cap, dsr, available, binding, dsrRatePct, firstTimeApplied, notices }
+}
+
+// ---------------------------------------------------------------------------
+// 대출 상품(BANB-84 S4). 지금은 일반 주담대 1개. 정책대출(디딤돌·보금자리·신생아 특례)은
+// 같은 모양의 상품을 LOAN_PRODUCTS 에 추가하는 방식으로 붙인다(자격 미달이면 available 0 을 돌려주면 된다).
+// ---------------------------------------------------------------------------
+
+export interface LoanProduct {
+  id: string
+  label: string
+  compute: (policy: Policy, profile: BuyerProfile, region: Region, price: number) => LoanResult
+}
+
+export const GENERAL_MORTGAGE: LoanProduct = { id: 'general_mortgage', label: '일반 주담대', compute: computeLoan }
+
+export const LOAN_PRODUCTS: readonly LoanProduct[] = [GENERAL_MORTGAGE]
+
+/** 상품별로 계산해 대출 가능액이 가장 큰 것을 고른다(같으면 앞 상품) */
+export function bestLoan(
+  policy: Policy,
+  profile: BuyerProfile,
+  region: Region,
+  price: number,
+  products: readonly LoanProduct[] = LOAN_PRODUCTS,
+): { product: LoanProduct; loan: LoanResult } {
+  if (products.length === 0) throw new RangeError('대출 상품이 없습니다')
+  let best: { product: LoanProduct; loan: LoanResult } | null = null
+  for (const product of products) {
+    const loan = product.compute(policy, profile, region, price)
+    if (best === null || loan.available > best.loan.available) best = { product, loan }
+  }
+  return best!
 }
 
 function defaultRate(policy: Policy): number {
@@ -295,12 +330,13 @@ export function computeNeed(
   region: Region,
   price: number,
   exclusiveArea: number,
+  products: readonly LoanProduct[] = LOAN_PRODUCTS,
 ): NeedResult {
-  const loan = computeLoan(policy, profile, region, price)
+  const { product, loan } = bestLoan(policy, profile, region, price, products)
   const costs = computeCosts(policy, profile, region, price, exclusiveArea)
   const needWon = price * MAN - loan.available * MAN + costs.total
   const balanceWon = profile.seedMoney === null ? null : profile.seedMoney * MAN - needWon
-  return { price, loan, costs, needWon, balanceWon, notices: [...loan.notices, ...costs.notices] }
+  return { price, productId: product.id, loan, costs, needWon, balanceWon, notices: [...loan.notices, ...costs.notices] }
 }
 
 /** 기준가가 구간(최근 6개월 최저~최고)이면 양 끝을 각각 계산한다(Q11). 같으면 low === high 값. */
@@ -331,7 +367,7 @@ export function displayBalance(balanceWon: number): Balance {
   return { kind: 'enough', manwon: Math.floor(balanceWon / MAN) }
 }
 
-/** 내 조건이 계산에 쓸 만큼 입력됐는지(NEED-07: 아니면 "조건을 입력하세요"). */
+/** 내 자금이 계산에 쓸 만큼 입력됐는지(NEED-07·C-07: 자산 0건이면 "자산을 입력하세요"). */
 export function isProfileReady(profile: BuyerProfile | null): profile is BuyerProfile {
   return profile !== null && profile.seedMoney !== null
 }
