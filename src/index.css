@@ -248,7 +248,7 @@ p.usage-note:only-child, .screen > .usage-note { padding: var(--s4) 0 var(--s6);
 .fab.raised { bottom: 236px; }
 
 /* 마커: 말풍선(1줄 가격 + 1줄 평형) */
-.mk { position: relative; display: flex; flex-direction: column; align-items: center; background: none; border: 0; padding: 0 0 2px; cursor: pointer; font-family: inherit; }
+.mk { position: relative; touch-action: none; -webkit-user-select: none; user-select: none; display: flex; flex-direction: column; align-items: center; background: none; border: 0; padding: 0 0 2px; cursor: pointer; font-family: inherit; }
 .mk .body { display: flex; flex-direction: column; align-items: center; min-width: 58px; min-height: 40px; justify-content: center; background: var(--surface); border-radius: 10px; box-shadow: var(--sh-float); padding: 4px 8px 5px; border: 1.5px solid transparent; transition: transform 0.12s; }
 .mk .p { font-size: 14px; font-weight: 800; line-height: 1.2; color: var(--ink-900); font-variant-numeric: tabular-nums; }
 .mk .a { font-size: 10px; font-weight: 600; line-height: 1.2; color: var(--ink-500); }
@@ -263,7 +263,7 @@ p.usage-note:only-child, .screen > .usage-note { padding: var(--s4) 0 var(--s6);
 .mk.sel::after { opacity: 1; }
 
 /* 클러스터: 원 + 개수 + 예산 안 N */
-.cl { position: relative; width: 56px; height: 56px; border: 0; border-radius: 50%; background: rgba(61, 67, 74, 0.14); display: grid; place-items: center; cursor: pointer; font-family: inherit; }
+.cl { position: relative; touch-action: none; -webkit-user-select: none; user-select: none; width: 56px; height: 56px; border: 0; border-radius: 50%; background: rgba(61, 67, 74, 0.14); display: grid; place-items: center; cursor: pointer; font-family: inherit; }
 .cl .n { width: 42px; height: 42px; border-radius: 50%; background: var(--ink-700); color: #fff; font-weight: 800; font-size: 14px; display: grid; place-items: center; border: 2px solid #fff; font-variant-numeric: tabular-nums; }
 .cl.in { background: rgba(31, 122, 92, 0.18); }
 .cl.in .n { background: var(--brand-600); }
