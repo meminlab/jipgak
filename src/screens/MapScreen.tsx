@@ -32,11 +32,12 @@ import type { ComplexSummary, ComplexView, Judge } from '../lib/map/summary'
 import { geocode, loadKakaoMaps, type KakaoMaps, type KCustomOverlay, type KMap } from '../lib/kakaoMap'
 import { profileFromRow } from '../lib/profileForm'
 import { loadSaved } from '../lib/map/savedFilters'
+import { isGuardedMapClick } from '../lib/map/tap'
 import { loadMapFilter, saveMapFilter } from '../lib/prefs'
 import { fetchComplexesInBounds, fetchPolicyRules, fetchProfile, fetchSigunguCodes } from '../lib/repo'
 import ComplexSheet from './map/ComplexSheet'
 import FilterSheet, { type FilterKind } from './map/FilterSheet'
-import { clusterElement, markerElement } from './map/overlays'
+import { clusterElement, lastOverlayTapAt, markerElement } from './map/overlays'
 import RegionPicker, { type RegionChoice } from './map/RegionPicker'
 import SavedFiltersSheet from './map/SavedFiltersSheet'
 import useSavedFilters from './map/useSavedFilters'
@@ -139,7 +140,11 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
         level: map.getLevel(),
       })
     }
-    const onClick = () => setSelectedId(null)
+    const onClick = () => {
+      // 마커·클러스터 탭이 지도까지 전달돼 생긴 click 이면 선택을 풀지 않는다(BANB-91)
+      if (isGuardedMapClick(lastOverlayTapAt(), Date.now())) return
+      setSelectedId(null)
+    }
     maps.event.addListener(map, 'idle', onIdle)
     maps.event.addListener(map, 'click', onClick)
     onIdle()
@@ -279,7 +284,7 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
         content,
         yAnchor: 1,
         zIndex: isSel ? 3 : v.inBudget ? 2 : 1,
-        clickable: true,
+        clickable: false, // true 면 마커 위에서 시작한 드래그가 막힌다(BANB-91). 탭은 bindTap 이 판정
       })
       o.setMap(map)
       next.push(o)
@@ -305,7 +310,7 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
         const content = clusterElement(counts.count, inBudget, () => {
           map.setLevel(Math.max(1, viewport.level - 2), { anchor: center })
         })
-        const o = new maps.CustomOverlay({ position: center, content, zIndex: 1, clickable: true })
+        const o = new maps.CustomOverlay({ position: center, content, zIndex: 1, clickable: false })
         o.setMap(map)
         next.push(o)
       }
