@@ -243,7 +243,7 @@ export async function deleteSavedFilter(id: number): Promise<void> {
 export async function fetchPolicyRules(): Promise<PolicyRuleRow[]> {
   const { data, error } = await db()
     .from('policy_rules')
-    .select('key, region_scope, value, effective_from, effective_to, checked_on, verified')
+    .select('key, region_scope, value, effective_from, effective_to, checked_on, verified, source_url')
   if (error) throw new RepoError(error.message)
   return data
 }

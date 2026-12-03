@@ -8,6 +8,8 @@
   --up: #e03e3e; --down: #2b6cb0;
   --warn: #9a6700; --warn-50: #fff7db;
   --danger: #c92a2a; --danger-50: #fff0f0;
+  /* 규제 정보 전용(판단색 아님, BANB-103 시안 v1) */
+  --reg-700: #5f3dc4; --reg-600: #6741d9; --reg-50: #f3f0ff;
   /* 간격 4 기반 */
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px; --s8: 32px;
   /* 라운드·그림자 */
@@ -242,7 +244,7 @@ p.usage-note:only-child, .screen > .usage-note { padding: var(--s4) 0 var(--s6);
 .map-pill.warn { background: var(--warn-50); color: var(--warn); border-radius: var(--r-sm); box-shadow: var(--sh-card); }
 .pill-x { flex: none; width: 32px; height: 32px; border: 0; background: transparent; color: inherit; display: grid; place-items: center; }
 .fab { position: absolute; z-index: 3; right: 12px; bottom: 16px; width: 44px; height: 44px; border: 0; border-radius: var(--r-full); background: var(--surface); box-shadow: var(--sh-float); display: grid; place-items: center; color: var(--ink-700); }
-.fab.raised { bottom: 236px; }
+.fab.raised { bottom: 236px; } /* 시트 높이를 재기 전 대체값. 실제 위치는 MapScreen 이 시트 높이 + 12 로 준다(BANB-105) */
 
 /* 마커: 말풍선(1줄 가격 + 1줄 평형) */
 .mk { position: relative; touch-action: none; -webkit-user-select: none; user-select: none; display: flex; flex-direction: column; align-items: center; background: none; border: 0; padding: 0 0 2px; cursor: pointer; font-family: inherit; }
@@ -689,3 +691,41 @@ table.tr tr.cancel s { text-decoration: line-through; }
 .btn.secondary.account-logout { width: auto; flex: none; height: 44px; padding: 0 16px; font-size: 14px; }
 .logout-body { font-size: 14px; line-height: 1.6; color: var(--ink-700); }
 .logout-sheet .scrap-actions .btn.text.logout-cancel { width: auto; flex: none; padding: 0 16px; }
+
+/* ---------- 규제 배지·안내 시트(BANB-105, 시안 BANB-103 v1) ---------- */
+/* 배지: 보이는 높이 26, 터치 영역은 위아래 패딩으로 44(음수 마진으로 줄 높이는 배지만큼만) */
+.reg-badges { display: flex; flex-wrap: wrap; column-gap: 6px; margin: -9px 0 -9px; }
+.reg-badge-hit { display: inline-flex; align-items: center; min-height: 44px; padding: 9px 0; border: 0; background: transparent; }
+.reg-badge { display: inline-flex; align-items: center; gap: 2px; height: 26px; padding: 0 6px 0 8px; border-radius: 6px; background: var(--reg-50); color: var(--reg-700); box-shadow: inset 0 0 0 1px rgba(103, 65, 217, 0.22); font-size: 12px; font-weight: 700; white-space: nowrap; }
+.reg-badge.checking { background: var(--surface); box-shadow: none; border: 1px dashed var(--reg-600); }
+.reg-badge-hit:focus-visible { outline: none; }
+.reg-badge-hit:focus-visible .reg-badge { outline: 2px solid var(--reg-600); outline-offset: 2px; }
+.detail-head .reg-badges { margin-top: -3px; margin-bottom: -7px; }
+
+/* 견본 16×12: 면(규제) / 실선(토허) / 점선(토허 확인 중) — 지도 면과 같은 뜻 */
+.reg-sw { flex: none; display: inline-block; width: 16px; height: 12px; border-radius: 3px; box-sizing: border-box; }
+.reg-sw.fill { background: rgba(103, 65, 217, 0.12); box-shadow: inset 0 0 0 1px rgba(103, 65, 217, 0.18); }
+.reg-sw.line { border: 2px solid var(--reg-700); }
+.reg-sw.dash { border: 2px dashed var(--reg-700); }
+
+.reg-sheet { gap: 12px; }
+.reg-card { background: var(--ink-100); border-radius: var(--r-md); padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+.reg-card-title { font-size: 12px; font-weight: 600; color: var(--ink-700); }
+.reg-row { display: flex; gap: 10px; align-items: flex-start; }
+.reg-row .reg-sw { margin-top: 4px; }
+.reg-row .grow { flex: 1; min-width: 0; }
+.reg-row-head { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--ink-900); }
+.reg-row-sub { margin-top: 2px; font-size: 12px; line-height: 1.5; color: var(--ink-500); font-weight: 500; }
+.reg-pill { display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border-radius: var(--r-full); background: var(--reg-50); color: var(--reg-700); font-size: 11px; font-weight: 700; }
+.reg-pill.checking { background: var(--warn-50); color: var(--warn); }
+.reg-zones { list-style: none; margin-top: 4px; display: flex; flex-direction: column; gap: 4px; }
+.reg-zones li { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; line-height: 1.5; color: var(--ink-500); font-weight: 500; }
+.reg-zones b { flex: none; color: var(--ink-900); font-weight: 700; }
+.reg-meta { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; font-weight: 500; color: var(--ink-500); }
+.reg-links { display: flex; flex-wrap: wrap; gap: 0 12px; }
+.reg-link { display: inline-flex; align-items: center; gap: 2px; min-height: 32px; color: var(--brand-700); font-weight: 700; text-decoration: none; }
+.reg-explain h3 { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; color: var(--ink-900); }
+.reg-explain p { margin-top: 4px; font-size: 13px; line-height: 1.6; color: var(--ink-700); }
+.reg-explain b { color: var(--ink-900); }
+.reg-note { background: var(--warn-50); color: var(--ink-700); border-radius: var(--r-sm); padding: 10px 12px; font-size: 12px; line-height: 1.6; }
+.reg-note a { display: inline-flex; align-items: center; gap: 2px; color: var(--warn); font-weight: 700; text-decoration: none; }

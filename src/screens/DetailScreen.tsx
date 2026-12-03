@@ -26,6 +26,8 @@ import {
   type Period,
 } from '../lib/detail/view'
 import { formatManwon } from '../lib/money'
+import { shortSido } from '../lib/map/regions'
+import { regulationOf } from '../lib/regulation'
 import { buyerProfileOf, type FundsData } from '../lib/myFunds'
 import {
   fetchAreaTrades,
@@ -45,6 +47,7 @@ import LoanCard from './detail/LoanCard'
 import TabList from './detail/Tabs'
 import { panelId, tabId } from './detail/tabIds'
 import TradesCard from './detail/TradesCard'
+import RegulationSheet, { RegulationBadges } from './RegulationSheet'
 import ScrapSheet, { StarButton, type ScrapArea } from './ScrapSheet'
 import useAreaUnit from './useAreaUnit'
 import useScrapState from './useScrapState'
@@ -90,6 +93,8 @@ export default function DetailScreen({ userId, complexId, initialAreaId, onBack,
   const profile = useMemo(() => buyerProfileOf(funds, policy), [funds, policy])
   const [lastCollected, setLastCollected] = useState<string | null>(null)
   const [scrapOpen, setScrapOpen] = useState(false)
+  const [regOpen, setRegOpen] = useState(false)
+  const regulation = useMemo(() => regulationOf(policy), [policy])
   /** 내용 탭(저장하지 않음 — 열 때마다 시세) */
   const [tab, setTab] = useState<ContentTab>(DEFAULT_TAB)
   /** 차트 기간(평형을 바꿔도 유지, Q2) */
@@ -250,9 +255,23 @@ export default function DetailScreen({ userId, complexId, initialAreaId, onBack,
           }}
         />
       )}
+      {regOpen && regulation && (
+        <RegulationSheet
+          regulation={regulation}
+          target={{
+            kind: 'complex',
+            code: c.sigunguCode,
+            place: [c.sidoName ? shortSido(c.sidoName) : null, c.sigunguName].filter(Boolean).join(' ') || null,
+          }}
+          today={today}
+          regulationDate={policy?.regulationDate ?? null}
+          onClose={() => setRegOpen(false)}
+        />
+      )}
       <header className="detail-head" ref={headRef}>
         <h1>{c.name}</h1>
         <p className="caption">{headCaption(c, todayYear)}</p>
+        <RegulationBadges regulation={regulation} code={c.sigunguCode} today={today} onOpen={() => setRegOpen(true)} />
         {area && (
           <HeadPrice area={area} policy={policy} region={region} profile={profile} onOpenConditions={onOpenConditions} />
         )}

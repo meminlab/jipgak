@@ -23,6 +23,13 @@ export interface PolicyRuleRow {
   effective_to: string | null
   checked_on: string | null
   verified?: boolean
+  source_url?: string | null
+}
+
+/** 적용 중인 행의 출처 정보(key 별). 규제 안내 시트의 확인일·출처 링크에 쓴다(BANB-105). */
+export interface RuleMeta {
+  checkedOn: string | null
+  sourceUrl: string | null
 }
 
 export interface Policy {
@@ -30,6 +37,8 @@ export interface Policy {
   readonly values: ReadonlyMap<string, ReadonlyMap<string, unknown>>
   /** 화면의 "규제 기준일" — 적용 중인 행의 출처 확인일 중 가장 최근 값 */
   readonly regulationDate: string | null
+  /** key → 출처 정보(같은 key 의 scope 가 여럿이면 확인일이 가장 늦은 행) */
+  readonly meta: ReadonlyMap<string, RuleMeta>
 }
 
 export class PolicyError extends Error {
@@ -50,16 +59,21 @@ export function buildPolicy(rows: readonly PolicyRuleRow[], onDate: string): Pol
     if (!prev || prev.effective_from < row.effective_from) chosen.set(id, row)
   }
   const values = new Map<string, Map<string, unknown>>()
+  const meta = new Map<string, RuleMeta>()
   let regulationDate: string | null = null
   for (const row of chosen.values()) {
     let byScope = values.get(row.key)
     if (!byScope) values.set(row.key, (byScope = new Map()))
     byScope.set(row.region_scope, row.value)
+    const prevMeta = meta.get(row.key)
+    if (!prevMeta || (row.checked_on !== null && (prevMeta.checkedOn === null || row.checked_on > prevMeta.checkedOn))) {
+      meta.set(row.key, { checkedOn: row.checked_on, sourceUrl: row.source_url ?? null })
+    }
     if (row.checked_on && (regulationDate === null || row.checked_on > regulationDate)) {
       regulationDate = row.checked_on
     }
   }
-  return { values, regulationDate }
+  return { values, regulationDate, meta }
 }
 
 export function scopeChain(region: Region): RegionScope[] {

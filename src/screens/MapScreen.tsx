@@ -38,6 +38,7 @@ import { budgetLine, buyerProfileOf, fundsSummary, type FundsData, type FundsSum
 import { loadSaved, loadedNotice } from '../lib/map/savedFilters'
 import { isGuardedMapClick } from '../lib/map/tap'
 import { loadMapFilter, saveMapFilter } from '../lib/prefs'
+import { kstToday, regulationOf } from '../lib/regulation'
 import { fetchComplexesInBounds, fetchFunds, fetchPolicyRules, fetchSigunguCodes } from '../lib/repo'
 import ComplexSheet from './map/ComplexSheet'
 import FilterSheet, { type FilterSection, type SheetEval } from './map/FilterSheet'
@@ -114,6 +115,16 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
   /** 지도 탭이 다시 보일 때마다 올려 요약 시트가 스크랩 상태(☆)를 다시 읽게 한다(BANB-76) */
   const [shownSeq, setShownSeq] = useState(0)
   const [selectedId, setSelectedId] = useState<number | null>(null)
+  // 하단 시트(요약·조건 없음) 실제 높이 → 현재 위치 버튼을 시트 위 12px 에 둔다(배지 줄로 시트 높이가 바뀜, BANB-105)
+  const [sheetEl, setSheetEl] = useState<HTMLElement | null>(null)
+  const [sheetH, setSheetH] = useState<number | null>(null)
+  useEffect(() => {
+    if (!sheetEl) return
+    // observe 직후 첫 알림이 오므로 여기서 바로 재지 않는다
+    const ro = new ResizeObserver(() => setSheetH(sheetEl.offsetHeight))
+    ro.observe(sheetEl)
+    return () => ro.disconnect()
+  }, [sheetEl])
   const [pickerOpen, setPickerOpen] = useState(false)
   const [region, setRegion] = useState<RegionChoice | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -256,6 +267,15 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
     return (c, a) =>
       computeNeed(policy, profile, regionOf(policy, c.sigunguCode, capital.get(c.sigunguCode) ?? true), a.latestPrice, a.exclusiveArea)
   }, [policy, profile, base])
+
+  // 규제 배지·안내 시트(BANB-105). 오늘 = KST, 자정을 넘기면 다음 진입·새로고침 때 반영(QA Q8)
+  const regulation = useMemo(() => regulationOf(policy), [policy])
+  const regToday = kstToday()
+  const placeOf = useMemo(() => {
+    const m = new Map<string, string>()
+    if (base.state === 'ready') for (const g of base.groups) for (const s of g.sigungus) m.set(s.code, `${g.short} ${s.name}`)
+    return m
+  }, [base])
 
   // 5) 필터(BANB-80). 내 조건이 없거나 계산이 실패하면 "내 예산까지"는 적용하지 않는다(S-04)
   const { visible, applied, calcFailed } = useMemo(() => {
@@ -584,6 +604,7 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
       <button
         type="button"
         className={`fab${selected || filterEmpty ? ' raised' : ''}`}
+        style={(selected || filterEmpty) && sheetEl && sheetH !== null ? { bottom: sheetH + 12 } : undefined}
         onClick={locate}
         aria-label="현재 위치로 이동"
       >
@@ -591,7 +612,7 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
       </button>
 
       {filterEmpty && !selected && (
-        <section className="sheet" aria-label="조건에 맞는 단지 없음">
+        <section className="sheet" aria-label="조건에 맞는 단지 없음" ref={setSheetEl}>
           <EmptyState icon={<MapPinOff size={20} />} title="조건에 맞는 단지가 없어요">
             지도를 옮기거나 필터를 바꿔 보세요.
           </EmptyState>
@@ -616,6 +637,10 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
           onClose={() => setSelectedId(null)}
           onOpenConditions={onOpenConditions}
           onOpenDetail={() => onOpenDetail(selected.complex.id, selected.rep?.id ?? null)}
+          regulation={regulation}
+          today={regToday}
+          place={placeOf.get(selected.complex.sigunguCode) ?? null}
+          sheetRef={setSheetEl}
         />
       )}
 
