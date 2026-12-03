@@ -5,7 +5,6 @@ import {
   formatRateInput,
   formFromRow,
   parseManwon,
-  profileFromRow,
   setHouseCount,
   validateForm,
   type ProfileRow,
@@ -48,9 +47,9 @@ describe('금액 입력', () => {
   })
   it('D2: 정수가 아닌 금액은 저장을 막고 해당 필드에 문구', () => {
     for (const bad of ['1.5', '-300', '5억']) {
-      const r = validateForm({ ...EMPTY_FORM, seedMoney: bad, annualIncome: bad })
+      const r = validateForm({ ...EMPTY_FORM, annualIncome: bad, includeMovingCost: true, movingCost: bad })
       expect(!r.ok && r.errors).toEqual({
-        seedMoney: '만원 단위 0 이상 정수로 입력해 주세요',
+        movingCost: '만원 단위 0 이상 정수로 입력해 주세요',
         annualIncome: '만원 단위 0 이상 정수로 입력해 주세요',
       })
     }
@@ -64,7 +63,7 @@ describe('금액 입력', () => {
   it('음수 부호는 지우지 않고 남겨 저장을 막는다(BANB-65 QA D3 이관 결함)', () => {
     expect(formatRateInput('-1')).toBe('-1')
     expect(formatRateInput('-')).toBe('-')
-    const r = validateForm({ ...EMPTY_FORM, seedMoney: '1', interestRate: formatRateInput('-1') })
+    const r = validateForm({ ...EMPTY_FORM, interestRate: formatRateInput('-1') })
     expect(r.ok).toBe(false)
     if (!r.ok) expect(r.errors.interestRate).toBe('0~20% 사이, 소수 둘째 자리까지 입력해 주세요')
   })
@@ -78,25 +77,21 @@ describe('주택 수와 생애최초 (Q10)', () => {
     expect(setHouseCount(one, 0).isFirstTimeBuyer).toBe(false)
   })
   it('저장값도 무주택일 때만 생애최초', () => {
-    const r = validateForm({ ...EMPTY_FORM, seedMoney: '1', houseCount: 2, isFirstTimeBuyer: true })
+    const r = validateForm({ ...EMPTY_FORM, houseCount: 2, isFirstTimeBuyer: true })
     expect(r.ok && r.values.is_first_time_buyer).toBe(false)
   })
 })
 
 describe('검증', () => {
-  it('종잣돈 필수', () => {
-    const r = validateForm(EMPTY_FORM)
-    expect(r.ok).toBe(false)
-    expect(!r.ok && r.errors.seedMoney).toBe('종잣돈을 입력해야 계산할 수 있어요')
+  it('BANB-90: 종잣돈은 자산 목록으로 옮겨 이 폼에서 받지 않는다(빈 폼도 저장 가능)', () => {
+    expect(validateForm(EMPTY_FORM).ok).toBe(true)
   })
   it('연소득 비우면 null(DSR 계산 불가), 금리 비우면 null(설정 기본값)', () => {
-    const r = validateForm({ ...EMPTY_FORM, seedMoney: '50,000' })
+    const r = validateForm(EMPTY_FORM)
     expect(r).toEqual({
       ok: true,
       values: {
-        seed_money: 50000,
         annual_income: null,
-        existing_annual_debt: 0,
         house_count: 0,
         is_first_time_buyer: false,
         interest_rate: null,
@@ -109,7 +104,7 @@ describe('검증', () => {
     })
   })
   it('D1: 금리 0.00~20.00%, 소수 둘째 자리까지 (기획 확정 Q15)', () => {
-    const rate = (t: string) => validateForm({ ...EMPTY_FORM, seedMoney: '1', interestRate: t })
+    const rate = (t: string) => validateForm({ ...EMPTY_FORM, interestRate: t })
     for (const [t, v] of [['0', 0], ['0.00', 0], ['4.25', 4.25], ['20', 20], ['20.00', 20], ['3.', 3]] as const) {
       const r = rate(t)
       expect(r.ok && r.values.interest_rate).toBe(v)
@@ -120,13 +115,13 @@ describe('검증', () => {
     }
   })
   it('만기 범위', () => {
-    const r = validateForm({ ...EMPTY_FORM, seedMoney: '1', loanTermYears: '51' })
+    const r = validateForm({ ...EMPTY_FORM, loanTermYears: '51' })
     expect(!r.ok && r.errors).toEqual({ loanTermYears: '1~50년으로 입력해 주세요' })
   })
   it('이사비 포함이면 금액 필수, 끄면 0으로 저장', () => {
-    const on = validateForm({ ...EMPTY_FORM, seedMoney: '1', includeMovingCost: true })
+    const on = validateForm({ ...EMPTY_FORM, includeMovingCost: true })
     expect(!on.ok && on.errors.movingCost).toBe('이사비를 입력하거나 이사비 포함을 꺼 주세요')
-    const off = validateForm({ ...EMPTY_FORM, seedMoney: '1', includeMovingCost: false, movingCost: '300' })
+    const off = validateForm({ ...EMPTY_FORM, includeMovingCost: false, movingCost: '300' })
     expect(off.ok && off.values.moving_cost).toBe(0)
   })
 })
@@ -134,25 +129,12 @@ describe('검증', () => {
 describe('행 ↔ 폼 ↔ 엔진', () => {
   it('저장된 행을 폼으로 되살리고 다시 검증하면 같은 값', () => {
     const form = formFromRow(ROW)
-    expect(form.seedMoney).toBe('50,000')
     const r = validateForm(form)
-    expect(r.ok && r.values).toEqual(ROW)
+    // 옛 seed_money·existing_annual_debt 는 저장 값에 넣지 않는다(컬럼 유지, 덮어쓰지 않음)
+    const { seed_money: _s, existing_annual_debt: _e, ...rest } = ROW
+    expect(r.ok && r.values).toEqual(rest)
   })
   it('행이 없으면 빈 폼(만기 30년·은행 기본)', () => {
     expect(formFromRow(null)).toEqual(EMPTY_FORM)
-  })
-  it('엔진 입력으로 변환', () => {
-    expect(profileFromRow(ROW)).toEqual({
-      seedMoney: 50000,
-      annualIncome: 9000,
-      existingAnnualDebt: 0,
-      houseCount: 0,
-      isFirstTimeBuyer: true,
-      interestRatePct: 4.2,
-      loanTermYears: 30,
-      lenderType: 'bank',
-      includeMovingCost: true,
-      movingCost: 200,
-    })
   })
 })

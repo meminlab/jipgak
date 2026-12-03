@@ -9,7 +9,7 @@
 import { Bookmark, ChevronDown, LocateFixed, MapPinOff, Search, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { EmptyState, UnitToggle } from '../components/ui'
-import { computeNeed, isProfileReady, type BuyerProfile } from '../lib/calc/engine'
+import { computeNeed, isProfileReady } from '../lib/calc/engine'
 import { buildPolicy, regionOf, type Policy } from '../lib/calc/policy'
 import { CLUSTER_RADIUS_PX, greedyCluster, shouldCluster, type ScreenPoint } from '../lib/map/cluster'
 import { boundsOf, countMissingCoords, groupRegions, regionAddress, type Bounds, type SidoGroup } from '../lib/map/regions'
@@ -30,10 +30,10 @@ import {
 } from '../lib/map/filter'
 import type { ComplexSummary, ComplexView, Judge } from '../lib/map/summary'
 import { geocode, loadKakaoMaps, type KakaoMaps, type KCustomOverlay, type KMap } from '../lib/kakaoMap'
-import { profileFromRow } from '../lib/profileForm'
+import { budgetLine, buyerProfileOf, fundsSummary, type FundsData, type FundsSummary } from '../lib/myFunds'
 import { loadSaved } from '../lib/map/savedFilters'
 import { loadMapFilter, saveMapFilter } from '../lib/prefs'
-import { fetchComplexesInBounds, fetchPolicyRules, fetchProfile, fetchSigunguCodes } from '../lib/repo'
+import { fetchComplexesInBounds, fetchFunds, fetchPolicyRules, fetchSigunguCodes } from '../lib/repo'
 import ComplexSheet from './map/ComplexSheet'
 import FilterSheet, { type FilterKind } from './map/FilterSheet'
 import { clusterElement, markerElement } from './map/overlays'
@@ -92,7 +92,8 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
   const [sdk, setSdk] = useState<Sdk>({ state: 'loading' })
   const [base, setBase] = useState<Base>({ state: 'loading' })
   const [baseRetry, setBaseRetry] = useState(0)
-  const [profile, setProfile] = useState<BuyerProfile | null>(null)
+  /** 소득·대출 조건 + 자산 + 대출. 오류면 null(예산 판정 안 함) */
+  const [funds, setFunds] = useState<FundsData | null>(null)
   const [viewport, setViewport] = useState<Viewport | null>(null)
   /** 마지막으로 읽어 온 단지(새로 읽는 동안에도 이전 마커를 유지) */
   const [loaded, setLoaded] = useState<ComplexSummary[]>([])
@@ -188,9 +189,9 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
   useEffect(() => {
     if (!active) return
     let alive = true
-    fetchProfile()
-      .then((row) => alive && setProfile(row ? profileFromRow(row) : null))
-      .catch(() => alive && setProfile(null))
+    fetchFunds()
+      .then((d) => alive && setFunds(d))
+      .catch(() => alive && setFunds(null))
     return () => {
       alive = false
     }
@@ -227,8 +228,18 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
   const complexes = zoomedOut ? EMPTY : loaded
 
   // 4) 예산 판정
-  const profileReady = isProfileReady(profile)
   const policy = base.state === 'ready' ? base.policy : null
+  const profile = useMemo(() => buyerProfileOf(funds, policy) ?? null, [funds, policy])
+  const profileReady = isProfileReady(profile)
+  // 금액 시트 "내 예산까지" 옆 "규제 N · 비규제 M"(요약 카드와 같은 계산, BANB-84 S4)
+  const fundsInfo = useMemo<FundsSummary | null>(() => {
+    if (!policy || !funds) return null
+    try {
+      return fundsSummary(funds, policy)
+    } catch {
+      return null
+    }
+  }, [funds, policy])
   const judge = useMemo<Judge | null>(() => {
     if (!policy || !isProfileReady(profile) || base.state !== 'ready') return null
     const capital = base.capital
@@ -580,6 +591,7 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
           filter={filter}
           unit={unit}
           canJudge={judged}
+          budgetLine={budgetLine(fundsInfo)}
           unknown={unknownCandidates}
           onApply={(next) => {
             setFilter(next)

@@ -18,7 +18,9 @@ import {
   nameLength,
   normalizeName,
   SAVED_LIMIT,
+  SAVE_BLOCK_MESSAGES,
   saveBlock,
+  saveHint,
   sortSaved,
   type SavedFilter,
 } from './savedFilters'
@@ -86,6 +88,16 @@ describe('S2-S. 저장 가능 여부', () => {
     expect(saveBlock(FULL, twenty, '새 이름')).toBe('limit')
     expect(saveBlock(FULL, twenty, 'n7')).toBeNull()
     expect(saveBlock(FULL, twenty.slice(1), '새 이름')).toBeNull()
+  })
+  it('BANB-89 경미 결함: 20개일 때 덮어쓴 직후(이름 칸 비움) 상한 대신 "덮어썼어요"', () => {
+    const done = '‘n7’에 덮어썼어요'
+    expect(saveHint(null, saveBlock(FULL, twenty, ''), done, '')).toBe(done)
+    // 이름을 새로 입력하면 상한 문구가 돌아온다
+    expect(saveHint(null, saveBlock(FULL, twenty, '새 이름'), null, '새 이름')).toBe(SAVE_BLOCK_MESSAGES.limit)
+    // 완료 문구가 없으면 빈 이름이어도 상한 안내(미리 알림)
+    expect(saveHint(null, saveBlock(FULL, twenty, ''), null, '')).toBe(SAVE_BLOCK_MESSAGES.limit)
+    // 이름 오류가 가장 먼저
+    expect(saveHint('이름을 입력해 주세요', 'limit', done, '')).toBe('이름을 입력해 주세요')
   })
   it('S-13 저장되는 filter 는 지도 필터 값 그대로(주차·복도·토글 포함, 평/㎡ 단위 없음)', () => {
     const json = roundTrip(FULL) as Record<string, unknown>

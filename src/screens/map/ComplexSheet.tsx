@@ -116,14 +116,14 @@ export default function ComplexSheet({
                 <p className="money-m">{formatManwon(displayNeed(need.needWon))}</p>
               ) : (
                 <button type="button" className="linkbtn" onClick={onOpenConditions}>
-                  내 조건 입력 ›
+                  내 자금 입력 ›
                 </button>
               )}
             </div>
           </div>
           {need && balance && seedMoney !== null && (
             <span className={`badge ${balance.kind === 'short' ? 'b-short' : 'b-brand'}`}>
-              종잣돈 {formatManwon(seedMoney)} · {balance.kind === 'short' ? '부족' : '여유'}{' '}
+              가용 현금 {formatManwon(seedMoney)} · {balance.kind === 'short' ? '부족' : '여유'}{' '}
               {formatManwon(balance.manwon)}
             </span>
           )}
@@ -131,7 +131,7 @@ export default function ComplexSheet({
             <p className="sheet-warn">{NOTICE_TEXT.multiHouseBanned}</p>
           )}
           {!profileReady && (
-            <p className="caption sheet-hint">종잣돈을 넣으면 이 단지를 살 수 있는지 바로 계산해요.</p>
+            <p className="caption sheet-hint">자산을 넣으면 이 단지를 살 수 있는지 바로 계산해요.</p>
           )}
           {need && <Disclaimer>{disclaimerText(regulationDate)}</Disclaimer>}
         </>

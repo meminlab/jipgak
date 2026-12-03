@@ -10,6 +10,7 @@ import type { Bounds, SigunguRow } from './map/regions'
 import type { MapFilter } from './map/filter'
 import { classifySavedError, normalizeName, SAVED_ERROR_MESSAGES, type SavedErrorKind, type SavedFilter } from './map/savedFilters'
 import type { ComplexSummary } from './map/summary'
+import type { AssetRow, AssetValues, FundsData, LoanRow, LoanValues } from './myFunds'
 import type { ProfileRow, ProfileValues } from './profileForm'
 import { getSupabase } from './supabase'
 
@@ -102,6 +103,69 @@ export async function saveProfile(userId: string, values: ProfileValues): Promis
     .single()
   if (error) throw new RepoError(error.message)
   return data
+}
+
+// ---------------------------------------------------------------------------
+// 내 자금: 자산·대출 (user_assets·user_loans, RLS 본인만) — BANB-84 S3
+// 오류 메시지에 금액이 섞이지 않게 원문 대신 고정 문구로 바꾼다(S5: 로그·에러에 금액 남기지 않음).
+// ---------------------------------------------------------------------------
+
+const ASSET_COLUMNS = 'id, kind, amount, use_for_purchase'
+const LOAN_COLUMNS =
+  'id, kind, balance, credit_limit, interest_rate, remaining_months, repayment, monthly_payment_won, repay_before_purchase, jeonse_regulated'
+
+/** 20건 상한(DB 트리거)인지 구분해 문구를 고른다 */
+export class FundsError extends RepoError {
+  readonly limit: boolean
+  constructor(limit: boolean) {
+    super(limit ? '최대 20건까지예요' : '저장하지 못했어요. 연결을 확인하고 다시 시도해 주세요.')
+    this.name = 'FundsError'
+    this.limit = limit
+  }
+}
+
+/** 시트·행 저장 실패 문구(상한이면 "최대 20건까지예요", 그 밖은 연결 확인) */
+export function fundsErrorText(e: unknown): string {
+  return e instanceof FundsError && e.limit ? e.message : '연결을 확인하고 다시 시도해 주세요. 입력한 값은 그대로 있어요.'
+}
+
+function fundsFail(error: { message?: string }): never {
+  throw new FundsError((error.message ?? '').includes('user_funds_limit'))
+}
+
+/** 소득·대출 조건 + 자산 + 대출을 한 번에 읽는다(지도·목록·상세·내 자금 공통) */
+export async function fetchFunds(): Promise<FundsData> {
+  const [profile, assets, loans] = await Promise.all([
+    fetchProfile(),
+    db().from('user_assets').select(ASSET_COLUMNS).order('id'),
+    db().from('user_loans').select(LOAN_COLUMNS).order('id'),
+  ])
+  if (assets.error || loans.error) throw new RepoError('내 자금을 불러오지 못했어요')
+  return { profile, assets: assets.data as AssetRow[], loans: loans.data as LoanRow[] }
+}
+
+export async function saveAsset(id: number | null, values: AssetValues): Promise<AssetRow> {
+  const q = id === null ? db().from('user_assets').insert(values) : db().from('user_assets').update(values).eq('id', id)
+  const { data, error } = await q.select(ASSET_COLUMNS).single()
+  if (error) fundsFail(error)
+  return data as AssetRow
+}
+
+export async function deleteAsset(id: number): Promise<void> {
+  const { error } = await db().from('user_assets').delete().eq('id', id)
+  if (error) fundsFail(error)
+}
+
+export async function saveLoan(id: number | null, values: LoanValues): Promise<LoanRow> {
+  const q = id === null ? db().from('user_loans').insert(values) : db().from('user_loans').update(values).eq('id', id)
+  const { data, error } = await q.select(LOAN_COLUMNS).single()
+  if (error) fundsFail(error)
+  return data as LoanRow
+}
+
+export async function deleteLoan(id: number): Promise<void> {
+  const { error } = await db().from('user_loans').delete().eq('id', id)
+  if (error) fundsFail(error)
 }
 
 // ---------------------------------------------------------------------------

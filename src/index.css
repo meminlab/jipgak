@@ -539,3 +539,67 @@ table.tr tr.cancel s { text-decoration: line-through; }
 .help .linkbtn, .saved-fail .linkbtn { margin-left: 6px; }
 .btn.primary.danger-fill { background: var(--danger); }
 .chip .chip-ico { flex: none; }
+
+/* ---------- 내 자금(BANB-90, BANB-87 A안) ---------- */
+.card-title { font-size: 15px; font-weight: 700; }
+.funds-grid { display: flex; flex-direction: column; gap: var(--s3); }
+.funds-summary { display: flex; flex-direction: column; gap: 8px; }
+.funds-summary .sum-lbl { font-size: 13px; font-weight: 600; color: var(--ink-700); }
+.max-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.max-box { border: 1px solid var(--ink-200); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.max-box .k { font-size: 12px; font-weight: 600; color: var(--ink-500); }
+.max-box .v { font-size: 19px; font-weight: 800; letter-spacing: -0.3px; }
+.max-box .b { font-size: 11px; font-weight: 700; color: var(--brand-700); line-height: 1.4; }
+.sum-note { font-size: 12px; }
+.shortline, .warnline { display: flex; gap: 6px; align-items: flex-start; font-size: 12px; font-weight: 600; line-height: 1.5; padding: 8px 10px; border-radius: var(--r-sm); }
+.shortline { background: var(--short-50); color: var(--short); }
+.warnline { background: var(--warn-50); color: var(--warn); }
+.shortline svg { flex: none; margin-top: 2px; }
+.divider { height: 1px; background: var(--ink-100); margin: 2px 0; }
+.kv-list .kv { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 14px; padding: 4px 0; color: var(--ink-700); }
+.kv-list .kv dd { font-weight: 700; color: var(--ink-900); }
+.kv-list .kv.dim dd, .kv-list .kv.dim dt { color: var(--ink-500); font-weight: 500; }
+.kv-list .kv .caption { font-size: 12px; margin-left: 2px; }
+.funds-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.funds-head h2 { font-size: 15px; font-weight: 700; }
+.funds-head h2 .caption { font-size: 12px; margin-left: 4px; }
+.funds-add { display: flex; align-items: center; gap: 6px; }
+.addbtn { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 4px; border: 0; background: none; font-size: 14px; font-weight: 700; color: var(--brand-600); }
+.addbtn:disabled { color: var(--ink-400); cursor: not-allowed; }
+.funds-empty { padding: 4px 0 2px; }
+.funds-list { list-style: none; }
+.funds-item { display: flex; align-items: center; gap: 4px; border-top: 1px solid var(--ink-100); }
+.funds-item:first-child { border-top: 0; }
+.funds-row { flex: 1; min-width: 0; min-height: 56px; display: flex; align-items: center; gap: 10px; padding: 8px 0; border: 0; background: none; text-align: left; }
+.funds-row .nm { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.funds-row .nm b { font-size: 15px; font-weight: 600; }
+.funds-row .nm .caption { font-size: 12px; }
+.funds-row .amt { font-size: 16px; font-weight: 700; text-align: right; flex: none; }
+.funds-row .amt small { display: block; font-size: 12px; font-weight: 500; color: var(--ink-500); }
+.funds-row .chev { color: var(--ink-400); flex: none; }
+.funds-item.off .nm b, .funds-item.off .amt { color: var(--ink-400); }
+/* 체크 행(자산 "매수에 사용"): 22px 상자, 터치 영역 44 */
+.chk { flex: none; width: 44px; height: 44px; margin-left: -11px; border: 0; background: none; display: grid; place-items: center; }
+.chk::before { content: ''; width: 22px; height: 22px; border-radius: 6px; border: 1.5px solid var(--ink-300); box-sizing: border-box; }
+.chk.on::before { background: var(--brand-600) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / 14px no-repeat; border-color: var(--brand-600); }
+.tag { display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 6px; border-radius: var(--r-full); margin-left: 6px; vertical-align: 1px; }
+.tag.t-warn { background: var(--warn-50); color: var(--warn); }
+.tag.t-gray { background: var(--ink-100); color: var(--ink-500); }
+.kind-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.kind-chips .chip { min-height: 40px; }
+.funds-sheet .grid2 { align-items: start; }
+.btn.text.danger-text { color: var(--danger); width: auto; padding: 0 16px; }
+.budget-line { font-weight: 700; color: var(--brand-700); }
+
+/* PC(≥768): 내 자금 2열(왼쪽 목록·조건, 오른쪽 요약 카드 고정), 시트는 가운데 모달 */
+@media (min-width: 768px) {
+  .shell.wide { max-width: 960px; }
+  .shell.wide .tabbar { max-width: 960px; }
+  .funds-screen { max-width: 960px; }
+  .funds-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: var(--s4); align-items: start; }
+  .funds-aside { grid-column: 2; grid-row: 1; position: sticky; top: var(--s4); }
+  .funds-main { grid-column: 1; grid-row: 1; }
+  .modal.center-md { align-items: center; }
+  .modal.center-md .modal-sheet { max-width: 480px; border-radius: var(--r-lg); }
+  .modal.center-md .grab { display: none; }
+}

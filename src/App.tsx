@@ -1,10 +1,10 @@
 import type { Session } from '@supabase/supabase-js'
-import { Map as MapIcon, SlidersHorizontal, Star } from 'lucide-react'
+import { Map as MapIcon, Star, Wallet } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { readPublicEnv } from './lib/env'
 import { getSession, onSessionChange } from './lib/repo'
-import ConditionsScreen from './screens/ConditionsScreen'
 import DetailScreen from './screens/DetailScreen'
+import FundsScreen from './screens/FundsScreen'
 import ListScreen from './screens/ListScreen'
 import LoginScreen from './screens/LoginScreen'
 import MapScreen from './screens/MapScreen'
@@ -14,7 +14,7 @@ type Tab = 'map' | 'list' | 'conditions'
 const TABS = [
   { id: 'map', label: '지도', Icon: MapIcon },
   { id: 'list', label: '내 단지', Icon: Star },
-  { id: 'conditions', label: '내 조건', Icon: SlidersHorizontal },
+  { id: 'conditions', label: '내 자금', Icon: Wallet },
 ] as const
 
 export default function App() {
@@ -59,7 +59,7 @@ function AuthGate({ kakaoKey }: { kakaoKey: string | null }) {
 }
 
 function Shell({ userId, kakaoKey }: { userId: string; kakaoKey: string | null }) {
-  // 지도가 첫 화면(시안: 탭 지도·내 단지·내 조건).
+  // 지도가 첫 화면(시안: 탭 지도·내 단지·내 자금).
   const [tab, setTab] = useState<Tab>('map')
   // 스크랩이 바뀔 때마다 올려서 내 단지 목록을 다시 읽게 한다(상세가 목록 위에 덮여 있을 때)
   const [scrapVersion, setScrapVersion] = useState(0)
@@ -91,7 +91,8 @@ function Shell({ userId, kakaoKey }: { userId: string; kakaoKey: string | null }
   }, [closeDetail])
 
   return (
-    <div className="shell">
+    // 내 자금은 PC(≥768)에서 2열이라 폭을 넓힌다(BANB-87 A안)
+    <div className={tab === 'conditions' && detail === null ? 'shell wide' : 'shell'}>
       <div className="shell-body">
         {/* 지도는 탭을 옮겨도 위치·선택이 유지되도록 숨기기만 한다 */}
         <div hidden={tab !== 'map'}>
@@ -104,7 +105,7 @@ function Shell({ userId, kakaoKey }: { userId: string; kakaoKey: string | null }
             onScrapChange={bumpScrap}
           />
         </div>
-        {tab === 'conditions' && <ConditionsScreen userId={userId} />}
+        {tab === 'conditions' && <FundsScreen userId={userId} />}
         {tab === 'list' && (
           <ListScreen
             userId={userId}

@@ -31,8 +31,8 @@ import {
   type SortKey,
 } from '../lib/list/rows'
 import { formatManwon } from '../lib/money'
-import { profileFromRow } from '../lib/profileForm'
-import { fetchMyList, fetchPolicyRules, fetchProfile, saveAreaNote, saveScraps } from '../lib/repo'
+import { buyerProfileOf, type FundsData } from '../lib/myFunds'
+import { fetchFunds, fetchMyList, fetchPolicyRules, saveAreaNote, saveScraps } from '../lib/repo'
 import useAreaUnit from './useAreaUnit'
 
 interface Props {
@@ -74,7 +74,9 @@ export default function ListScreen({ userId, reloadKey, onOpenDetail, onOpenMap,
   const [retry, setRetry] = useState(0)
   /** undefined = 불러오는 중, null = 설정값 없음·오류 */
   const [policy, setPolicy] = useState<Policy | null | undefined>(undefined)
-  const [profile, setProfile] = useState<BuyerProfile | null | undefined>(undefined)
+  /** 소득·대출 조건 + 자산 + 대출(undefined = 불러오는 중, null = 오류) */
+  const [funds, setFunds] = useState<FundsData | null | undefined>(undefined)
+  const profile = useMemo<BuyerProfile | null | undefined>(() => buyerProfileOf(funds, policy), [funds, policy])
   const [sort, setSortState] = useState<SortKey>(loadSort)
   const [budgetOnly, setBudgetOnly] = useState(false)
   const [editing, setEditing] = useState<number | null>(null)
@@ -112,9 +114,9 @@ export default function ListScreen({ userId, reloadKey, onOpenDetail, onOpenMap,
         }
       })
       .catch(() => alive && setPolicy(null))
-    fetchProfile()
-      .then((row) => alive && setProfile(row ? profileFromRow(row) : null))
-      .catch(() => alive && setProfile(null))
+    fetchFunds()
+      .then((d) => alive && setFunds(d))
+      .catch(() => alive && setFunds(null))
     return () => {
       alive = false
     }
@@ -217,12 +219,12 @@ export default function ListScreen({ userId, reloadKey, onOpenDetail, onOpenMap,
         <span className="caption num">
           {ready && profile ? (
             <>
-              종잣돈 <b>{formatManwon(profile.seedMoney!)}</b> 기준 · 6개월 구간
+              가용 현금 <b>{formatManwon(profile.seedMoney!)}</b> 기준 · 6개월 구간
             </>
           ) : profile === undefined ? (
-            '내 조건을 불러오는 중이에요…'
+            '내 자금을 불러오는 중이에요…'
           ) : (
-            '내 조건이 없어 필요 자금을 계산하지 않아요'
+            '자산을 입력하지 않아 필요 자금을 계산하지 않아요'
           )}
         </span>
         <label className={ready ? 'mini-toggle' : 'mini-toggle disabled'}>
@@ -242,10 +244,10 @@ export default function ListScreen({ userId, reloadKey, onOpenDetail, onOpenMap,
       {profile !== undefined && !ready && (
         <div className="card list-cta">
           <EmptyState icon={<Wallet size={20} />} title="조건을 입력하세요">
-            종잣돈을 넣으면 평형마다 필요 자금과 대출 가능액을 계산하고 정렬해요.
+            자산을 넣으면 평형마다 필요 자금과 대출 가능액을 계산하고 정렬해요.
           </EmptyState>
           <button type="button" className="btn primary" onClick={onOpenConditions}>
-            내 조건 입력하기
+            내 자금 입력하기
           </button>
         </div>
       )}
@@ -254,7 +256,7 @@ export default function ListScreen({ userId, reloadKey, onOpenDetail, onOpenMap,
       {shown.length === 0 ? (
         <div className="card">
           <EmptyState icon={<Wallet size={20} />} title="예산 안 단지가 없어요">
-            최근 1건 기준으로 종잣돈 안에 드는 평형이 없어요.
+            최근 1건 기준으로 가용 현금 안에 드는 평형이 없어요.
           </EmptyState>
           <button type="button" className="btn secondary" onClick={() => setBudgetOnly(false)}>
             예산 필터 끄기
