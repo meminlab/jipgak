@@ -44,14 +44,14 @@ isOneToOne: true
                   ]
                 },"area_types": {
                   Row: {
-                    "complex_id": number,"early_peak_date": string | null,"early_peak_price": number | null,"exclusive_area": number,"id": number,"latest_date": string | null,"latest_price": number | null,"max_price_6m": number | null,"min_price_6m": number | null,"peak_date": string | null,"peak_price": number | null,"summary_updated_at": string | null,"supply_area": number | null,"supply_area_checked_at": string | null,"supply_area_source": string | null
+                    "complex_id": number,"early_peak_date": string | null,"early_peak_price": number | null,"exclusive_area": number,"id": number,"jeonse_count": number | null,"jeonse_gap": number | null,"jeonse_price": number | null,"jeonse_ratio": number | null,"latest_date": string | null,"latest_price": number | null,"max_price_6m": number | null,"min_price_6m": number | null,"peak_date": string | null,"peak_price": number | null,"rent_count": number | null,"rent_stats_on": string | null,"rent_yield_tenths": number | null,"summary_updated_at": string | null,"supply_area": number | null,"supply_area_checked_at": string | null,"supply_area_source": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "complex_id": number,"early_peak_date"?: string | null,"early_peak_price"?: number | null,"exclusive_area": number,"id"?: never,"latest_date"?: string | null,"latest_price"?: number | null,"max_price_6m"?: number | null,"min_price_6m"?: number | null,"peak_date"?: string | null,"peak_price"?: number | null,"summary_updated_at"?: string | null,"supply_area"?: number | null,"supply_area_checked_at"?: string | null,"supply_area_source"?: string | null
+                    "complex_id": number,"early_peak_date"?: string | null,"early_peak_price"?: number | null,"exclusive_area": number,"id"?: never,"jeonse_count"?: number | null,"jeonse_gap"?: number | null,"jeonse_price"?: number | null,"jeonse_ratio"?: number | null,"latest_date"?: string | null,"latest_price"?: number | null,"max_price_6m"?: number | null,"min_price_6m"?: number | null,"peak_date"?: string | null,"peak_price"?: number | null,"rent_count"?: number | null,"rent_stats_on"?: string | null,"rent_yield_tenths"?: number | null,"summary_updated_at"?: string | null,"supply_area"?: number | null,"supply_area_checked_at"?: string | null,"supply_area_source"?: string | null
                   }
                   Update: {
-                    "complex_id"?: number,"early_peak_date"?: string | null,"early_peak_price"?: number | null,"exclusive_area"?: number,"id"?: never,"latest_date"?: string | null,"latest_price"?: number | null,"max_price_6m"?: number | null,"min_price_6m"?: number | null,"peak_date"?: string | null,"peak_price"?: number | null,"summary_updated_at"?: string | null,"supply_area"?: number | null,"supply_area_checked_at"?: string | null,"supply_area_source"?: string | null
+                    "complex_id"?: number,"early_peak_date"?: string | null,"early_peak_price"?: number | null,"exclusive_area"?: number,"id"?: never,"jeonse_count"?: number | null,"jeonse_gap"?: number | null,"jeonse_price"?: number | null,"jeonse_ratio"?: number | null,"latest_date"?: string | null,"latest_price"?: number | null,"max_price_6m"?: number | null,"min_price_6m"?: number | null,"peak_date"?: string | null,"peak_price"?: number | null,"rent_count"?: number | null,"rent_stats_on"?: string | null,"rent_yield_tenths"?: number | null,"summary_updated_at"?: string | null,"supply_area"?: number | null,"supply_area_checked_at"?: string | null,"supply_area_source"?: string | null
                   }
                   Relationships: [
                     {
@@ -129,6 +129,26 @@ isOneToOne: false
                   }
                   Relationships: [
                     
+                  ]
+                },"rent_trades": {
+                  Row: {
+                    "area_type_id": number,"contract_date": string,"contract_kind": number,"deposit": number,"monthly_rent": number,"trade_count": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "area_type_id": number,"contract_date": string,"contract_kind": number,"deposit": number,"monthly_rent": number,"trade_count"?: number
+                  }
+                  Update: {
+                    "area_type_id"?: number,"contract_date"?: string,"contract_kind"?: number,"deposit"?: number,"monthly_rent"?: number,"trade_count"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "rent_trades_area_type_id_fkey"
+      columns: ["area_type_id"]
+isOneToOne: false
+      referencedRelation: "area_types"
+      referencedColumns: ["id"]
+    }
                   ]
                 },"sigungu_code_changes": {
                   Row: {
@@ -353,6 +373,11 @@ isOneToOne: false
               "contract_date": string,"price": number
             }[]
                            },
+"calc_rent_stats":
+{ Args: { "p_jeonse_deposits": (number)[],"p_sale_prices": (number)[],"p_wolse_deposits": (number)[],"p_wolse_rents": (number)[] }; Returns: {
+              "jeonse_count": number,"jeonse_gap": number,"jeonse_price": number,"jeonse_ratio": number,"rent_count": number,"rent_yield_tenths": number,"sale_median": number
+            }[]
+                           },
 "claim_supply_area_target":
 { Args: { "p_complex_id": number }; Returns: Json
                            },
@@ -376,6 +401,9 @@ isOneToOne: false
 "ingest_history_trades":
 { Args: { "p_rows": Json }; Returns: Json
                            },
+"ingest_rent_trades":
+{ Args: { "p_rows": Json,"p_sigungu_code": string,"p_today"?: string,"p_ym": string }; Returns: Json
+                           },
 "ingest_trades":
 { Args: { "p_rows": Json,"p_sigungu_code": string,"p_today"?: string }; Returns: Json
                            },
@@ -384,6 +412,9 @@ isOneToOne: false
                            },
 "match_complexes":
 { Args: { "p_force"?: boolean,"p_max_changes"?: number }; Returns: Json
+                           },
+"median_floor":
+{ Args: { "p_values": (number)[] }; Returns: number
                            },
 "normalize_complex_name":
 { Args: { "p_drop_bracketed"?: boolean,"p_name": string }; Returns: string
@@ -409,13 +440,27 @@ isOneToOne: false
 "refresh_area_type_peaks":
 { Args: { "p_area_type_ids": (number)[] }; Returns: number
                            },
+"refresh_area_type_rent_stats":
+{ Args: { "p_area_type_ids": (number)[],"p_today"?: string }; Returns: number
+                           },
 "refresh_area_type_summary":
 { Args: { "p_area_type_ids": (number)[],"p_today"?: string }; Returns: number
                            },
-"save_kapt_heating":
-{ Args: { "p_rows": Json }; Returns: number
+"refresh_rent_window":
+{ Args: { "p_today"?: string }; Returns: Json
+                           },
+"rent_keep_from":
+{ Args: { "p_today": string }; Returns: string
+                           },
+"rent_yield_median":
+{ Args: { "p_deposits": (number)[],"p_rents": (number)[],"p_sale_median": number }; Returns: {
+              "used_count": number,"yield_tenths": number
+            }[]
                            },
 "save_geocodes":
+{ Args: { "p_rows": Json }; Returns: number
+                           },
+"save_kapt_heating":
 { Args: { "p_rows": Json }; Returns: number
                            },
 "save_supply_areas":

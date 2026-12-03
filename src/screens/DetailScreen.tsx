@@ -27,7 +27,7 @@ import {
 } from '../lib/detail/view'
 import { formatManwon } from '../lib/money'
 import { shortSido } from '../lib/map/regions'
-import { regulationOf } from '../lib/regulation'
+import { landPermitOf, regulationOf, type LandPermitStatus } from '../lib/regulation'
 import { buyerProfileOf, type FundsData } from '../lib/myFunds'
 import {
   fetchAreaTrades,
@@ -44,6 +44,7 @@ import {
 import FlowCard from './detail/FlowCard'
 import InfoCard from './detail/InfoCard'
 import LoanCard from './detail/LoanCard'
+import RentCard from './detail/RentCard'
 import TabList from './detail/Tabs'
 import { panelId, tabId } from './detail/tabIds'
 import TradesCard from './detail/TradesCard'
@@ -316,6 +317,7 @@ export default function DetailScreen({ userId, complexId, initialAreaId, onBack,
               profile={profile}
               lastCollected={lastCollected}
               supplyChecking={supplyChecking}
+              landPermit={landPermitOf(regulation, c.sigunguCode, today).status}
               onOpenConditions={onOpenConditions}
             />
           )}
@@ -405,12 +407,14 @@ interface BodyProps {
   profile: BuyerProfile | null | undefined
   lastCollected: string | null
   supplyChecking: boolean
+  /** 토지거래허가 상태 — 전월세 카드 갭 아래 안내(BANB-98) */
+  landPermit: LandPermitStatus
   onOpenConditions: () => void
 }
 
 /** 평형 하나의 내용(세 탭 패널). 평형마다 key 로 새로 그려 실거래 표가 5건으로 접힌다. */
 function AreaBody(props: BodyProps) {
-  const { complex, area, tab, period, onPeriod, today, policy, region, profile, lastCollected, supplyChecking, onOpenConditions } = props
+  const { complex, area, tab, period, onPeriod, today, policy, region, profile, lastCollected, supplyChecking, landPermit, onOpenConditions } = props
   const [unit] = useAreaUnit()
   const [trades, setTrades] = useState<Load<Trade[]>>({ state: 'loading' })
   const [halves, setHalves] = useState<Load<HalfPoint[]>>({ state: 'loading' })
@@ -459,6 +463,7 @@ function AreaBody(props: BodyProps) {
               </button>
             </div>
           )}
+          <RentCard stats={area.rent} saleCount6m={trades.state === 'ready' ? (range?.count ?? 0) : null} landPermit={landPermit} />
           <FlowCard trades={trades} halves={halves} today={today} area={area} period={period} onPeriod={onPeriod} />
           {trades.state === 'ready' && <TradesCard trades={trades.data} today={today} title={label.title} lastCollected={lastCollected} />}
         </>,

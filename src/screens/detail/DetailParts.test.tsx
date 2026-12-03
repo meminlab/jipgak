@@ -10,6 +10,7 @@ import { CONTENT_TABS, PERIODS } from '../../lib/detail/view'
 import type { DetailArea } from '../../lib/repo'
 import InfoCard from './InfoCard'
 import LoanCard from './LoanCard'
+import RentCard from './RentCard'
 import TabList from './Tabs'
 import TradesCard from './TradesCard'
 
@@ -79,6 +80,7 @@ const area: DetailArea = {
   peakDate: '2021-10-03',
   earlyPeakPrice: null,
   earlyPeakDate: null,
+  rent: { jeonsePrice: null, jeonseCount: null, jeonseRatio: null, jeonseGap: null, rentYieldTenths: null, rentCount: null },
 }
 
 const profile: BuyerProfile = {
@@ -147,5 +149,25 @@ describe('단지 정보 탭 InfoCard (I-01·I-02)', () => {
     const html = renderToStaticMarkup(<InfoCard complex={{ ...base, matchStatus: 'unmatched' }} todayYear={2026} />)
     expect(html).toContain('단지 정보 없음')
     expect(html).not.toContain('<dl')
+  })
+})
+
+describe('RentCard (BANB-98, QA F6-S·G)', () => {
+  const R = { jeonsePrice: 61500, jeonseCount: 4, jeonseRatio: 61, jeonseGap: 38500, rentYieldTenths: 33, rentCount: 3 }
+  it('D6-01·D6-02·D6-06 전세·월세 줄과 고지 문구, 제목 연결', () => {
+    const html = renderToStaticMarkup(<RentCard stats={R} saleCount6m={3} landPermit="none" />)
+    expect(html).toContain('aria-labelledby="rent-card-title"')
+    expect(html).toContain('6억 1,500만')
+    expect(html).toContain('<b>61%</b>')
+    expect(html).toContain('3.3%')
+    expect(html).toContain('최근 6개월 3건 · 세전·비용 제외')
+    expect(html).toContain('참고용 계산이에요. 실거래 중위값 기준이며 매물 시세와 다를 수 있어요')
+    expect(html).not.toContain('rent-permit')
+  })
+  it('G-01 토허 지정 중: 전세 줄 안(월세 줄 앞)에 안내', () => {
+    const html = renderToStaticMarkup(<RentCard stats={R} saleCount6m={3} landPermit="active" />)
+    const permit = html.indexOf('rent-permit')
+    expect(permit).toBeGreaterThan(html.indexOf('전세가율'))
+    expect(permit).toBeLessThan(html.indexOf('월세수익률'))
   })
 })
