@@ -102,8 +102,9 @@ export default function RangeSlider({ label, scale, value, onChange, ticks, valu
   }
 
   const allRange = single ? value.lo === 0 : value.lo === 0 && value.hi === last
-  const fillFrom = single ? 0 : value.lo
-  const fillTo = single ? value.lo : upperDisabled ? last : value.hi
+  // 한쪽 슬라이더는 "N 이상"이라 손잡이부터 오른쪽 끝까지 채운다(디자인 리뷰, B안)
+  const fillFrom = value.lo
+  const fillTo = single || upperDisabled ? last : value.hi
 
   const thumbEl = (thumb: Thumb, pos: number, disabled: boolean) => (
     <span
