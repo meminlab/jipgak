@@ -19,9 +19,9 @@ describe('formatYieldTenths (정수 연산)', () => {
 })
 
 describe('formatSignedManwon', () => {
-  it('음수는 − 부호(U+2212)만, 색 없음', () => {
-    expect(formatSignedManwon(-2500)).toBe('−2,500만')
-    expect(formatSignedManwon(-5000)).toBe('−5,000만')
+  it('음수는 formatManwon 과 같은 하이픈(-) 부호만, 색 없음', () => {
+    expect(formatSignedManwon(-2500)).toBe('-2,500만')
+    expect(formatSignedManwon(-5000)).toBe('-5,000만')
     expect(formatSignedManwon(38500)).toBe('3억 8,500만')
   })
 })
@@ -42,9 +42,9 @@ describe('rentCardView', () => {
     expect(text(v.wolse.sub)).toBe('최근 6개월 3건 · 세전·비용 제외')
   })
 
-  it('D6-04 마이너스 갭은 − 부호로 보인다(0억 아님)', () => {
+  it('D6-04 마이너스 갭은 - 부호로 보인다(0억 아님)', () => {
     const v = rentCardView({ ...R, jeonsePrice: 61000, jeonseCount: 3, jeonseRatio: 104, jeonseGap: -2500 }, 2, 'none')
-    expect(text(v.jeonse.sub)).toBe('전세가율 104% · 갭 −2,500만 · 최근 6개월 3건')
+    expect(text(v.jeonse.sub)).toBe('전세가율 104% · 갭 -2,500만 · 최근 6개월 3건')
   })
 
   it('D6-05 전월세 0건: 두 줄 모두 거래 없음 · 최근 6개월 0건(흐림)', () => {

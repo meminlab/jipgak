@@ -45,14 +45,14 @@ export const LAND_PERMIT_GAP_NOTICE =
 const NO_TRADE = '거래 없음'
 const UNKNOWN = '미확인'
 
-/** 금액(만원). 음수는 디자인 기준대로 색 없이 − 부호(U+2212)만 붙인다: −2,500만 */
+/** 금액(만원). 음수는 색 없이 부호만 붙인다. 부호는 기존 formatManwon 과 같은 하이픈(-): -2,500만 */
 export function formatSignedManwon(manwon: number): string {
-  return manwon < 0 ? `−${formatManwon(-manwon)}` : formatManwon(manwon)
+  return formatManwon(manwon)
 }
 
 /** 0.1% 단위 정수 → `3.4%`. 정수 연산만 쓴다(부동소수 오차 없음). */
 export function formatYieldTenths(tenths: number): string {
-  const sign = tenths < 0 ? '−' : ''
+  const sign = tenths < 0 ? '-' : ''
   const abs = Math.abs(tenths)
   return `${sign}${Math.floor(abs / 10)}.${abs % 10}%`
 }
