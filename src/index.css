@@ -729,3 +729,14 @@ table.tr tr.cancel s { text-decoration: line-through; }
 .reg-explain b { color: var(--ink-900); }
 .reg-note { background: var(--warn-50); color: var(--ink-700); border-radius: var(--r-sm); padding: 10px 12px; font-size: 12px; line-height: 1.6; }
 .reg-note a { display: inline-flex; align-items: center; gap: 2px; color: var(--warn); font-weight: 700; text-decoration: none; }
+
+/* ---------- 새 버전 안내(BANB-116) ----------
+   하단 탭바(z 5)·지도 시트(z 4)·상세(z 8)·지역 선택(z 10) 위, 확인 모달(z 30) 아래.
+   탭바가 보이면 그 위에 띄우고, 없으면(상세·로그인) 화면 하단에 붙인다. */
+.update-banner { position: fixed; z-index: 20; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); max-width: 456px; margin: 0 auto; display: flex; align-items: center; gap: 8px; padding: 6px 4px 6px 14px; border-radius: var(--r-md); background: var(--ink-900); color: #fff; box-shadow: var(--sh-float); font-size: 14px; font-weight: 600; }
+:root:has(.tabbar:not([hidden])) .update-banner { bottom: calc(76px + 8px + env(safe-area-inset-bottom)); }
+.update-banner > svg { flex: none; color: #9fe0c4; }
+.update-banner-msg { flex: 1; min-width: 0; }
+.update-banner .btn.small { flex: none; position: relative; }
+.update-banner .btn.small::before { content: ''; position: absolute; inset: -4px 0; } /* 터치 영역 44px */
+.update-banner .iconbtn { flex: none; color: #fff; }
