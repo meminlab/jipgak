@@ -49,8 +49,16 @@ export interface KaptInfoRow {
   households: number | null
   buildings: number | null
   hallway_type: string | null
+  /** 난방 방식 codeHeatNm 원문(앞뒤 공백만 정리). BANB-94 */
+  heating_type: string | null
   parking_spaces: number | null
   builder: string | null
+}
+
+/** 난방 재조회(기본정보만) → save_kapt_heating() 행. BANB-94 */
+export interface KaptHeatingRow {
+  kapt_code: string
+  heating_type: string | null
 }
 
 /** 오류 메시지에서 serviceKey 값을 가린다. Deno fetch 예외 메시지는 요청 URL(키 포함)을 담고, ops_metrics 는 로그인 사용자가 읽는다. */
@@ -216,9 +224,15 @@ export function normalizeKaptInfo(
     households: positiveInt(b.kaptdaCnt) ?? positiveInt(b.hoCnt),
     buildings: positiveInt(b.kaptDongCnt),
     hallway_type: str(b.codeHallNm),
+    heating_type: str(b.codeHeatNm),
     parking_spaces: ground === null && under === null ? null : (ground ?? 0) + (under ?? 0),
     builder: str(b.kaptBcompany),
   }
+}
+
+/** 기본(getAphusBassInfoV5 item) → 난방 재조회 행. 원문의 앞뒤 공백만 정리한다(가운데 공백·괄호는 그대로). */
+export function normalizeKaptHeating(kaptCode: string, basic: Record<string, unknown> | null): KaptHeatingRow {
+  return { kapt_code: kaptCode, heating_type: str(basic?.codeHeatNm) }
 }
 
 /** 공공데이터포털 API 단위 일일 호출 수. list = AptListService4, basis = AptBasisInfoServiceV5(기본+상세를 한 API 로 본다). */

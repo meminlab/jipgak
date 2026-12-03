@@ -300,7 +300,7 @@ export async function fetchRegionComplexes(
 }
 
 const MAP_COLUMNS =
-  'id, name, lat, lng, sigungu_code, umd_name, approved_on, build_year, households, hallway_type, parking_spaces, area_types(id, exclusive_area, supply_area, latest_price, latest_date)'
+  'id, name, lat, lng, sigungu_code, umd_name, approved_on, build_year, households, hallway_type, heating_type, parking_spaces, area_types(id, exclusive_area, supply_area, latest_price, latest_date)'
 
 /**
  * 화면 경계 안의 좌표 있는 단지 + 평형 요약값(area_types 요약 컬럼만).
@@ -337,6 +337,7 @@ export async function fetchComplexesInBounds(
         buildYear: r.build_year,
         households: r.households,
         hallwayType: r.hallway_type,
+        heatingType: r.heating_type,
         parkingSpaces: r.parking_spaces,
         areas: r.area_types.map((a) => ({
           id: a.id,
@@ -384,6 +385,8 @@ export interface ComplexDetail {
   buildYear: number | null
   households: number | null
   hallwayType: string | null
+  /** 난방 방식(K-apt codeHeatNm 원문, BANB-94) */
+  heatingType: string | null
   parkingSpaces: number | null
   /** 동수(K-apt) */
   buildings: number | null
@@ -395,7 +398,7 @@ export interface ComplexDetail {
 
 /** 상세 조회 컬럼(동수·시공사는 BANB-82 단지 정보 탭) */
 export const DETAIL_COLUMNS =
-  'id, name, sigungu_code, umd_name, jibun, approved_on, build_year, households, hallway_type, parking_spaces, buildings, builder, match_status, ' +
+  'id, name, sigungu_code, umd_name, jibun, approved_on, build_year, households, hallway_type, heating_type, parking_spaces, buildings, builder, match_status, ' +
   'sigungu_codes(sido_name, sigungu_name, is_capital_area), ' +
   'area_types(id, exclusive_area, supply_area, supply_area_source, latest_price, latest_date, peak_price, peak_date, early_peak_price, early_peak_date)'
 
@@ -409,6 +412,7 @@ interface DetailRow {
   build_year: number | null
   households: number | null
   hallway_type: string | null
+  heating_type: string | null
   parking_spaces: number | null
   buildings: number | null
   builder: string | null
@@ -446,6 +450,7 @@ export async function fetchComplexDetail(complexId: number): Promise<ComplexDeta
     buildYear: r.build_year,
     households: r.households,
     hallwayType: r.hallway_type,
+    heatingType: r.heating_type,
     parkingSpaces: r.parking_spaces,
     buildings: r.buildings,
     builder: r.builder,

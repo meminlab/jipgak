@@ -177,6 +177,7 @@ describe('S2-B. "내 예산까지" 저장 후 다시 판정', () => {
     buildYear: 2010,
     households: 1000,
     hallwayType: '계단식',
+    heatingType: '지역난방',
     parkingSpaces: 1200,
     areas: [{ id: 84, exclusiveArea: 84.8, supplyArea: null, latestPrice: 80000, latestDate: '2026-11-01' }],
   }

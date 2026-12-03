@@ -64,6 +64,7 @@ function complex(over: Partial<ComplexSummary> = {}, price = 80000): ComplexSumm
     buildYear: null,
     households: 1000,
     hallwayType: '계단식',
+    heatingType: '지역난방',
     parkingSpaces: 1200,
     areas: [area],
     ...over,

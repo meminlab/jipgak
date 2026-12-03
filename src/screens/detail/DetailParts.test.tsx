@@ -131,6 +131,7 @@ describe('단지 정보 탭 InfoCard (I-01·I-02)', () => {
     households: 1230,
     buildings: 12,
     hallwayType: '계단식',
+    heatingType: '지역난방',
     parkingSpaces: 1476,
     builder: null,
     matchStatus: 'matched_jibun',
@@ -138,6 +139,7 @@ describe('단지 정보 탭 InfoCard (I-01·I-02)', () => {
   it('I-01·I-03 항목 표 + 출처, 빈 칸만 `정보 없음`', () => {
     const html = renderToStaticMarkup(<InfoCard complex={base} todayYear={2026} />)
     expect(html).toContain('1,230세대 · 12개동')
+    expect(html).toContain('<dt>난방</dt><dd class="num">지역난방</dd>')
     expect(count(html, '정보 없음')).toBe(1)
     expect(html).toContain('출처: 공동주택 단지정보(K-apt)')
   })

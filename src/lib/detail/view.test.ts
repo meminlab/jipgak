@@ -53,6 +53,7 @@ const X: InfoInput = {
   households: 1230,
   buildings: 12,
   hallwayType: '계단식',
+  heatingType: '지역난방',
   parkingSpaces: 1476,
   builder: '○○건설',
   matchStatus: 'matched_jibun',
@@ -208,6 +209,7 @@ describe('I. 단지 정보 탭', () => {
       { label: '사용승인', value: '2009.06 (18년차)' },
       { label: '세대·동', value: '1,230세대 · 12개동' },
       { label: '복도유형', value: '계단식' },
+      { label: '난방', value: '지역난방' },
       { label: '주차', value: '세대당 1.20대' },
       { label: '시공사', value: '○○건설' },
     ])
@@ -241,6 +243,14 @@ describe('I. 단지 정보 탭', () => {
     expect(none.find((r) => r.label === '사용승인')!.value).toBeNull()
   })
 
+  it('H-10·H-11 난방: 값 없으면 그 칸만 정보 없음(복도유형과 같음), 변형 원문은 그대로', () => {
+    const none = infoRows({ ...X, heatingType: null }, 2026)!
+    expect(none.find((r) => r.label === '난방')!.value).toBeNull()
+    expect(none.filter((r) => r.value === null)).toHaveLength(1)
+    const odd = infoRows({ ...X, heatingType: '개별난방(도시가스)' }, 2026)!
+    expect(odd.find((r) => r.label === '난방')!.value).toBe('개별난방(도시가스)')
+  })
+
   it('세대수 없으면 세대당 주차 계산 불가', () => {
     expect(infoRows({ ...X, households: null }, 2026)!.find((r) => r.label === '주차')!.value).toBeNull()
   })
@@ -249,5 +259,6 @@ describe('I. 단지 정보 탭', () => {
     const top = DETAIL_COLUMNS.split('sigungu_codes(')[0]
     expect(top).toMatch(/\bbuildings\b/)
     expect(top).toMatch(/\bbuilder\b/)
+    expect(top).toMatch(/\bheating_type\b/)
   })
 })

@@ -57,6 +57,7 @@ function complex(areas: AreaSummary[], over: Partial<ComplexSummary> = {}): Comp
     buildYear: 2008,
     households: 1230,
     hallwayType: '계단식',
+    heatingType: '지역난방',
     parkingSpaces: 1476,
     areas,
     ...over,

@@ -1,6 +1,6 @@
 /**
  * 지도 상세 필터 시트(BANB-93, BANB-92 F1·F2, 시안 BANB-97 B안 — 칩 + 슬라이더 혼합형).
- * 한 장짜리 세로 스크롤: 금액 → 평형 → 세대수 → 입주년차 → 세대당 주차 → 복도유형.
+ * 한 장짜리 세로 스크롤: 금액 → 평형 → 세대수 → 입주년차 → 세대당 주차 → 복도유형 → 난방 방식(BANB-94).
  *   - 항목마다 제목 + 요약(슬라이더 위 크게) + 슬라이더 + 빠른 선택 칩. 맨 위 바로가기(금액·평형 / 단지 / 구조).
  *   - 값을 바꾸면 아래 [N곳 보기] 숫자만 바뀐다. 누르면 적용하고 닫힌다. 그냥 닫으면 바꾼 값은 버린다(적용 전엔 지도 그대로).
  *   - 하단 [초기화]는 시트 값만 되돌린다(적용은 [N곳 보기]).
@@ -18,10 +18,14 @@ import {
   DEFAULT_FILTER,
   HALLWAY_TYPES,
   hallwaySummary,
+  heatingChipLabel,
+  heatingSummary,
+  HEATING_TYPES,
   householdText,
   isAgeOn,
   isHouseholdsOn,
   type HallwayType,
+  type HeatingType,
   type MapFilter,
   type UnknownCounts,
   type UnknownKind,
@@ -62,7 +66,7 @@ import {
   priceUpperText,
 } from '../../lib/map/range'
 
-export type FilterSection = 'price' | 'area' | 'households' | 'age' | 'parking' | 'hallway'
+export type FilterSection = 'price' | 'area' | 'households' | 'age' | 'parking' | 'hallway' | 'heating'
 
 /** 시트의 지금 값으로 계산한 결과. 단지를 불러오는 중이면 null */
 export interface SheetEval {
@@ -91,9 +95,9 @@ interface Props {
 const ANCHORS: { label: string; sections: FilterSection[] }[] = [
   { label: '금액·평형', sections: ['price', 'area'] },
   { label: '단지', sections: ['households', 'age'] },
-  { label: '구조', sections: ['parking', 'hallway'] },
+  { label: '구조', sections: ['parking', 'hallway', 'heating'] },
 ]
-const ORDER: FilterSection[] = ['price', 'area', 'households', 'age', 'parking', 'hallway']
+const ORDER: FilterSection[] = ['price', 'area', 'households', 'age', 'parking', 'hallway', 'heating']
 
 /** 처음 그릴 시트 값: 내 자금이 없으면 "내 예산까지"는 끈 상태로 보여 준다(적용하면 꺼진 값으로 저장 — 기존 금액 시트와 같음) */
 function initialDraft(f: MapFilter, canJudge: boolean): MapFilter {
@@ -109,6 +113,8 @@ function finalize(d: MapFilter): MapFilter {
     includeUnknownParking: d.minParking !== null ? d.includeUnknownParking : false,
     includeUnknownHallway: d.hallways.length > 0 ? d.includeUnknownHallway : false,
     hallways: HALLWAY_TYPES.filter((h) => d.hallways.includes(h)),
+    includeUnknownHeating: d.heatings.length > 0 ? d.includeUnknownHeating : false,
+    heatings: HEATING_TYPES.filter((h) => d.heatings.includes(h)),
   }
 }
 
@@ -193,6 +199,8 @@ export default function FilterSheet({ filter, unit, canJudge, budgetLine, sectio
   const ageOn = isAgeOn(draft)
   const toggleHallway = (h: HallwayType) =>
     set({ hallways: draft.hallways.includes(h) ? draft.hallways.filter((v) => v !== h) : [...draft.hallways, h] })
+  const toggleHeating = (h: HeatingType) =>
+    set({ heatings: draft.heatings.includes(h) ? draft.heatings.filter((v) => v !== h) : [...draft.heatings, h] })
 
   return createPortal(
     <div className="modal fs-wrap" role="presentation" onClick={(e) => e.target === e.currentTarget && onClose()}>
@@ -395,6 +403,24 @@ export default function FilterSheet({ filter, unit, canJudge, budgetLine, sectio
               ))}
             </div>
             {unknownLine('hallway', '복도유형', draft.hallways.length > 0, draft.includeUnknownHallway, (v) => set({ includeUnknownHallway: v }))}
+          </Section>
+
+          {/* 난방 방식(BANB-94) */}
+          <Section
+            refCb={(el) => (secRefs.current.heating = el)}
+            title="난방 방식"
+            note="여러 개"
+            summary={heatingSummary(draft) ?? '전체'}
+            on={draft.heatings.length > 0}
+          >
+            <div className="fs-chips" role="group" aria-label="난방 방식">
+              {HEATING_TYPES.map((h) => (
+                <Preset key={h} role="checkbox" on={draft.heatings.includes(h)} onClick={() => toggleHeating(h)}>
+                  {heatingChipLabel(h)}
+                </Preset>
+              ))}
+            </div>
+            {unknownLine('heating', '난방', draft.heatings.length > 0, draft.includeUnknownHeating, (v) => set({ includeUnknownHeating: v }))}
           </Section>
         </div>
 

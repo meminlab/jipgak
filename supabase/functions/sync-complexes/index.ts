@@ -6,6 +6,8 @@
 //                  시군구별 단지 목록 → 단지마다 기본·상세 정보(2회 호출) → 받은 만큼 match_complexes(1,000행씩 나눠 호출)
 //     2. match   : 새 실거래 단지(pending)가 있으면 매칭한다(K-apt 정보가 하나라도 들어온 뒤부터).
 //     3. geocode : 좌표 없는 단지를 카카오 주소검색으로 변환한다(단지당 1회, 실패는 30일 뒤 다시).
+//     1-2. heating : 이번 달 K-apt 동기화가 끝났으면, 난방(codeHeatNm)이 없는 단지의 기본정보만 다시 받는다(BANB-94, 한 번만).
+//                  난방 컬럼이 생기기 전에 받은 단지를 채우는 일이다. 같은 basis 하루 상한을 쓰고, 다 하면 complete 로 끝낸다.
 //   "mode": "kapt" | "match" | "geocode" 로 한 단계만 돌릴 수 있다.
 //   선택: "codes": ["11680"]   K-apt 를 특정 시군구만(수동 확인용, run = manual:날짜, 완료 처리 안 함)
 //         "budgetMs": 110000  한 번 호출에서 쓸 시간(무료 플랜 wall clock 150초 안)
@@ -16,6 +18,8 @@
 // 진행 상태는 ops_metrics 에 남긴다(일이 있었을 때만).
 //   kapt_sync    detail = { run: 'YYYY-MM', done: ['list:11680', …], info_saved, failed, stopped, complete?,
 //                           calls_by_api: { list, basis } }  ← 하루 상한 계산에 쓴다(수동 호출 포함)
+//                detail = { run: 'heating-backfill', cursor, tried, saved, no_value, failed, stopped, complete?, calls_by_api }
+//                         ← 난방 재조회. 같은 job 이라 하루 상한을 함께 센다.
 //   complex_match detail = match_complexes() 결과
 //   geocode      detail = { tried, found, not_found, stopped }
 // 한도 초과(22·429)·인증 오류·하루 상한(daily_cap)이면 그 단계는 멈추고, 같은 날(서울 기준) 다시 시도하지 않는다.
@@ -35,10 +39,12 @@ import {
   type KaptCalls,
   type KaptEnvelope,
   type KaptErrorKind,
+  type KaptHeatingRow,
   type KaptInfoRow,
   type KaptListRow,
   kaptRunId,
   kaptRunStartUtc,
+  normalizeKaptHeating,
   normalizeKaptInfo,
   normalizeKaptList,
   parseKaptResponse,
@@ -72,6 +78,8 @@ const KAPT_RATE_RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000]
 const KAPT_MAX_CONSECUTIVE_FAILURES = 3
 const KAPT_UPSTREAM_COOLDOWN_MS = 15 * 60_000
 const KAPT_INFO_BATCH = 50
+// 난방 재조회(BANB-94) 기록의 run 값. 월 회차('YYYY-MM')·수동('manual:…')과 겹치지 않는다.
+const HEATING_RUN = 'heating-backfill'
 // 카카오 초당 한도는 문서에 없어 보수적으로 초당 10회. auto 의 40초 몫으로 호출 1번에 약 350단지, 하루 수만 건 여유.
 const KAKAO_MIN_INTERVAL_MS = 100
 const GEOCODE_BATCH = 100
@@ -216,7 +224,16 @@ async function runKapt(c: Ctx, key: string, reserveMs = 0): Promise<Record<strin
     .eq('job', 'kapt_sync')
     .eq('detail->>run', run)
   if (priorErr) throw new Error(priorErr.message)
-  if (prior.some((r) => r.detail?.complete === true)) return { run, complete: true, skipped: true }
+  const monthlyDone = prior.some((r) => r.detail?.complete === true)
+  // 이번 달 동기화가 끝났으면 난방 재조회(한 번만)를 한다. 그것도 끝났으면 바로 끝낸다.
+  let heatingPrior: Record<string, unknown>[] = []
+  if (monthlyDone) {
+    if (manual) return { run, complete: true, skipped: true }
+    const { data, error } = await db.from('ops_metrics').select('detail').eq('job', 'kapt_sync').eq('detail->>run', HEATING_RUN).order('id')
+    if (error) throw new Error(error.message)
+    heatingPrior = data.map((r) => r.detail as Record<string, unknown>)
+    if (heatingPrior.some((d) => d?.complete === true)) return { run, complete: true, skipped: true, heating: 'complete' }
+  }
   if (!manual && (await stoppedToday(db, 'kapt_sync', c.today))) return { run, skipped: 'stopped_today' }
 
   // 오늘(서울) 이미 쓴 호출 수 → 남은 상한. 수동 호출(run=manual:…)도 같은 키·같은 한도라 함께 센다.
@@ -236,6 +253,7 @@ async function runKapt(c: Ctx, key: string, reserveMs = 0): Promise<Record<strin
   ) {
     return { run, skipped: 'upstream_cooldown' }
   }
+  if (monthlyDone) return await runHeatingBackfill(c, key, left, heatingPrior)
 
   let codes = c.codes
   if (!codes?.length) {
@@ -377,6 +395,143 @@ async function runKapt(c: Ctx, key: string, reserveMs = 0): Promise<Record<strin
       p_detail: detail,
     })
   }
+  if (fatal) throw fatal
+  return detail
+}
+
+// ---------------------------------------------------------------------------
+// 1-2. 난방 재조회 (BANB-94)
+// ---------------------------------------------------------------------------
+/**
+ * 이미 받은 단지 중 heating_type 이 없는 단지의 기본정보만 다시 받아 난방을 채운다(상세 호출 없음).
+ * kapt_code 순서로 돌고 cursor(마지막으로 끝낸 단지)를 기록에 남긴다. 다음 호출은 cursor 뒤부터 이어서 하므로
+ * K-apt 에 난방 값이 없는 단지를 다시 부르지 않는다. 일시 오류로 못 받은 단지가 있으면 cursor 를 그 앞에서 멈춰 다음에 다시 받는다.
+ * cursor 뒤에 남은 단지가 없으면 complete 로 끝낸다. 월 동기화가 새로 받는 단지는 upsert_kapt_info 가 난방도 저장한다.
+ */
+async function runHeatingBackfill(
+  c: Ctx,
+  key: string,
+  left: () => number,
+  prior: Record<string, unknown>[],
+): Promise<Record<string, unknown>> {
+  const { db } = c
+  const cursor0 = prior.reduce<string>((m, d) => {
+    const v = typeof d?.cursor === 'string' ? d.cursor : ''
+    return v > m ? v : m
+  }, '')
+
+  const { data: targets, error } = await db
+    .from('kapt_complexes')
+    .select('kapt_code')
+    .not('info_synced_at', 'is', null)
+    .is('heating_type', null)
+    .gt('kapt_code', cursor0)
+    .order('kapt_code')
+    .limit(c.maxKapt)
+  if (error) throw new Error(error.message)
+
+  let cursor = cursor0
+  let blocked = false // 일시 오류로 못 받은 단지가 나오면 cursor 를 더 밀지 않는다
+  let tried = 0
+  let saved = 0
+  let noValue = 0
+  let consecutive = 0
+  let stopped: string | null = null
+  let complete = false
+  let fatal: unknown = null
+  const failed: string[] = []
+  const calls0 = kaptStats.calls
+  const transient0 = kaptStats.transient
+  const batch: KaptHeatingRow[] = []
+  const flush = async () => {
+    if (batch.length === 0) return
+    const { data, error: e } = await db.rpc('save_kapt_heating', { p_rows: batch })
+    if (e) throw new Error(`save_kapt_heating: ${e.message}`)
+    saved += (data as number | null) ?? 0
+    batch.length = 0
+  }
+
+  try {
+    if (targets.length === 0) {
+      complete = true
+    } else {
+      try {
+        for (const t of targets) {
+          const code = t.kapt_code as string
+          if (left() < 8_000) {
+            stopped = 'budget'
+            break
+          }
+          tried++
+          const env = await fetchKapt(buildKaptUrl(KAPT_BASIC_PATH, key, { kaptCode: code }), 'basis')
+          if (!env.ok) {
+            failed.push(`heating:${code}: ${env.code} ${env.message}`.trim())
+            // 일시 오류(04 등)만 다음에 다시 받는다. 그 밖의 오류(없는 단지 등)는 지나간다 — 끝없이 다시 부르지 않게.
+            if (env.errorKind === 'transient') blocked = true
+            else if (!blocked) cursor = code
+            if (++consecutive >= KAPT_MAX_CONSECUTIVE_FAILURES) {
+              stopped = 'upstream'
+              break
+            }
+            continue
+          }
+          consecutive = 0
+          const row = normalizeKaptHeating(code, (env.body?.item ?? null) as Record<string, unknown> | null)
+          if (row.heating_type === null) noValue++
+          else batch.push(row)
+          if (!blocked) cursor = code
+          if (batch.length >= KAPT_INFO_BATCH) await flush()
+        }
+      } finally {
+        await flush()
+      }
+      if (!stopped && targets.length >= c.maxKapt) stopped = 'item_budget'
+    }
+  } catch (e) {
+    if (e instanceof StopError) {
+      stopped = e.kind
+      failed.push(e.message)
+    } else {
+      fatal = e
+      stopped = 'error'
+      failed.push(redactSecrets(e instanceof Error ? e.message : String(e)))
+    }
+  }
+
+  // 채운 난방을 complexes 로 복사한다(match_complexes 가 바뀐 행만 고침)
+  let match: unknown = null
+  if (!fatal && saved > 0) {
+    try {
+      match = await matchLoop(c, true)
+    } catch (e) {
+      fatal = e
+      failed.push(e instanceof Error ? e.message : String(e))
+    }
+  }
+
+  const detail = {
+    run: HEATING_RUN,
+    cursor,
+    tried,
+    saved,
+    no_value: noValue,
+    failed_count: failed.length,
+    failed: failed.slice(0, 20),
+    stopped,
+    calls: kaptStats.calls - calls0,
+    calls_by_api: { ...kaptUsed },
+    remaining_today: { list: kaptRemaining.list - kaptUsed.list, basis: kaptRemaining.basis - kaptUsed.basis },
+    transient_errors: kaptStats.transient - transient0,
+    ...(complete ? { complete: true } : {}),
+    ...(match ? { match } : {}),
+  }
+  await db.rpc('log_ops_metric', {
+    p_job: 'kapt_sync',
+    p_fetched_count: tried,
+    p_upserted_count: saved,
+    p_error_count: failed.length,
+    p_detail: detail,
+  })
   if (fatal) throw fatal
   return detail
 }
