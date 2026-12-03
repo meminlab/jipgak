@@ -65,7 +65,7 @@ const P9 = complex({ households: 1000, parkingSpaces: 1005, hallwayType: '계단
 describe('S1-P. 세대당 주차', () => {
   it('P-01·P-02·P-11 비교는 반올림 전 값: 1199/1000 은 1.2대+ 탈락, 1200/1000 은 통과', () => {
     expect(visible(P1, f({ minParking: 1.2 }))).toBe(false)
-    expect(parkingPerHouseholdLabel(1199, 1000)).toBe('1.20대') // 표시는 1.20대여도
+    expect(parkingPerHouseholdLabel(1199, 1000)).toBe('1.19대') // 표시도 내림이라 판정과 일치(BANB-89)
     expect(visible(P2, f({ minParking: 1.2 }))).toBe(true)
   })
   it('P-03 4/3 → 1.2대+ 보임, 1.5대+ 숨김', () => {
@@ -83,11 +83,19 @@ describe('S1-P. 세대당 주차', () => {
     expect(r.unknownExcluded.parking).toBe(3)
     expect([P5, P6, P7].map((c) => parkingPerHouseholdLabel(c.parkingSpaces, c.households))).toEqual([null, null, null])
   })
-  it('P-07 표시 반올림(소수 둘째 자리, 0.5 올림 — 1005/1000 = 1.01대)', () => {
+  it('P-07 표시 내림(소수 둘째 자리, BANB-89 — 1199/1000 = 1.19대, 1005/1000 = 1.00대)', () => {
     const label = (c: ComplexSummary) => parkingPerHouseholdLabel(c.parkingSpaces, c.households)
-    expect([P1, P2, P3, P4, P9, P8].map(label)).toEqual(['1.20대', '1.20대', '1.33대', '1.25대', '1.01대', '0.00대'])
-    expect(parkingPerHouseholdLabel(2015, 1000)).toBe('2.02대') // 2.015 도 올림
+    expect([P1, P2, P3, P4, P9, P8].map(label)).toEqual(['1.19대', '1.20대', '1.33대', '1.24대', '1.00대', '0.00대'])
+    expect(parkingPerHouseholdLabel(2019, 1000)).toBe('2.01대')
     expect(parkingPerHouseholdLabel(1234, 1000)).toBe('1.23대')
+    expect(parkingPerHouseholdLabel(2, 3)).toBe('0.66대') // 0.666… 내림
+  })
+  it('P-07b 표시값과 필터 판정이 항상 일치: 표시 ≥ 최소값 ⇔ 통과', () => {
+    for (const hh of [1, 3, 7, 199, 1000, 1230, 4999])
+      for (let p = 0; p <= hh * 2; p += Math.max(1, Math.floor(hh / 97))) {
+        const shown = Number(parkingPerHouseholdLabel(p, hh)!.replace('대', ''))
+        for (const min of PARKING_OPTIONS) expect(shown >= min).toBe(parkingAtLeast(p, hh, min))
+      }
   })
   it('부동소수 경계: 선택지 모든 값에서 정확히 같은 비율은 통과, 1대 모자라면 탈락', () => {
     for (const min of PARKING_OPTIONS) {

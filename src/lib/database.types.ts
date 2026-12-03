@@ -64,14 +64,14 @@ isOneToOne: false
                   ]
                 },"complexes": {
                   Row: {
-                    "approved_on": string | null,"apt_seq": string | null,"bonbun": number | null,"bubun": number | null,"build_year": number | null,"builder": string | null,"buildings": number | null,"created_at": string,"geocoded_at": string | null,"hallway_type": string | null,"households": number | null,"id": number,"jibun": string | null,"kapt_code": string | null,"kapt_synced_at": string | null,"lat": number | null,"lng": number | null,"match_status": string,"name": string,"parking_spaces": number | null,"sigungu_code": string,"umd_code": string | null,"umd_name": string | null,"updated_at": string
+                    "approved_on": string | null,"apt_seq": string | null,"bonbun": number | null,"bubun": number | null,"build_year": number | null,"builder": string | null,"buildings": number | null,"created_at": string,"geocoded_at": string | null,"hallway_type": string | null,"households": number | null,"id": number,"jibun": string | null,"kapt_code": string | null,"kapt_synced_at": string | null,"lat": number | null,"lng": number | null,"match_status": string,"name": string,"name_key": string | null,"name_variants": (string)[] | null,"parking_spaces": number | null,"sigungu_code": string,"umd_code": string | null,"umd_name": string | null,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "approved_on"?: string | null,"apt_seq"?: string | null,"bonbun"?: number | null,"bubun"?: number | null,"build_year"?: number | null,"builder"?: string | null,"buildings"?: number | null,"created_at"?: string,"geocoded_at"?: string | null,"hallway_type"?: string | null,"households"?: number | null,"id"?: never,"jibun"?: string | null,"kapt_code"?: string | null,"kapt_synced_at"?: string | null,"lat"?: number | null,"lng"?: number | null,"match_status"?: string,"name": string,"parking_spaces"?: number | null,"sigungu_code": string,"umd_code"?: string | null,"umd_name"?: string | null,"updated_at"?: string
+                    "approved_on"?: string | null,"apt_seq"?: string | null,"bonbun"?: number | null,"bubun"?: number | null,"build_year"?: number | null,"builder"?: string | null,"buildings"?: number | null,"created_at"?: string,"geocoded_at"?: string | null,"hallway_type"?: string | null,"households"?: number | null,"id"?: never,"jibun"?: string | null,"kapt_code"?: string | null,"kapt_synced_at"?: string | null,"lat"?: number | null,"lng"?: number | null,"match_status"?: string,"name": string,"name_key"?: string | null,"name_variants"?: (string)[] | null,"parking_spaces"?: number | null,"sigungu_code": string,"umd_code"?: string | null,"umd_name"?: string | null,"updated_at"?: string
                   }
                   Update: {
-                    "approved_on"?: string | null,"apt_seq"?: string | null,"bonbun"?: number | null,"bubun"?: number | null,"build_year"?: number | null,"builder"?: string | null,"buildings"?: number | null,"created_at"?: string,"geocoded_at"?: string | null,"hallway_type"?: string | null,"households"?: number | null,"id"?: never,"jibun"?: string | null,"kapt_code"?: string | null,"kapt_synced_at"?: string | null,"lat"?: number | null,"lng"?: number | null,"match_status"?: string,"name"?: string,"parking_spaces"?: number | null,"sigungu_code"?: string,"umd_code"?: string | null,"umd_name"?: string | null,"updated_at"?: string
+                    "approved_on"?: string | null,"apt_seq"?: string | null,"bonbun"?: number | null,"bubun"?: number | null,"build_year"?: number | null,"builder"?: string | null,"buildings"?: number | null,"created_at"?: string,"geocoded_at"?: string | null,"hallway_type"?: string | null,"households"?: number | null,"id"?: never,"jibun"?: string | null,"kapt_code"?: string | null,"kapt_synced_at"?: string | null,"lat"?: number | null,"lng"?: number | null,"match_status"?: string,"name"?: string,"name_key"?: string | null,"name_variants"?: (string)[] | null,"parking_spaces"?: number | null,"sigungu_code"?: string,"umd_code"?: string | null,"umd_name"?: string | null,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -84,14 +84,14 @@ isOneToOne: false
                   ]
                 },"kapt_complexes": {
                   Row: {
-                    "addr": string | null,"approved_on": string | null,"bonbun": number | null,"bubun": number | null,"builder": string | null,"buildings": number | null,"hallway_type": string | null,"households": number | null,"info_synced_at": string | null,"is_san": boolean | null,"kapt_code": string,"listed_at": string,"name": string,"parking_spaces": number | null,"road_addr": string | null,"sigungu_code": string,"umd_code": string | null,"umd_name": string | null
+                    "addr": string | null,"approved_on": string | null,"bonbun": number | null,"bubun": number | null,"builder": string | null,"buildings": number | null,"hallway_type": string | null,"households": number | null,"info_synced_at": string | null,"is_san": boolean | null,"kapt_code": string,"listed_at": string,"name": string,"name_key": string | null,"name_variants": (string)[] | null,"parking_spaces": number | null,"road_addr": string | null,"sigungu_code": string,"umd_code": string | null,"umd_name": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "addr"?: string | null,"approved_on"?: string | null,"bonbun"?: number | null,"bubun"?: number | null,"builder"?: string | null,"buildings"?: number | null,"hallway_type"?: string | null,"households"?: number | null,"info_synced_at"?: string | null,"is_san"?: boolean | null,"kapt_code": string,"listed_at"?: string,"name": string,"parking_spaces"?: number | null,"road_addr"?: string | null,"sigungu_code": string,"umd_code"?: string | null,"umd_name"?: string | null
+                    "addr"?: string | null,"approved_on"?: string | null,"bonbun"?: number | null,"bubun"?: number | null,"builder"?: string | null,"buildings"?: number | null,"hallway_type"?: string | null,"households"?: number | null,"info_synced_at"?: string | null,"is_san"?: boolean | null,"kapt_code": string,"listed_at"?: string,"name": string,"name_key"?: string | null,"name_variants"?: (string)[] | null,"parking_spaces"?: number | null,"road_addr"?: string | null,"sigungu_code": string,"umd_code"?: string | null,"umd_name"?: string | null
                   }
                   Update: {
-                    "addr"?: string | null,"approved_on"?: string | null,"bonbun"?: number | null,"bubun"?: number | null,"builder"?: string | null,"buildings"?: number | null,"hallway_type"?: string | null,"households"?: number | null,"info_synced_at"?: string | null,"is_san"?: boolean | null,"kapt_code"?: string,"listed_at"?: string,"name"?: string,"parking_spaces"?: number | null,"road_addr"?: string | null,"sigungu_code"?: string,"umd_code"?: string | null,"umd_name"?: string | null
+                    "addr"?: string | null,"approved_on"?: string | null,"bonbun"?: number | null,"bubun"?: number | null,"builder"?: string | null,"buildings"?: number | null,"hallway_type"?: string | null,"households"?: number | null,"info_synced_at"?: string | null,"is_san"?: boolean | null,"kapt_code"?: string,"listed_at"?: string,"name"?: string,"name_key"?: string | null,"name_variants"?: (string)[] | null,"parking_spaces"?: number | null,"road_addr"?: string | null,"sigungu_code"?: string,"umd_code"?: string | null,"umd_name"?: string | null
                   }
                   Relationships: [
                     {
@@ -284,6 +284,20 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"user_saved_filters": {
+                  Row: {
+                    "created_at": string,"filter": NonNullable<Json>,"id": number,"name": string,"updated_at": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"filter": NonNullable<Json>,"id"?: never,"name": string,"updated_at"?: string,"user_id"?: string
+                  }
+                  Update: {
+                    "created_at"?: string,"filter"?: NonNullable<Json>,"id"?: never,"name"?: string,"updated_at"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 }
           }
           Views: {
@@ -304,6 +318,11 @@ isOneToOne: false
 "area_type_half_series":
 { Args: { "p_area_type_id": number,"p_today"?: string }; Returns: {
               "half": number,"in_progress": boolean,"max_date": string,"max_price": number,"median_price": number,"min_price": number,"period_start": string,"trade_count": number,"year": number
+            }[]
+                           },
+"area_type_valid_trades":
+{ Args: { "p_area_type_id": number,"p_from": string }; Returns: {
+              "contract_date": string,"price": number
             }[]
                            },
 "claim_supply_area_target":
@@ -336,7 +355,7 @@ isOneToOne: false
 { Args: { "p_detail"?: Json,"p_error_count"?: number,"p_fetched_count"?: number,"p_job": string,"p_upserted_count"?: number }; Returns: number
                            },
 "match_complexes":
-{ Args: { "p_force"?: boolean }; Returns: Json
+{ Args: { "p_force"?: boolean,"p_max_changes"?: number }; Returns: Json
                            },
 "normalize_complex_name":
 { Args: { "p_drop_bracketed"?: boolean,"p_name": string }; Returns: string

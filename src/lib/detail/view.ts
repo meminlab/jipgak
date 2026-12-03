@@ -7,6 +7,7 @@
  */
 import { computeNeed, displayBalance, isProfileReady, type Balance, type BuyerProfile } from '../calc/engine'
 import type { Policy, Region } from '../calc/policy'
+import { parkingPerHouseholdLabel } from '../map/filter'
 import { ageYears } from '../map/summary'
 import { formatManwon } from '../money'
 import { changeTenths, formatChange, recentRange, type Trade } from './stats'
@@ -197,10 +198,10 @@ export function householdsAndBuildings(households: number | null, buildings: num
   return parts.length > 0 ? parts.join(' · ') : null
 }
 
-/** 세대당 주차 `세대당 1.2대` (세대수 없으면 계산 불가) */
+/** 세대당 주차 `세대당 1.20대` — 지도 요약 시트와 같은 표시 함수(소수 둘째 자리 내림, BANB-89). 세대수 없거나 0이면 계산 불가 */
 export function parkingPerHousehold(parkingSpaces: number | null, households: number | null): string | null {
-  if (parkingSpaces === null || !households) return null
-  return `세대당 ${(Math.round((parkingSpaces / households) * 10) / 10).toFixed(1)}대`
+  const label = parkingPerHouseholdLabel(parkingSpaces, households)
+  return label === null ? null : `세대당 ${label}`
 }
 
 /**
