@@ -2,7 +2,7 @@
  * 지도·지역 조회 화면(명세 2절 지도, 시나리오 3, 시안 1-map).
  * - 카카오맵 + 화면 안 단지 마커(area_types 요약값만) + 축척별 클러스터
  * - 지역 선택(시·도 > 시·군·구 > 동)
- * - 필터 칩(BANB-80): 금액(하한 ~ 상한/내 예산까지) · 평형 · 세대수 · 평/㎡. 마지막 설정은 기기에 저장
+ * - 필터 칩(BANB-80, BANB-84 S1): 금액(하한 ~ 상한/내 예산까지) · 평형 · 세대수 · 주차(세대당) · 복도 · 평/㎡. 마지막 설정은 기기에 저장
  * - 좌표 없는 단지는 마커에서 뺀다(지역을 고르면 뺀 수를 안내).
  */
 import { ChevronDown, LocateFixed, MapPinOff, Search, X } from 'lucide-react'
@@ -18,10 +18,13 @@ import {
   clusterCounts,
   DEFAULT_FILTER,
   effectiveFilter,
+  hallwaySummary,
   householdSummary,
   isFilterOn,
+  manyUnknown,
+  parkingSummary,
   priceSummary,
-  unknownHouseholdCount,
+  unknownCounts,
   type MapFilter,
 } from '../lib/map/filter'
 import type { ComplexSummary, ComplexView, Judge } from '../lib/map/summary'
@@ -232,8 +235,8 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
     const run = (j: Judge | null) => {
       const f = effectiveFilter(filter, j !== null)
       const r = applyMapFilter(complexes, f, j)
-      // 세대수 시트의 "미확인 N곳": 세대수 조건을 뺀 나머지 조건 기준(Q2)
-      const n = unknownHouseholdCount(complexes, f, j)
+      // 세대수·주차·복도 시트의 "미확인 N곳": 그 조건만 미확인인 단지 수(Q2, BANB-85 Q1)
+      const n = unknownCounts(complexes, f, j)
       return { visible: r.views, unknownCandidates: n, applied: f }
     }
     try {
@@ -388,7 +391,11 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
     { kind: 'price', label: '금액', on: priceSummary(applied) },
     { kind: 'area', label: '평형', on: bucketSummary(applied.buckets, unit) },
     { kind: 'households', label: '세대수', on: householdSummary(applied) },
+    { kind: 'parking', label: '주차', on: parkingSummary(applied) },
+    { kind: 'hallway', label: '복도', on: hallwaySummary(applied) },
   ]
+  // K-apt 동기화(BANB-67) 전 대비: 켜진 세대수·주차·복도 조건에서 불러온 단지 절반 이상이 미확인이면 한 줄 안내(BANB-84 S1)
+  const showManyUnknown = fetchState.state === 'ready' && manyUnknown(complexes, applied)
   const status = (() => {
     if (sdk.state !== 'ready') return null
     if (base.state === 'error') return {
@@ -453,7 +460,7 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
           </span>
           <Search aria-hidden size={20} strokeWidth={1.75} />
         </button>
-        {/* 순서: [초기화] [금액] [평형] [세대수] [평|㎡] — 좁은 화면에서도 초기화가 보이게(디자인 결정) */}
+        {/* 순서: [초기화] [금액] [평형] [세대수] [주차] [복도] [평|㎡] — 좁은 화면에서도 초기화가 보이게(디자인 결정) */}
         <div className="chiprow" role="toolbar" aria-label="지도 필터">
           {filterOn && (
             <button type="button" className="chip float reset" onClick={() => setFilter(DEFAULT_FILTER)}>
@@ -488,6 +495,11 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
           </div>
         )}
         {calcFailed && <p className="map-pill warn">계산 설정값을 읽지 못해 예산 판정을 끄고 보여줘요.</p>}
+        {showManyUnknown && (
+          <p className="map-pill" role="status">
+            단지 정보를 모으는 중이라 미확인이 많아요
+          </p>
+        )}
         {status && (
           <p className="map-pill" role="status">
             {status.text}
@@ -552,7 +564,7 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
           filter={filter}
           unit={unit}
           canJudge={judged}
-          unknownHouseholds={unknownCandidates}
+          unknown={unknownCandidates}
           onApply={(next) => {
             setFilter(next)
             setFilterOpen(null)

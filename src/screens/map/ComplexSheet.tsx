@@ -6,6 +6,7 @@ import { displayBalance, displayNeed } from '../../lib/calc/engine'
 import { disclaimerText, NOTICE_TEXT } from '../../lib/calc/notices'
 import type { AreaUnit } from '../../lib/areaUnit'
 import { sheetAreaLabel } from '../../lib/detail/area'
+import { parkingPerHouseholdLabel } from '../../lib/map/filter'
 import { ageYears, formatTradeDate, type ComplexView } from '../../lib/map/summary'
 import { formatManwon } from '../../lib/money'
 import ScrapSheet, { StarButton, type ScrapArea } from '../ScrapSheet'
@@ -53,10 +54,13 @@ export default function ComplexSheet({
   const areaIds = useMemo(() => (scrapAreas.length > 0 ? scrapAreas.map((a) => a.id) : null), [scrapAreas])
   const [scrapped, setScrapped] = useScrapState(areaIds, scrapReloadKey)
   const age = ageYears(complex.approvedOn, complex.buildYear, todayYear)
+  const parking = parkingPerHouseholdLabel(complex.parkingSpaces, complex.households)
   const meta = [
     age !== null ? `${age}년차` : null,
     complex.households !== null ? `${complex.households.toLocaleString('ko-KR')}세대` : null,
     complex.hallwayType,
+    // 세대당 주차(BANB-84 S1): 주차 필터 판정을 확인할 수 있게 소수 둘째 자리로
+    parking !== null ? `주차 ${parking}` : null,
   ].filter(Boolean)
   const balance = need?.balanceWon != null ? displayBalance(need.balanceWon) : null
 

@@ -57,6 +57,7 @@ function complex(areas: AreaSummary[], over: Partial<ComplexSummary> = {}): Comp
     buildYear: 2008,
     households: 1230,
     hallwayType: '계단식',
+    parkingSpaces: 1476,
     areas,
     ...over,
   }
@@ -232,20 +233,20 @@ describe('F. 필터 판정 — 세대수', () => {
     const filter = f({ minHouseholds: 500, priceMax: 10 * EOK })
     const r = applyMapFilter([unknownPass, unknownFail, known], filter, null)
     expect(r.views.map((v) => v.complex.id)).toEqual([known.id])
-    expect(r.unknownExcluded).toBe(1)
+    expect(r.unknownExcluded.households).toBe(1)
     expect(unknownHouseholdCount([unknownPass, unknownFail, known], filter, null)).toBe(1)
   })
   it('F-24 "미확인 단지도 보기" 켬 → 보임(늘어난 수 = N)', () => {
     const u = complex([area({ id: 1 })], { households: null })
     const r = applyMapFilter([u], f({ minHouseholds: 500, includeUnknownHouseholds: true }), null)
     expect(r.views).toHaveLength(1)
-    expect(r.unknownExcluded).toBe(0)
+    expect(r.unknownExcluded.households).toBe(0)
     expect(DEFAULT_FILTER.includeUnknownHouseholds).toBe(false)
   })
   it('F-25 households null + "전체" → 보임, 미확인 0', () => {
     const r = applyMapFilter([complex([area({ id: 1 })], { households: null })], f({}), null)
     expect(r.views).toHaveLength(1)
-    expect(r.unknownExcluded).toBe(0)
+    expect(r.unknownExcluded.households).toBe(0)
   })
 })
 

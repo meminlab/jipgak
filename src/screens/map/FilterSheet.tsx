@@ -1,5 +1,5 @@
 /**
- * 지도 필터 바텀시트(BANB-80 1절): 금액 / 평형 / 세대수. 칩을 누르면 열리고 [적용]으로 반영한다.
+ * 지도 필터 바텀시트(BANB-80 1절 + BANB-84 S1): 금액 / 평형 / 세대수 / 주차 / 복도. 칩을 누르면 열리고 [적용]으로 반영한다.
  * 판정·선택지·검증은 lib/map/filter 의 순수 함수만 쓴다.
  */
 import { Check, X } from 'lucide-react'
@@ -10,15 +10,20 @@ import {
   BUCKETS,
   bucketLabel,
   eokLabel,
+  HALLWAY_TYPES,
   HOUSEHOLD_OPTIONS,
   isPriceOn,
+  PARKING_OPTIONS,
+  parkingOptionLabel,
   PRICE_OPTIONS,
   priceRangeError,
   type BucketKey,
+  type HallwayType,
   type MapFilter,
+  type UnknownCounts,
 } from '../../lib/map/filter'
 
-export type FilterKind = 'price' | 'area' | 'households'
+export type FilterKind = 'price' | 'area' | 'households' | 'parking' | 'hallway'
 
 interface Props {
   kind: FilterKind
@@ -26,14 +31,14 @@ interface Props {
   unit: AreaUnit
   /** 내 조건이 있어 "내 예산까지"를 고를 수 있는지 */
   canJudge: boolean
-  /** 지금 불러온 영역에서 다른 조건은 통과하고 세대수만 미확인인 단지 수(결정 기록 Q2) */
-  unknownHouseholds: number
+  /** 지금 불러온 영역에서 다른 조건은 통과하고 그 조건만 미확인인 단지 수(결정 기록 Q2, BANB-85 Q1) */
+  unknown: UnknownCounts
   onApply: (next: MapFilter) => void
   onClose: () => void
   onOpenConditions: () => void
 }
 
-const TITLES: Record<FilterKind, string> = { price: '금액', area: '평형', households: '세대수' }
+const TITLES: Record<FilterKind, string> = { price: '금액', area: '평형', households: '세대수', parking: '세대당 주차', hallway: '복도유형' }
 
 export default function FilterSheet(props: Props) {
   const { kind, onClose } = props
@@ -60,6 +65,8 @@ export default function FilterSheet(props: Props) {
         <div className="sheet-head">
           <h2 id={titleId} className="sheet-title">
             {TITLES[kind]}
+            {/* 금액 항목 옆 작은 글씨(BANB-84 S1, BANB-87 시안: 시트 제목 옆). 매물·호가 문구는 넣지 않음 */}
+            {kind === 'price' && <span className="caption title-note">최근 실거래가 기준</span>}
           </h2>
           <button type="button" className="iconbtn" onClick={onClose} aria-label="닫기">
             <X aria-hidden size={20} strokeWidth={1.75} />
@@ -68,6 +75,8 @@ export default function FilterSheet(props: Props) {
         {kind === 'price' && <PriceBody {...props} />}
         {kind === 'area' && <AreaBody {...props} />}
         {kind === 'households' && <HouseholdsBody {...props} />}
+        {kind === 'parking' && <ParkingBody {...props} />}
+        {kind === 'hallway' && <HallwayBody {...props} />}
       </div>
     </div>,
     document.body,
@@ -255,7 +264,22 @@ function AreaBody({ filter, unit, onApply }: Props) {
 // 세대수
 // ---------------------------------------------------------------------------
 
-function HouseholdsBody({ filter, unknownHouseholds, onApply }: Props) {
+/** 조건별 "미확인 N곳 제외/포함" + "미확인 단지도 보기" 토글(세대수·주차·복도 공통) */
+function UnknownToggle({ label, count, on, onToggle }: { label: string; count: number; on: boolean; onToggle: () => void }) {
+  return (
+    <div className="unknown-hh">
+      <p className="caption num">
+        {label} 미확인 {count.toLocaleString('ko-KR')}곳 {on ? '포함' : '제외'}
+      </p>
+      <Opt role="checkbox" on={on} onClick={onToggle}>
+        <b>미확인 단지도 보기</b>
+        <span className="caption">단지 정보(K-apt)가 아직 없거나 값을 확인할 수 없는 단지예요.</span>
+      </Opt>
+    </div>
+  )
+}
+
+function HouseholdsBody({ filter, unknown, onApply }: Props) {
   const [min, setMin] = useState<number | null>(filter.minHouseholds)
   const [includeUnknown, setIncludeUnknown] = useState(filter.includeUnknownHouseholds)
   const options: { value: number | null; label: string }[] = [
@@ -272,15 +296,7 @@ function HouseholdsBody({ filter, unknownHouseholds, onApply }: Props) {
         ))}
       </div>
       {min !== null && (
-        <div className="unknown-hh">
-          <p className="caption num">
-            세대수 미확인 {unknownHouseholds.toLocaleString('ko-KR')}곳 {includeUnknown ? '포함' : '제외'}
-          </p>
-          <Opt role="checkbox" on={includeUnknown} onClick={() => setIncludeUnknown((v) => !v)}>
-            <b>미확인 단지도 보기</b>
-            <span className="caption">단지 정보(K-apt)와 아직 연결되지 않은 단지예요.</span>
-          </Opt>
-        </div>
+        <UnknownToggle label="세대수" count={unknown.households} on={includeUnknown} onToggle={() => setIncludeUnknown((v) => !v)} />
       )}
       <Footer
         onReset={() => {
@@ -288,6 +304,78 @@ function HouseholdsBody({ filter, unknownHouseholds, onApply }: Props) {
           setIncludeUnknown(false)
         }}
         onApply={() => onApply({ ...filter, minHouseholds: min, includeUnknownHouseholds: min === null ? false : includeUnknown })}
+      />
+    </>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// 세대당 주차(BANB-84 S1)
+// ---------------------------------------------------------------------------
+
+function ParkingBody({ filter, unknown, onApply }: Props) {
+  const [min, setMin] = useState<number | null>(filter.minParking)
+  const [includeUnknown, setIncludeUnknown] = useState(filter.includeUnknownParking)
+  const options: { value: number | null; label: string }[] = [
+    { value: null, label: '전체' },
+    ...PARKING_OPTIONS.map((v) => ({ value: v, label: `${parkingOptionLabel(v)} 이상` })),
+  ]
+  return (
+    <>
+      <p className="caption">총 주차대수 ÷ 세대수예요.</p>
+      <div className="scrap-list" role="radiogroup" aria-label="세대당 주차 최소">
+        {options.map((o) => (
+          <Opt key={o.label} role="radio" on={min === o.value} onClick={() => setMin(o.value)}>
+            <b>{o.label}</b>
+          </Opt>
+        ))}
+      </div>
+      {min !== null && (
+        <UnknownToggle label="주차" count={unknown.parking} on={includeUnknown} onToggle={() => setIncludeUnknown((v) => !v)} />
+      )}
+      <Footer
+        onReset={() => {
+          setMin(null)
+          setIncludeUnknown(false)
+        }}
+        onApply={() => onApply({ ...filter, minParking: min, includeUnknownParking: min === null ? false : includeUnknown })}
+      />
+    </>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// 복도유형(BANB-84 S1)
+// ---------------------------------------------------------------------------
+
+function HallwayBody({ filter, unknown, onApply }: Props) {
+  const [picked, setPicked] = useState<HallwayType[]>(filter.hallways)
+  const [includeUnknown, setIncludeUnknown] = useState(filter.includeUnknownHallway)
+  const toggle = (h: HallwayType) => setPicked((cur) => (cur.includes(h) ? cur.filter((v) => v !== h) : [...cur, h]))
+  const on = picked.length > 0
+  return (
+    <>
+      <p className="caption">여러 개를 고를 수 있어요.</p>
+      <div className="scrap-list" role="group" aria-label="복도유형">
+        {HALLWAY_TYPES.map((h) => (
+          <Opt key={h} role="checkbox" on={picked.includes(h)} onClick={() => toggle(h)}>
+            <b>{h}</b>
+          </Opt>
+        ))}
+      </div>
+      {on && <UnknownToggle label="복도유형" count={unknown.hallway} on={includeUnknown} onToggle={() => setIncludeUnknown((v) => !v)} />}
+      <Footer
+        onReset={() => {
+          setPicked([])
+          setIncludeUnknown(false)
+        }}
+        onApply={() =>
+          onApply({
+            ...filter,
+            hallways: HALLWAY_TYPES.filter((h) => picked.includes(h)),
+            includeUnknownHallway: on ? includeUnknown : false,
+          })
+        }
       />
     </>
   )

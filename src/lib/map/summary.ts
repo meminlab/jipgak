@@ -28,7 +28,8 @@ export interface ComplexSummary {
   approvedOn: string | null // 사용승인일 YYYY-MM-DD (K-apt)
   buildYear: number | null // 건축년도(실거래, K-apt 미매칭 때)
   households: number | null
-  hallwayType: string | null
+  hallwayType: string | null // K-apt 원문(필터에서 normalizeHallway)
+  parkingSpaces: number | null // 총 주차대수(K-apt)
   areas: AreaSummary[]
 }
 
