@@ -1,6 +1,6 @@
 /** 마커를 누르면 나오는 요약 시트(docs/design.md "바텀시트"): 단지·연식·최근가·필요 자금·부족/여유 */
 import { ChevronRight, X } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type Ref } from 'react'
 import { Disclaimer } from '../../components/ui'
 import { displayBalance, displayNeed } from '../../lib/calc/engine'
 import { disclaimerText, NOTICE_TEXT } from '../../lib/calc/notices'
@@ -9,6 +9,8 @@ import { sheetAreaLabel } from '../../lib/detail/area'
 import { parkingPerHouseholdLabel } from '../../lib/map/filter'
 import { ageYears, formatTradeDate, type ComplexView } from '../../lib/map/summary'
 import { formatManwon } from '../../lib/money'
+import type { Regulation } from '../../lib/regulation'
+import RegulationSheet, { RegulationBadges } from '../RegulationSheet'
 import ScrapSheet, { StarButton, type ScrapArea } from '../ScrapSheet'
 import useScrapState from '../useScrapState'
 
@@ -29,6 +31,14 @@ interface Props {
   /** 바뀌면 스크랩 상태(☆)를 다시 읽는다(BANB-76) */
   scrapReloadKey: number
   unit: AreaUnit
+  /** 규제 판정 데이터(설정값을 못 읽었으면 null → 배지 없음) */
+  regulation: Regulation | null
+  /** 오늘(KST, YYYY-MM-DD) — 토허 판정 기준 */
+  today: string
+  /** 안내 시트 "이 단지 · 서울 마포구" */
+  place: string | null
+  /** 시트 높이를 재서 현재 위치 버튼을 시트 위로 올린다(BANB-105) */
+  sheetRef?: Ref<HTMLElement>
 }
 
 export default function ComplexSheet({
@@ -44,9 +54,14 @@ export default function ComplexSheet({
   onScrapChange,
   scrapReloadKey,
   unit,
+  regulation,
+  today,
+  place,
+  sheetRef,
 }: Props) {
   const { complex, rep, need } = view
   const [scrapOpen, setScrapOpen] = useState(false)
+  const [regOpen, setRegOpen] = useState(false)
   const scrapAreas = useMemo<ScrapArea[]>(
     () => complex.areas.map((a) => ({ id: a.id, exclusiveArea: a.exclusiveArea, supplyArea: a.supplyArea, latestPrice: a.latestPrice })),
     [complex.areas],
@@ -65,7 +80,7 @@ export default function ComplexSheet({
   const balance = need?.balanceWon != null ? displayBalance(need.balanceWon) : null
 
   return (
-    <section className="sheet" aria-label={`${complex.name} 요약`}>
+    <section className="sheet" aria-label={`${complex.name} 요약`} ref={sheetRef}>
       <div className="grab" aria-hidden />
       <div className="sheet-head">
         <div>
@@ -75,6 +90,7 @@ export default function ComplexSheet({
             </button>
           </h2>
           <p className="caption">{meta.length > 0 ? meta.join(' · ') : '단지 정보 없음'}</p>
+          <RegulationBadges regulation={regulation} code={complex.sigunguCode} today={today} onOpen={() => setRegOpen(true)} />
         </div>
         <div className="sheet-acts">
           {scrapAreas.length > 0 && (
@@ -98,6 +114,16 @@ export default function ComplexSheet({
             setScrapOpen(false)
             onScrapChange()
           }}
+        />
+      )}
+
+      {regOpen && regulation && (
+        <RegulationSheet
+          regulation={regulation}
+          target={{ kind: 'complex', code: complex.sigunguCode, place }}
+          today={today}
+          regulationDate={regulationDate}
+          onClose={() => setRegOpen(false)}
         />
       )}
 

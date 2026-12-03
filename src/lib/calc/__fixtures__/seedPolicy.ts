@@ -4,6 +4,7 @@
  */
 import seedSql from '../../../../supabase/migrations/20261127000000_policy_rules_seed.sql?raw'
 import fundsSql from '../../../../supabase/migrations/20261208000000_user_funds.sql?raw'
+import regulationSql from '../../../../supabase/migrations/20261210000000_regulation_lists.sql?raw'
 import { buildPolicy, type Policy, type PolicyRuleRow } from '../policy'
 
 function rowsOf(sql: string, file: string): PolicyRuleRow[] {
@@ -30,4 +31,24 @@ export function seedPolicy(onDate = '2026-11-19'): Policy {
 export function fundsPolicy(onDate = '2026-12-03', patch?: (rows: PolicyRuleRow[]) => PolicyRuleRow[]): Policy {
   const rows = [...seedRows(), ...fundsRows()]
   return buildPolicy(patch ? patch(rows) : rows, onDate)
+}
+
+/** BANB-105 마이그레이션이 바꾸는 region.regulated_sigungu(동탄 추가)와 새 region.land_permit_sigungu 행 */
+export function regulationRows(): PolicyRuleRow[] {
+  return rowsOf(regulationSql, 'regulation_lists 마이그레이션')
+}
+
+/**
+ * 지금 운영 DB 와 같은 행: 시드 + dsr.existing_loan + BANB-105(같은 key·scope·시행일 행은 바꿈).
+ * 마이그레이션의 update-or-insert 와 같은 규칙.
+ */
+export function currentRows(): PolicyRuleRow[] {
+  const id = (r: PolicyRuleRow) => `${r.key}\u0000${r.region_scope}\u0000${r.effective_from}`
+  const next = regulationRows()
+  const replaced = new Set(next.map(id))
+  return [...seedRows(), ...fundsRows()].filter((r) => !replaced.has(id(r))).concat(next)
+}
+
+export function currentPolicy(onDate = '2026-12-03'): Policy {
+  return buildPolicy(currentRows(), onDate)
 }
