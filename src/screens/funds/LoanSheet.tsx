@@ -5,8 +5,10 @@
  */
 import { useId, useMemo, useState } from 'react'
 import { MoneyField, Segmented, Toggle } from '../../components/ui'
+import { Info } from 'lucide-react'
 import {
   dsrIgnoresMonthly,
+  dsrMethodText,
   loanAnnualDsrWon,
   LOAN_KIND_LABEL,
   needsManualMonthlyHint,
@@ -200,7 +202,8 @@ export default function LoanSheet({ row, rule, onSaved, onDeleted, onClose }: Pr
               '잔액·금리·기간으로 자동 계산해요. 고치면 직접 입력이 돼요'
             ))}
         </p>
-        {dsrIgnoresMonthly(form.kind) && <p className="help">DSR은 잔액(한도) 기준으로 따로 계산해요</p>}
+        {/* 마통은 사용액 아래 한 줄만 남긴다(BANB-90 디자인 리뷰 경미 1) */}
+        {dsrIgnoresMonthly(form.kind) && !isOverdraft && <p className="help">DSR은 잔액(한도) 기준으로 따로 계산해요</p>}
       </div>
       {needsManualMonthlyHint(form) && (
         <p className="warnline">실제 반영액은 금융기관마다 달라요. 월 원리금을 직접 넣어 주세요</p>
@@ -221,9 +224,15 @@ export default function LoanSheet({ row, rule, onSaved, onDeleted, onClose }: Pr
         />
       )}
 
-      {dsrPreview !== null && (
-        <p className="caption num" role="status">
-          DSR 반영 연 {dsrPreview === 0 ? '0원' : formatManwon(dsrPreview)}
+      {/* 시안대로 warn-50 안내 줄 + 계산 방식(BANB-90 디자인 리뷰 경미 2) */}
+      {dsrPreview !== null && rule && (
+        <p className="warnline num" role="status">
+          <Info aria-hidden size={16} strokeWidth={2} />
+          <span>
+            DSR 반영 연 <b>{dsrPreview === 0 ? '0원' : formatManwon(dsrPreview)}</b>
+            <br />
+            {dsrMethodText(rule, { ...form, remainingMonths: Number(form.months) || 0 })}
+          </span>
         </p>
       )}
     </FundsSheet>

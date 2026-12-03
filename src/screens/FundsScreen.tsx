@@ -475,10 +475,11 @@ export default function FundsScreen({ userId }: { userId: string }) {
                       ? `비우면 기본값 ${rateText(load.defaultRate)}% (설정값)`
                       : '스트레스 금리는 계산할 때 자동으로 더해요')}
                 </p>
-                <div className="field">
+                {/* 누를 수 있는 칸처럼 보이지 않게 평문 값(BANB-90 디자인 리뷰 경미 3) */}
+                <p className="plain-row">
                   <span className="field-label">상환 방식</span>
-                  <p className="static-value">원리금균등</p>
-                </div>
+                  <span>원리금균등</span>
+                </p>
                 <Toggle label="이사비 포함" checked={form.includeMovingCost} onChange={(v) => update({ includeMovingCost: v })} />
                 {form.includeMovingCost && (
                   <MoneyField
