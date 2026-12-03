@@ -5,6 +5,7 @@
 import type { Session } from '@supabase/supabase-js'
 import { AUTH_ERROR_MESSAGES, classifyAuthError, signUpOutcome, type AuthErrorKind, type SignUpOutcome } from './authForm'
 import type { PolicyRuleRow } from './calc/policy'
+import type { RentStats } from './detail/rent'
 import type { AreaNote, ListItem } from './list/rows'
 import type { Bounds, SigunguRow } from './map/regions'
 import type { MapFilter } from './map/filter'
@@ -392,6 +393,8 @@ export interface DetailArea {
   peakDate: string | null
   earlyPeakPrice: number | null // 전전고점(2006~2012)
   earlyPeakDate: string | null
+  /** 전월세 요약(BANB-98, DB 계산값 그대로). null = 미확인 */
+  rent: RentStats
 }
 
 export interface ComplexDetail {
@@ -422,7 +425,8 @@ export interface ComplexDetail {
 export const DETAIL_COLUMNS =
   'id, name, sigungu_code, umd_name, jibun, approved_on, build_year, households, hallway_type, heating_type, parking_spaces, buildings, builder, match_status, ' +
   'sigungu_codes(sido_name, sigungu_name, is_capital_area), ' +
-  'area_types(id, exclusive_area, supply_area, supply_area_source, latest_price, latest_date, peak_price, peak_date, early_peak_price, early_peak_date)'
+  'area_types(id, exclusive_area, supply_area, supply_area_source, latest_price, latest_date, peak_price, peak_date, early_peak_price, early_peak_date, ' +
+  'jeonse_price, jeonse_count, jeonse_ratio, jeonse_gap, rent_yield_tenths, rent_count)'
 
 interface DetailRow {
   id: number
@@ -451,6 +455,12 @@ interface DetailRow {
     peak_date: string | null
     early_peak_price: number | null
     early_peak_date: string | null
+    jeonse_price: number | null
+    jeonse_count: number | null
+    jeonse_ratio: number | null
+    jeonse_gap: number | null
+    rent_yield_tenths: number | null
+    rent_count: number | null
   }[]
 }
 
@@ -490,6 +500,14 @@ export async function fetchComplexDetail(complexId: number): Promise<ComplexDeta
         peakDate: a.peak_date,
         earlyPeakPrice: a.early_peak_price,
         earlyPeakDate: a.early_peak_date,
+        rent: {
+          jeonsePrice: a.jeonse_price,
+          jeonseCount: a.jeonse_count,
+          jeonseRatio: a.jeonse_ratio,
+          jeonseGap: a.jeonse_gap,
+          rentYieldTenths: a.rent_yield_tenths,
+          rentCount: a.rent_count,
+        },
       }))
       .sort((a, b) => a.exclusiveArea - b.exclusiveArea || a.id - b.id),
   }

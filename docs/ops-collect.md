@@ -110,3 +110,50 @@
 
 - 50MB 이하라 반기 단위로 간다(연 단위로 바꾸지 않음). 채움률은 지금 평형(최근 거래가 있는 평형)으로 잰 값이라, 거래가 뜸한 평형이 더해지는 7년 적재 뒤에는 더 낮아져 크기가 줄어드는 쪽이다 [추정].
 - 백필 후 실제 크기와 DB 전체 크기는 백필이 끝나면 이 표에 더한다.
+
+## 전월세 (BANB-98)
+
+BANB-92 F6. 마이그레이션 `20261211000000_rent_trades.sql`, 함수는 같은 `collect-trades`(모드 `rent_backfill`·`rent_daily`), cron 은 `supabase/scripts/schedule_rent.sql`.
+
+### 구성
+| 무엇 | 하는 일 |
+|---|---|
+| `_shared/rent.ts` | 전월세 응답 → 적재 행(보증금·월세 쉼표 제거, 계약구분 코드, 보증금·월세 모두 0 인 행 버림). XML 파싱·오류 분류는 매매와 같은 함수. 단위 테스트 있음 |
+| `rent_trades` | 원본 최근 7개월. (평형, 계약일, 보증금, 월세, 계약구분) 1행 + `trade_count`. 공개 읽기 |
+| `ingest_rent_trades(시군구, 'YYYYMM', 행, 오늘)` | 매매와 같은 매칭(aptSeq → 단지, 전용 0.01㎡ → 평형). 단지·평형을 새로 만들지 않음. 같은 키 건수 덮어쓰기, 응답에 나온 단지의 그 달 행 중 응답에 없는 행 삭제, 바뀐 평형 요약 재계산. 매칭률·계약구분 분포를 돌려준다 |
+| `refresh_area_type_rent_stats(평형[], 오늘)` | 평형 요약 재계산(`calc_rent_stats`). 값이 바뀐 평형만 쓴다 |
+| `refresh_area_type_summary()` | (교체) 매매 요약 끝에 위 함수를 부른다 → 매매만 새로 들어와도 전세가율·갭·월세수익률이 바뀐다 |
+| `refresh_rent_window(오늘)` | 매일: `rent_keep_from`(이번 달 1일 − 6개월) 전 원본 삭제 + 원본·요약이 있는 평형 재계산(창 밀림) |
+
+### 실행 조건 (함수가 스스로 확인, 안 되면 API 를 부르지 않고 `skipped`로 끝나며 `ops_metrics`에 남기지 않음)
+- `rent_backfill`(run=`init`): BANB-71 백필 완료(`trades_history` run=`history` complete) → 오늘 매매 일일 수집 완료 → 오늘 전월세 호출 < 8,000.
+- `rent_daily`(run=서울 날짜): 전월세 최초 적재 완료(`rents_backfill` run=`init` complete) → 오늘 매매 일일 수집 완료 → 호출 < 8,000.
+- 수동(`"months": ["202610"]`, run=`manual:날짜`)도 같은 조건을 지킨다. `"force": true`일 때만 앞의 두 조건을 건너뛴다(하루 상한은 그대로). 로컬 실측용.
+- 호출 수는 매매(`RTMS_JOBS`)와 따로 센다(`rents_backfill`·`rents_daily`의 `detail.calls`, 실패·재시도 포함).
+- 호출마다 `ops_metrics`(job = `rents_backfill`|`rents_daily`)에 `done`·`calls`·`counts`(rows / matched / unmatched_complex / unmatched_area / before_keep / jeonse / wolse / kind_blank / kind_new / kind_renewal / kind_other / upserted / deleted / stats_changed / invalid)·`kind_other_values`(계약구분 원문 변형과 건수)를 남긴다.
+
+### 배포 (QA 통과 후, 머지 직전)
+1. `supabase db push` (마이그레이션 적용. 다른 마이그레이션 이슈와 동시에 하지 않음)
+2. `supabase functions deploy collect-trades`
+3. BANB-71 백필 완료를 확인한 뒤 `supabase/scripts/schedule_rent.sql` 실행(cron 3개: `collect-rents-backfill` 15분, `collect-rents-daily` 06:00~07:50 KST 10분, `refresh-rent-window-daily` 08:30 KST)
+4. 첫 1개월(가장 최근 완결 달)이 다 들어오면 용량을 잰다: `select pg_total_relation_size('rent_trades')`. 7배가 70MB 를 넘으면 cron 을 멈추고(`select cron.unschedule('collect-rents-backfill')`) 기획에 보고한다.
+5. 진행 확인:
+   ```sql
+   select recorded_at, job, detail->>'stopped' stopped, detail->>'remaining' remaining, (detail->>'calls')::int calls, detail->'counts' counts
+   from ops_metrics where job in ('rents_backfill', 'rents_daily', 'rent_window') order by id desc limit 10;
+   ```
+6. 다음 날 같은 시각쯤 확인: cron 기록만 보지 않고 `net._http_response`의 상태 코드·본문, `rent_trades` 행 수·`area_types` 값 있는 평형 수가 늘었는지 본다.
+
+### 실측 (2026-12-03, 로컬, 운영 단지·평형·매매 사본 + 실제 API)
+운영 `complexes`(18,796)·`area_types`(60,883)·`trades_recent`(2026-05~)를 로컬에 복사하고 2026-10 한 달을 `force`로 받았다.
+
+| 항목 | 값 |
+|---|---|
+| 호출 | 99건(83개 시군구, 시군구당 약 1.2쪽) + 응답 확인 표본 1건 |
+| 받은 거래 | 50,473건(전세 24,858 / 월세 25,615) |
+| 평형까지 연결 | 40,183건 **79.6%** (단지 없음 7,446건 14.8% / 평형 없음 2,844건 5.6%) |
+| 계약구분 | 신규 29,007 (57.5%) / 갱신 20,762 (41.1%) / 빈 값 704 (1.4%) / 그 밖 0 |
+| 원본 | 38,155행(같은 값 합침), `rent_trades` **4.53MB**(표 2.0MB + 인덱스 2.5MB) → 7개월 약 **32MB** |
+| 시간 | 25,000건 처리 호출 1번 약 13초. `refresh_rent_window` 평형 16,923개 6.3초 |
+- 단지 없음은 7년간 매매가 없는 임대 전용 단지(행복주택·공공임대·신축 임대 등)가 대부분이다(마포 표본 127건 중 리마크빌마포 77·가좌행복주택 12 등). 평형 없음은 매매에 없는 면적이거나 면적이 정수(`59`)로 와서 0.01㎡ 단위로 안 맞는 경우다.
+- 갱신이 41%라 "갱신 제외" 규칙의 효과가 크다(빈 값이 대부분이면 다시 보기로 한 조건에 해당하지 않음).
