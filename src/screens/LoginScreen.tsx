@@ -18,6 +18,7 @@ import {
   type AuthMode,
   type FieldErrors,
 } from '../lib/authForm'
+import { LOGOUT_TEXT } from '../lib/logoutFlow'
 import { AuthFailure, RepoError, resendSignupEmail, signIn, signUp } from '../lib/repo'
 
 /** 서버 오류 배너. 'repo' 는 설정 누락 등 저장소 모듈이 직접 만든 문구. */
@@ -33,7 +34,14 @@ function serverMessage(e: ServerError): string {
   return e.kind === 'repo' ? e.message : AUTH_ERROR_MESSAGES[e.kind]
 }
 
-export default function LoginScreen() {
+interface LoginScreenProps {
+  /** 계정 카드의 [로그아웃]으로 막 나왔으면 true → 로그인 모드 위에 "로그아웃했어요"(BANB-101) */
+  signedOut?: boolean
+  /** 로그인을 시도하거나 모드를 바꾸면 안내를 지운다 */
+  onDismissSignedOut?: () => void
+}
+
+export default function LoginScreen({ signedOut = false, onDismissSignedOut }: LoginScreenProps = {}) {
   const [mode, setMode] = useState<AuthMode>('signin')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -76,6 +84,7 @@ export default function LoginScreen() {
 
   /** 탭 전환: 이메일은 유지, 비밀번호·오류는 비운다. */
   const switchMode = (next: AuthMode) => {
+    onDismissSignedOut?.()
     setMode(next)
     setPassword('')
     setFieldErrors({})
@@ -85,6 +94,7 @@ export default function LoginScreen() {
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault()
     if (busy) return
+    onDismissSignedOut?.()
     const errors = validateAuthForm(email, password)
     setFieldErrors(errors)
     if (hasFieldErrors(errors)) {
@@ -221,6 +231,7 @@ export default function LoginScreen() {
               onSubmit={onSubmit}
               noValidate
             >
+              {signedOut && mode === 'signin' && !serverError && <Banner kind="ok" title={LOGOUT_TEXT.done} />}
               {banner}
 
               <div className="field">

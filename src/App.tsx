@@ -34,13 +34,18 @@ export default function App() {
 
 function AuthGate({ kakaoKey }: { kakaoKey: string | null }) {
   const [session, setSession] = useState<Session | null | undefined>(undefined)
+  /** 계정 카드의 [로그아웃]으로 나갔을 때만 로그인 화면에 "로그아웃했어요"(처음 접속·세션 만료 땐 안 보임) */
+  const [signedOut, setSignedOut] = useState(false)
 
   useEffect(() => {
     let alive = true
     getSession()
       .then((s) => alive && setSession(s))
       .catch(() => alive && setSession(null))
-    const unsubscribe = onSessionChange((s) => setSession(s))
+    const unsubscribe = onSessionChange((s) => {
+      setSession(s)
+      if (s) setSignedOut(false)
+    })
     return () => {
       alive = false
       unsubscribe()
@@ -54,11 +59,28 @@ function AuthGate({ kakaoKey }: { kakaoKey: string | null }) {
       </p>
     )
   }
-  if (session === null) return <LoginScreen />
-  return <Shell userId={session.user.id} kakaoKey={kakaoKey} />
+  if (session === null) return <LoginScreen signedOut={signedOut} onDismissSignedOut={() => setSignedOut(false)} />
+  return (
+    <Shell
+      userId={session.user.id}
+      email={session.user.email ?? null}
+      kakaoKey={kakaoKey}
+      onSignedOut={() => setSignedOut(true)}
+    />
+  )
 }
 
-function Shell({ userId, kakaoKey }: { userId: string; kakaoKey: string | null }) {
+function Shell({
+  userId,
+  email,
+  kakaoKey,
+  onSignedOut,
+}: {
+  userId: string
+  email: string | null
+  kakaoKey: string | null
+  onSignedOut: () => void
+}) {
   // 지도가 첫 화면(시안: 탭 지도·내 단지·내 자금).
   const [tab, setTab] = useState<Tab>('map')
   // 스크랩이 바뀔 때마다 올려서 내 단지 목록을 다시 읽게 한다(상세가 목록 위에 덮여 있을 때)
@@ -105,7 +127,7 @@ function Shell({ userId, kakaoKey }: { userId: string; kakaoKey: string | null }
             onScrapChange={bumpScrap}
           />
         </div>
-        {tab === 'conditions' && <FundsScreen userId={userId} />}
+        {tab === 'conditions' && <FundsScreen userId={userId} email={email} onSignedOut={onSignedOut} />}
         {tab === 'list' && (
           <ListScreen
             userId={userId}

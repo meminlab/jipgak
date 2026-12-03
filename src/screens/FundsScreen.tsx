@@ -1,12 +1,12 @@
 /**
  * 내 자금 화면(BANB-84 S3·S4, BANB-87 A안 "결과 먼저 + 바텀시트 편집", BANB-90 보완 1~8).
- * 스크롤 순서: 요약 카드 → 자산 → 대출 → 소득·대출 조건 → [조건 저장하기] → 고지 → DB 사용량.
+ * 스크롤 순서: 요약 카드 → 자산 → 대출 → 소득·대출 조건 → [조건 저장하기] → 고지 → DB 사용량 → 계정(BANB-101).
  * PC(≥768)는 2열: 왼쪽 목록·조건, 오른쪽 요약 카드 고정. 시트는 가운데 모달.
  * - 자산·대출은 시트의 [저장]으로 바로 저장한다(user_assets·user_loans). 자산 행의 체크(매수에 사용)도 바로 저장.
  * - 아래 [조건 저장하기]는 소득·대출 조건 카드(user_profile) 전용.
  * - 요약 카드는 저장된 값으로 계산한다(지도·목록·상세와 같은 입력).
  */
-import { ChevronRight, LogOut, Plus } from 'lucide-react'
+import { ChevronRight, Plus } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Banner, Disclaimer, MoneyField, Segmented, Toggle } from '../components/ui'
 import type { HouseCount, LenderType } from '../lib/calc/engine'
@@ -35,7 +35,8 @@ import {
   type ProfileErrors,
   type ProfileForm,
 } from '../lib/profileForm'
-import { fetchDbUsage, fetchFunds, fetchPolicyRules, fundsErrorText, saveAsset, saveProfile, signOut } from '../lib/repo'
+import { fetchDbUsage, fetchFunds, fetchPolicyRules, fundsErrorText, saveAsset, saveProfile } from '../lib/repo'
+import AccountCard from './funds/AccountCard'
 import AssetSheet from './funds/AssetSheet'
 import LoanSheet from './funds/LoanSheet'
 import SummaryCard from './funds/SummaryCard'
@@ -181,7 +182,15 @@ function loanSub(row: LoanRow): string {
   return parts.join(' · ')
 }
 
-export default function FundsScreen({ userId }: { userId: string }) {
+interface FundsScreenProps {
+  userId: string
+  /** 로그인한 이메일(계정 카드) */
+  email: string | null
+  /** [로그아웃] 확인 후 성공했을 때 */
+  onSignedOut: () => void
+}
+
+export default function FundsScreen({ userId, email, onSignedOut }: FundsScreenProps) {
   const [load, setLoad] = useState<Load>({ state: 'loading' })
   const [funds, setFunds] = useState<FundsData>({ profile: null, assets: [], loans: [] })
   const [form, setForm] = useState<ProfileForm>(() => formFromRow(null))
@@ -287,9 +296,6 @@ export default function FundsScreen({ userId }: { userId: string }) {
       <header className="appbar">
         <h1 id="funds-title">내 자금</h1>
         {load.state === 'ready' && <span className="caption">{savedLabel(funds.profile?.updated_at)}</span>}
-        <button type="button" className="iconbtn" onClick={() => void signOut()} aria-label="로그아웃">
-          <LogOut aria-hidden size={20} strokeWidth={1.75} />
-        </button>
       </header>
 
       {load.state === 'loading' && (
@@ -520,6 +526,9 @@ export default function FundsScreen({ userId }: { userId: string }) {
       )}
 
       {load.state !== 'loading' && <DbUsage />}
+
+      {/* 불러오기 실패 때도 로그아웃 수단이 남아 있어야 한다(BANB-101) */}
+      {load.state !== 'loading' && <AccountCard email={email} onSignedOut={onSignedOut} />}
 
       {sheet?.type === 'asset' && (
         <AssetSheet
