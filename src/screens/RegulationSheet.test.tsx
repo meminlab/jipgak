@@ -56,6 +56,16 @@ describe('안내 시트 카드', () => {
     expect(html).toContain('~2027-12-31')
   })
 
+  it('지도 ⓘ 지역 카드 토허 견본: 지정 중 묶음이 있으면 실선, 모두 기한 지남이면 점선(BANB-106)', () => {
+    const groups = [{ name: '서울특별시', short: '서울', sigungus: [] }]
+    const mixed = renderToStaticMarkup(<RegionCard regulation={REG} groups={groups} today="2027-01-01" />)
+    expect(mixed).toContain('reg-sw line')
+    expect(mixed).not.toContain('reg-sw dash')
+    const expired = renderToStaticMarkup(<RegionCard regulation={REG} groups={groups} today="2028-01-01" />)
+    expect(expired).toContain('reg-sw dash')
+    expect(expired).not.toContain('reg-sw line')
+  })
+
   it('출처 링크: 단지는 규제·토허 출처, 하나뿐이면 "고시 출처 보기"', () => {
     expect(sourcesOf(REG, { kind: 'complex', code: '11440' }, '2026-12-03').map((s) => s.label)).toEqual([
       '규제지역 출처',

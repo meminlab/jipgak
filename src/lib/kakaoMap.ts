@@ -33,6 +33,20 @@ export interface KMap {
 export interface KCustomOverlay {
   setMap(map: KMap | null): void
 }
+/** 다각형(규제 레이어, BANB-106). path 가 여러 개면 evenodd 로 채운다(구멍·떨어진 섬). 이벤트를 달지 않는다. */
+export interface KPolygon {
+  setMap(map: KMap | null): void
+}
+export interface KPolygonOptions {
+  path: KLatLng[][]
+  fillColor: string
+  fillOpacity: number
+  strokeColor: string
+  strokeWeight: number
+  strokeOpacity: number
+  strokeStyle: 'solid' | 'shortdash'
+  zIndex?: number
+}
 export interface KGeocoderResult {
   x: string // 경도
   y: string // 위도
@@ -50,6 +64,7 @@ export interface KakaoMaps {
     zIndex?: number
     clickable?: boolean
   }) => KCustomOverlay
+  Polygon: new (opts: KPolygonOptions) => KPolygon
   event: {
     addListener(target: unknown, type: string, handler: (...args: unknown[]) => void): void
     removeListener(target: unknown, type: string, handler: (...args: unknown[]) => void): void
