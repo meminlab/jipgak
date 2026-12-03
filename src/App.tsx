@@ -1,6 +1,7 @@
 import type { Session } from '@supabase/supabase-js'
 import { Map as MapIcon, Star, Wallet } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
+import UpdatePrompt from './components/UpdatePrompt'
 import { readPublicEnv } from './lib/env'
 import { getSession, onSessionChange } from './lib/repo'
 import DetailScreen from './screens/DetailScreen'
@@ -18,6 +19,16 @@ const TABS = [
 ] as const
 
 export default function App() {
+  return (
+    <>
+      <AppContent />
+      {/* 새 버전 안내(BANB-116): 로그인 화면 포함 모든 화면 위 */}
+      <UpdatePrompt />
+    </>
+  )
+}
+
+function AppContent() {
   const env = readPublicEnv(import.meta.env)
   if (!env.supabaseUrl || !env.supabaseAnonKey) {
     return (

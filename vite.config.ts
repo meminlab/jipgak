@@ -7,7 +7,8 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
-      registerType: 'autoUpdate',
+      // 새 버전은 안내 배너에서 사용자가 [새로고침]을 눌러 반영(BANB-116, src/components/UpdatePrompt.tsx)
+      registerType: 'prompt',
       includeAssets: ['icon.svg'],
       manifest: {
         name: '집각',
