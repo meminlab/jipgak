@@ -523,3 +523,19 @@ table.tr tr.cancel s { text-decoration: line-through; }
 .fopt:disabled { opacity: 0.5; }
 .unknown-hh { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--ink-100); padding-top: 10px; }
 .list .appbar .unit-toggle { margin-left: auto; }
+
+/* BANB-89 저장한 조건(시안 A-4) */
+.saved-row { display: flex; align-items: center; gap: 4px; border: 1px solid var(--ink-200); border-radius: var(--r-md); padding-right: 4px; }
+.saved-load { flex: 1; min-width: 0; min-height: 56px; display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 8px 12px; border: 0; background: transparent; text-align: left; }
+.saved-load b { font-size: 15px; }
+.saved-load .caption { font-size: 12px; overflow-wrap: anywhere; }
+.saved-row .iconbtn { flex: none; color: var(--ink-500); }
+.saved-edit { margin-top: 0; }
+.saved-edit p.span2 { font-size: 14px; line-height: 1.5; }
+.saved-form { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--ink-100); padding-top: 12px; margin-top: 4px; }
+.saved-form .field > label .caption { margin-left: 4px; font-weight: 500; }
+.saved-confirm { background: var(--ink-100); border-radius: var(--r-sm); padding: 12px; font-size: 14px; line-height: 1.5; display: flex; flex-direction: column; gap: 8px; }
+.input input.text-left { text-align: left; }
+.help .linkbtn, .saved-fail .linkbtn { margin-left: 6px; }
+.btn.primary.danger-fill { background: var(--danger); }
+.chip .chip-ico { flex: none; }

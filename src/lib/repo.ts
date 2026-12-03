@@ -7,6 +7,8 @@ import { AUTH_ERROR_MESSAGES, classifyAuthError, signUpOutcome, type AuthErrorKi
 import type { PolicyRuleRow } from './calc/policy'
 import type { AreaNote, ListItem } from './list/rows'
 import type { Bounds, SigunguRow } from './map/regions'
+import type { MapFilter } from './map/filter'
+import { classifySavedError, normalizeName, SAVED_ERROR_MESSAGES, type SavedErrorKind, type SavedFilter } from './map/savedFilters'
 import type { ComplexSummary } from './map/summary'
 import type { ProfileRow, ProfileValues } from './profileForm'
 import { getSupabase } from './supabase'
@@ -100,6 +102,74 @@ export async function saveProfile(userId: string, values: ProfileValues): Promis
     .single()
   if (error) throw new RepoError(error.message)
   return data
+}
+
+// ---------------------------------------------------------------------------
+// 저장한 조건 (user_saved_filters, RLS 본인만) — BANB-84 S2
+// ---------------------------------------------------------------------------
+
+/** 저장한 조건 실패. kind 로 문구와 재시도 여부를 고른다(상한·중복은 재시도 대신 안내) */
+export class SavedFilterError extends RepoError {
+  readonly kind: SavedErrorKind
+  constructor(kind: SavedErrorKind) {
+    super(SAVED_ERROR_MESSAGES[kind])
+    this.name = 'SavedFilterError'
+    this.kind = kind
+  }
+}
+
+const SAVED_COLUMNS = 'id, name, filter, updated_at'
+
+function toSaved(r: { id: number; name: string; filter: unknown; updated_at: string }): SavedFilter {
+  return { id: r.id, name: r.name, filter: r.filter, updatedAt: r.updated_at }
+}
+
+function savedFail(error: { code?: string; message?: string }): never {
+  throw new SavedFilterError(classifySavedError(error))
+}
+
+export async function fetchSavedFilters(): Promise<SavedFilter[]> {
+  const { data, error } = await db().from('user_saved_filters').select(SAVED_COLUMNS).order('id', { ascending: false })
+  if (error) savedFail(error)
+  return data.map(toSaved)
+}
+
+/** 새로 저장. 이름은 앞뒤 공백을 잘라 넣는다. "내 예산까지"는 'budget' 그대로 저장된다(불러올 때 다시 판정) */
+export async function insertSavedFilter(name: string, filter: MapFilter): Promise<SavedFilter> {
+  const { data, error } = await db()
+    .from('user_saved_filters')
+    .insert({ name: normalizeName(name), filter: { ...filter } })
+    .select(SAVED_COLUMNS)
+    .single()
+  if (error) savedFail(error)
+  return toSaved(data)
+}
+
+/** 바뀐 행이 없으면(다른 기기에서 지움) not_found */
+async function updateSaved(id: number, patch: { name: string } | { filter: MapFilter }): Promise<SavedFilter> {
+  const { data, error } = await db()
+    .from('user_saved_filters')
+    .update('filter' in patch ? { filter: { ...patch.filter } } : patch)
+    .eq('id', id)
+    .select(SAVED_COLUMNS)
+    .maybeSingle()
+  if (error) savedFail(error)
+  if (!data) throw new SavedFilterError('not_found')
+  return toSaved(data)
+}
+
+/** 같은 이름 덮어쓰기: 그 행의 filter 만 바꾼다(개수 그대로) */
+export function overwriteSavedFilter(id: number, filter: MapFilter): Promise<SavedFilter> {
+  return updateSaved(id, { filter })
+}
+
+export function renameSavedFilter(id: number, name: string): Promise<SavedFilter> {
+  return updateSaved(id, { name: normalizeName(name) })
+}
+
+export async function deleteSavedFilter(id: number): Promise<void> {
+  const { error } = await db().from('user_saved_filters').delete().eq('id', id)
+  if (error) savedFail(error)
 }
 
 // ---------------------------------------------------------------------------

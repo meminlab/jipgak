@@ -3,9 +3,10 @@
  * - 카카오맵 + 화면 안 단지 마커(area_types 요약값만) + 축척별 클러스터
  * - 지역 선택(시·도 > 시·군·구 > 동)
  * - 필터 칩(BANB-80, BANB-84 S1): 금액(하한 ~ 상한/내 예산까지) · 평형 · 세대수 · 주차(세대당) · 복도 · 평/㎡. 마지막 설정은 기기에 저장
+ * - 저장한 조건(BANB-84 S2): 칩 줄 맨 앞 [저장 N] → 별도 시트. 불러오면 필터를 통째로 바꾸고 기기 저장값도 바꾼다
  * - 좌표 없는 단지는 마커에서 뺀다(지역을 고르면 뺀 수를 안내).
  */
-import { ChevronDown, LocateFixed, MapPinOff, Search, X } from 'lucide-react'
+import { Bookmark, ChevronDown, LocateFixed, MapPinOff, Search, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { EmptyState, UnitToggle } from '../components/ui'
 import { computeNeed, isProfileReady, type BuyerProfile } from '../lib/calc/engine'
@@ -30,12 +31,15 @@ import {
 import type { ComplexSummary, ComplexView, Judge } from '../lib/map/summary'
 import { geocode, loadKakaoMaps, type KakaoMaps, type KCustomOverlay, type KMap } from '../lib/kakaoMap'
 import { profileFromRow } from '../lib/profileForm'
+import { loadSaved } from '../lib/map/savedFilters'
 import { loadMapFilter, saveMapFilter } from '../lib/prefs'
 import { fetchComplexesInBounds, fetchPolicyRules, fetchProfile, fetchSigunguCodes } from '../lib/repo'
 import ComplexSheet from './map/ComplexSheet'
 import FilterSheet, { type FilterKind } from './map/FilterSheet'
 import { clusterElement, markerElement } from './map/overlays'
 import RegionPicker, { type RegionChoice } from './map/RegionPicker'
+import SavedFiltersSheet from './map/SavedFiltersSheet'
+import useSavedFilters from './map/useSavedFilters'
 import useAreaUnit from './useAreaUnit'
 
 /** 처음 위치: 서울시청, 레벨 6 */
@@ -97,6 +101,8 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
   const [fetchRetry, setFetchRetry] = useState(0)
   const [filter, setFilterState] = useState<MapFilter>(loadMapFilter)
   const [filterOpen, setFilterOpen] = useState<FilterKind | null>(null)
+  const saved = useSavedFilters(userId)
+  const [savedOpen, setSavedOpen] = useState(false)
   const [unit, setUnit] = useAreaUnit()
   /** 지도 탭이 다시 보일 때마다 올려 요약 시트가 스크랩 상태(☆)를 다시 읽게 한다(BANB-76) */
   const [shownSeq, setShownSeq] = useState(0)
@@ -460,8 +466,18 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
           </span>
           <Search aria-hidden size={20} strokeWidth={1.75} />
         </button>
-        {/* 순서: [초기화] [금액] [평형] [세대수] [주차] [복도] [평|㎡] — 좁은 화면에서도 초기화가 보이게(디자인 결정) */}
+        {/* 순서: [저장 N] [초기화] [금액] [평형] [세대수] [주차] [복도] [평|㎡] — 좁은 화면에서도 초기화가 보이게(디자인 결정), 저장은 맨 앞(BANB-87 A-3) */}
         <div className="chiprow" role="toolbar" aria-label="지도 필터">
+          <button
+            type="button"
+            className="chip float"
+            aria-haspopup="dialog"
+            aria-label={saved.list.state === 'ready' ? `저장한 조건 ${saved.list.items.length}개` : '저장한 조건'}
+            onClick={() => setSavedOpen(true)}
+          >
+            <Bookmark aria-hidden className="chip-ico" size={14} strokeWidth={2} />
+            {saved.list.state === 'ready' ? `저장 ${saved.list.items.length}` : '저장'}
+          </button>
           {filterOn && (
             <button type="button" className="chip float reset" onClick={() => setFilter(DEFAULT_FILTER)}>
               초기화
@@ -571,6 +587,23 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
           }}
           onClose={() => setFilterOpen(null)}
           onOpenConditions={onOpenConditions}
+        />
+      )}
+
+      {savedOpen && (
+        <SavedFiltersSheet
+          saved={saved}
+          filter={filter}
+          unit={unit}
+          onLoad={(item) => {
+            // 통째로 바꾼다(병합 아님, QA R-01). 깨진 항목만 기본값 + 안내(R-04). "내 예산까지"는 지금 내 조건으로 다시 판정
+            const r = loadSaved(item)
+            setFilter(r.filter)
+            setSavedOpen(false)
+            setSelectedId(null)
+            setNotice(r.broken ? '일부 조건을 불러오지 못했어요' : null)
+          }}
+          onClose={() => setSavedOpen(false)}
         />
       )}
 

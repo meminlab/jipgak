@@ -197,12 +197,14 @@ export function parkingAtLeast(parkingSpaces: number, households: number, min: n
 }
 
 /**
- * 세대당 주차 표시 "1.23대"(소수 둘째 자리 반올림, 0.5는 올림). 미확인이면 null.
- * 정수 연산으로 반올림한다 — (1005/1000).toFixed(2) = "1.00" 같은 부동소수 오차 회피(QA P-07).
+ * 세대당 주차 표시 "1.23대"(소수 둘째 자리 **내림**, BANB-89). 미확인이면 null. 지도 요약 시트·단지 상세가 같이 쓴다.
+ * 내림이라 표시값과 필터 판정(0.8/1.0/1.2/1.5)이 항상 일치한다(1199/1000 → 1.19대, "1.2대+" 탈락).
+ * 정수 연산 floor(주차 × 100 ÷ 세대수) — 부동소수 오차 없음(1005/1000 → 1.00대).
  */
 export function parkingPerHouseholdLabel(parkingSpaces: number | null, households: number | null): string | null {
   if (!parkingKnown(parkingSpaces, households)) return null
-  const hundredths = Math.floor((parkingSpaces! * 200 + households!) / (2 * households!))
+  const scaled = parkingSpaces! * 100
+  const hundredths = (scaled - (scaled % households!)) / households!
   return `${Math.floor(hundredths / 100)}.${String(hundredths % 100).padStart(2, '0')}대`
 }
 
@@ -385,6 +387,21 @@ export function hallwaySummary(f: MapFilter): string | null {
   return picked.length === 0 ? null : picked.join('·')
 }
 
+/**
+ * 필터 전체 요약 "7억~예산 안 · 30평대 · 500세대+ · 계단식"(저장한 조건 목록, QA S-01·B-05). 칩 요약과 같은 표기.
+ * 조건이 하나도 없으면 null.
+ */
+export function filterSummary(f: MapFilter, unit: AreaUnit): string | null {
+  const parts = [
+    priceSummary(f),
+    bucketSummary(f.buckets, unit),
+    householdSummary(f),
+    parkingSummary(f),
+    hallwaySummary(f),
+  ].filter((v): v is string => v !== null)
+  return parts.length === 0 ? null : parts.join(' · ')
+}
+
 // ---------------------------------------------------------------------------
 // 저장값 해석(localStorage) — 깨진 값은 항목 단위로 기본값(QA S-03)
 // ---------------------------------------------------------------------------
@@ -401,31 +418,79 @@ export function parseMapFilter(raw: string | null): MapFilter {
   } catch {
     return DEFAULT_FILTER
   }
-  if (typeof obj !== 'object' || obj === null || Array.isArray(obj)) return DEFAULT_FILTER
+  return readMapFilter(obj).filter
+}
+
+/** 저장 필터(jsonb)·기기 저장값을 항목 단위로 읽은 결과. broken = 값이 있었는데 못 쓴 항목이 있음 */
+export interface ReadFilter {
+  filter: MapFilter
+  broken: boolean
+}
+
+const FILTER_KEYS = Object.keys(DEFAULT_FILTER) as (keyof MapFilter)[]
+
+/**
+ * 객체 → MapFilter. 깨진 항목만 기본값으로 바꾸고 나머지는 살린다(BANB-84 S2, QA R-04~R-06).
+ *   - 빠진 키(옛 형식) = 조용히 기본값(broken 아님, 기획 결정 12-03 / QA Q7)
+ *   - 값이 있는데 선택지 밖·타입 다름·하한 > 상한·모르는 키 = 그 항목 기본값 + broken
+ *   - 배열(평형·복도)에 모르는 값이 섞이면 아는 값만 남기고 broken
+ *   - 객체가 아님(null·문자열·배열) = 전부 기본값 + broken
+ */
+export function readMapFilter(obj: unknown): ReadFilter {
+  if (typeof obj !== 'object' || obj === null || Array.isArray(obj)) return { filter: DEFAULT_FILTER, broken: true }
   const o = obj as Record<string, unknown>
-  let priceMin = validPrice(o.priceMin) ? o.priceMin : null
-  let priceMax: PriceUpper = o.priceMax === 'budget' ? 'budget' : validPrice(o.priceMax) ? o.priceMax : null
+  let broken = Object.keys(o).some((k) => !(FILTER_KEYS as string[]).includes(k))
+  /** 키가 없으면 기본값(문구 없음), 있는데 못 쓰면 기본값 + broken */
+  const pick = <T,>(key: keyof MapFilter, ok: (v: unknown) => v is T, fallback: T): T => {
+    if (!(key in o)) return fallback
+    if (ok(o[key])) return o[key]
+    broken = true
+    return fallback
+  }
+  const isNull = (v: unknown): v is null => v === null
+  const isBool = (v: unknown): v is boolean => typeof v === 'boolean'
+  /** 배열은 아는 값만 남긴다(고정 순서·중복 제거). 모르는 값이 섞였거나 배열이 아니면 broken */
+  const listOf = <T extends string>(key: keyof MapFilter, allowed: readonly T[]): T[] => {
+    if (!(key in o)) return []
+    const v = o[key]
+    if (!Array.isArray(v)) {
+      broken = true
+      return []
+    }
+    if (!v.every((x) => (allowed as readonly unknown[]).includes(x))) broken = true
+    return allowed.filter((a) => v.includes(a))
+  }
+
+  let priceMin = pick<number | null>('priceMin', (v): v is number | null => isNull(v) || validPrice(v), null)
+  let priceMax = pick<PriceUpper>('priceMax', (v): v is PriceUpper => isNull(v) || v === 'budget' || validPrice(v), null)
   if (priceRangeError(priceMin, priceMax) !== null) {
     priceMin = null
     priceMax = null
+    broken = true
   }
-  const buckets = Array.isArray(o.buckets)
-    ? BUCKET_KEYS.filter((k) => (o.buckets as unknown[]).includes(k))
-    : []
-  const minHouseholds =
-    typeof o.minHouseholds === 'number' && HOUSEHOLD_OPTIONS.includes(o.minHouseholds) ? o.minHouseholds : null
-  const minParking = typeof o.minParking === 'number' && PARKING_OPTIONS.includes(o.minParking) ? o.minParking : null
-  const hallways = Array.isArray(o.hallways) ? HALLWAY_TYPES.filter((h) => (o.hallways as unknown[]).includes(h)) : []
+  const buckets = listOf<BucketKey>('buckets', BUCKET_KEYS)
+  const hallways = listOf<HallwayType>('hallways', HALLWAY_TYPES)
   return {
-    priceMin,
-    priceMax,
-    buckets,
-    minHouseholds,
-    includeUnknownHouseholds: o.includeUnknownHouseholds === true,
-    minParking,
-    includeUnknownParking: o.includeUnknownParking === true,
-    hallways,
-    includeUnknownHallway: o.includeUnknownHallway === true,
+    filter: {
+      priceMin,
+      priceMax,
+      buckets,
+      minHouseholds: pick<number | null>(
+        'minHouseholds',
+        (v): v is number | null => isNull(v) || (typeof v === 'number' && HOUSEHOLD_OPTIONS.includes(v)),
+        null,
+      ),
+      includeUnknownHouseholds: pick('includeUnknownHouseholds', isBool, false),
+      minParking: pick<number | null>(
+        'minParking',
+        (v): v is number | null => isNull(v) || (typeof v === 'number' && PARKING_OPTIONS.includes(v)),
+        null,
+      ),
+      includeUnknownParking: pick('includeUnknownParking', isBool, false),
+      hallways,
+      includeUnknownHallway: pick('includeUnknownHallway', isBool, false),
+    },
+    broken,
   }
 }
 
