@@ -173,6 +173,8 @@ export interface InfoInput extends HeadInput {
   jibun: string | null
   buildings: number | null
   hallwayType: string | null
+  /** 난방 방식(K-apt 원문, BANB-94). 변형 원문도 그대로 보여 준다(필터만 미확인) */
+  heatingType: string | null
   parkingSpaces: number | null
   builder: string | null
   matchStatus: string
@@ -219,6 +221,7 @@ export function infoRows(c: InfoInput, todayYear: number): InfoRow[] | null {
     { label: '사용승인', value: approved },
     { label: '세대·동', value: householdsAndBuildings(c.households, c.buildings) },
     { label: '복도유형', value: c.hallwayType },
+    { label: '난방', value: c.heatingType },
     { label: '주차', value: parkingPerHousehold(c.parkingSpaces, c.households) },
     { label: '시공사', value: c.builder },
   ]

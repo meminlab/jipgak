@@ -64,14 +64,14 @@ isOneToOne: false
                   ]
                 },"complexes": {
                   Row: {
-                    "approved_on": string | null,"apt_seq": string | null,"bonbun": number | null,"bubun": number | null,"build_year": number | null,"builder": string | null,"buildings": number | null,"created_at": string,"geocoded_at": string | null,"hallway_type": string | null,"households": number | null,"id": number,"jibun": string | null,"kapt_code": string | null,"kapt_synced_at": string | null,"lat": number | null,"lng": number | null,"match_status": string,"name": string,"name_key": string | null,"name_variants": (string)[] | null,"parking_spaces": number | null,"sigungu_code": string,"umd_code": string | null,"umd_name": string | null,"updated_at": string
+                    "approved_on": string | null,"apt_seq": string | null,"bonbun": number | null,"bubun": number | null,"build_year": number | null,"builder": string | null,"buildings": number | null,"created_at": string,"geocoded_at": string | null,"hallway_type": string | null,"heating_type": string | null,"households": number | null,"id": number,"jibun": string | null,"kapt_code": string | null,"kapt_synced_at": string | null,"lat": number | null,"lng": number | null,"match_status": string,"name": string,"name_key": string | null,"name_variants": (string)[] | null,"parking_spaces": number | null,"sigungu_code": string,"umd_code": string | null,"umd_name": string | null,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "approved_on"?: string | null,"apt_seq"?: string | null,"bonbun"?: number | null,"bubun"?: number | null,"build_year"?: number | null,"builder"?: string | null,"buildings"?: number | null,"created_at"?: string,"geocoded_at"?: string | null,"hallway_type"?: string | null,"households"?: number | null,"id"?: never,"jibun"?: string | null,"kapt_code"?: string | null,"kapt_synced_at"?: string | null,"lat"?: number | null,"lng"?: number | null,"match_status"?: string,"name": string,"name_key"?: string | null,"name_variants"?: (string)[] | null,"parking_spaces"?: number | null,"sigungu_code": string,"umd_code"?: string | null,"umd_name"?: string | null,"updated_at"?: string
+                    "approved_on"?: string | null,"apt_seq"?: string | null,"bonbun"?: number | null,"bubun"?: number | null,"build_year"?: number | null,"builder"?: string | null,"buildings"?: number | null,"created_at"?: string,"geocoded_at"?: string | null,"hallway_type"?: string | null,"heating_type"?: string | null,"households"?: number | null,"id"?: never,"jibun"?: string | null,"kapt_code"?: string | null,"kapt_synced_at"?: string | null,"lat"?: number | null,"lng"?: number | null,"match_status"?: string,"name": string,"name_key"?: string | null,"name_variants"?: (string)[] | null,"parking_spaces"?: number | null,"sigungu_code": string,"umd_code"?: string | null,"umd_name"?: string | null,"updated_at"?: string
                   }
                   Update: {
-                    "approved_on"?: string | null,"apt_seq"?: string | null,"bonbun"?: number | null,"bubun"?: number | null,"build_year"?: number | null,"builder"?: string | null,"buildings"?: number | null,"created_at"?: string,"geocoded_at"?: string | null,"hallway_type"?: string | null,"households"?: number | null,"id"?: never,"jibun"?: string | null,"kapt_code"?: string | null,"kapt_synced_at"?: string | null,"lat"?: number | null,"lng"?: number | null,"match_status"?: string,"name"?: string,"name_key"?: string | null,"name_variants"?: (string)[] | null,"parking_spaces"?: number | null,"sigungu_code"?: string,"umd_code"?: string | null,"umd_name"?: string | null,"updated_at"?: string
+                    "approved_on"?: string | null,"apt_seq"?: string | null,"bonbun"?: number | null,"bubun"?: number | null,"build_year"?: number | null,"builder"?: string | null,"buildings"?: number | null,"created_at"?: string,"geocoded_at"?: string | null,"hallway_type"?: string | null,"heating_type"?: string | null,"households"?: number | null,"id"?: never,"jibun"?: string | null,"kapt_code"?: string | null,"kapt_synced_at"?: string | null,"lat"?: number | null,"lng"?: number | null,"match_status"?: string,"name"?: string,"name_key"?: string | null,"name_variants"?: (string)[] | null,"parking_spaces"?: number | null,"sigungu_code"?: string,"umd_code"?: string | null,"umd_name"?: string | null,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -84,14 +84,14 @@ isOneToOne: false
                   ]
                 },"kapt_complexes": {
                   Row: {
-                    "addr": string | null,"approved_on": string | null,"bonbun": number | null,"bubun": number | null,"builder": string | null,"buildings": number | null,"hallway_type": string | null,"households": number | null,"info_synced_at": string | null,"is_san": boolean | null,"kapt_code": string,"listed_at": string,"name": string,"name_key": string | null,"name_variants": (string)[] | null,"parking_spaces": number | null,"road_addr": string | null,"sigungu_code": string,"umd_code": string | null,"umd_name": string | null
+                    "addr": string | null,"approved_on": string | null,"bonbun": number | null,"bubun": number | null,"builder": string | null,"buildings": number | null,"hallway_type": string | null,"heating_type": string | null,"households": number | null,"info_synced_at": string | null,"is_san": boolean | null,"kapt_code": string,"listed_at": string,"name": string,"name_key": string | null,"name_variants": (string)[] | null,"parking_spaces": number | null,"road_addr": string | null,"sigungu_code": string,"umd_code": string | null,"umd_name": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "addr"?: string | null,"approved_on"?: string | null,"bonbun"?: number | null,"bubun"?: number | null,"builder"?: string | null,"buildings"?: number | null,"hallway_type"?: string | null,"households"?: number | null,"info_synced_at"?: string | null,"is_san"?: boolean | null,"kapt_code": string,"listed_at"?: string,"name": string,"name_key"?: string | null,"name_variants"?: (string)[] | null,"parking_spaces"?: number | null,"road_addr"?: string | null,"sigungu_code": string,"umd_code"?: string | null,"umd_name"?: string | null
+                    "addr"?: string | null,"approved_on"?: string | null,"bonbun"?: number | null,"bubun"?: number | null,"builder"?: string | null,"buildings"?: number | null,"hallway_type"?: string | null,"heating_type"?: string | null,"households"?: number | null,"info_synced_at"?: string | null,"is_san"?: boolean | null,"kapt_code": string,"listed_at"?: string,"name": string,"name_key"?: string | null,"name_variants"?: (string)[] | null,"parking_spaces"?: number | null,"road_addr"?: string | null,"sigungu_code": string,"umd_code"?: string | null,"umd_name"?: string | null
                   }
                   Update: {
-                    "addr"?: string | null,"approved_on"?: string | null,"bonbun"?: number | null,"bubun"?: number | null,"builder"?: string | null,"buildings"?: number | null,"hallway_type"?: string | null,"households"?: number | null,"info_synced_at"?: string | null,"is_san"?: boolean | null,"kapt_code"?: string,"listed_at"?: string,"name"?: string,"name_key"?: string | null,"name_variants"?: (string)[] | null,"parking_spaces"?: number | null,"road_addr"?: string | null,"sigungu_code"?: string,"umd_code"?: string | null,"umd_name"?: string | null
+                    "addr"?: string | null,"approved_on"?: string | null,"bonbun"?: number | null,"bubun"?: number | null,"builder"?: string | null,"buildings"?: number | null,"hallway_type"?: string | null,"heating_type"?: string | null,"households"?: number | null,"info_synced_at"?: string | null,"is_san"?: boolean | null,"kapt_code"?: string,"listed_at"?: string,"name"?: string,"name_key"?: string | null,"name_variants"?: (string)[] | null,"parking_spaces"?: number | null,"road_addr"?: string | null,"sigungu_code"?: string,"umd_code"?: string | null,"umd_name"?: string | null
                   }
                   Relationships: [
                     {
@@ -411,6 +411,9 @@ isOneToOne: false
                            },
 "refresh_area_type_summary":
 { Args: { "p_area_type_ids": (number)[],"p_today"?: string }; Returns: number
+                           },
+"save_kapt_heating":
+{ Args: { "p_rows": Json }; Returns: number
                            },
 "save_geocodes":
 { Args: { "p_rows": Json }; Returns: number

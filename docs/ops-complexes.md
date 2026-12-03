@@ -7,7 +7,7 @@
 |---|---|---|
 | `sync-complexes` Edge Function | `supabase/functions/sync-complexes` | K-apt 동기화 → 매칭 → 카카오 좌표 변환 (`auto` 모드가 세 단계를 차례로) |
 | 응답 해석(순수 함수) | `supabase/functions/_shared/kapt.ts`, `kakao.ts` | K-apt JSON·게이트웨이 오류 분류, 지번 읽기, 주차 합산 / 카카오 주소 후보·응답 해석. 단위 테스트 있음 |
-| DB | `supabase/migrations/20261202000000_complex_sync.sql` | `kapt_complexes`(K-apt 원본) + `upsert_kapt_list` / `upsert_kapt_info` / `match_complexes` / `complexes_to_geocode` / `save_geocodes` (service_role 전용) |
+| DB | `supabase/migrations/20261202000000_complex_sync.sql` (+ `20261209000000_heating_type.sql`) | `kapt_complexes`(K-apt 원본) + `upsert_kapt_list` / `upsert_kapt_info` / `save_kapt_heating` / `match_complexes` / `complexes_to_geocode` / `save_geocodes` (service_role 전용) |
 | cron | `supabase/scripts/schedule_sync_complexes.sql` | 10분마다 `auto` (할 일이 없으면 바로 끝남) |
 
 ### 사용하는 API (2026-12-01 실제 응답으로 확인)
@@ -27,6 +27,7 @@
 | `households` 세대수 | 기본 `kaptdaCnt` (0이면 `hoCnt`) |
 | `buildings` 동수 | 기본 `kaptDongCnt` |
 | `hallway_type` 복도유형 | 기본 `codeHallNm` (계단식/복도식/혼합식/기타) |
+| `heating_type` 난방 | 기본 `codeHeatNm` (지역난방/개별난방/중앙난방). 앞뒤 공백만 정리, 빈 값 null (BANB-94) |
 | `parking_spaces` 주차 | **상세 `kaptdPcnt`(지상) + `kaptdPcntu`(지하)** — 문자열 숫자, 둘 다 비면 null |
 | `builder` 시공사 | 기본 `kaptBcompany` |
 | (매칭용) 지번 | 기본 `kaptAddr` "… 대치동 316 은마"에서 읽음. 본번만 있으면 "73-" 형태 |
@@ -62,6 +63,27 @@
 - 오연결 가능성: 신도시 큰 필지에 단지 두 개가 같은 번지로 등록된 경우 다른 단지에 붙을 수 있다(예: "호반베르디움센트럴포레" ↔ "동탄 호반써밋포레", 같은 494번지). 표본에서 눈에 띈 것은 이 1건이다.
 - K-apt 값 빈칸(표본 1,052개): 주차 39, 지번 못 읽음 32, 복도유형 10, 사용승인일 7, 세대수 6.
 - 수도권 전체 매칭률은 운영 첫 동기화가 끝난 뒤 아래 "진행 상태 보기" 쿼리로 잰다.
+
+### 난방 재조회 (BANB-94, 한 번만)
+- 난방 컬럼(`20261209000000_heating_type`)이 생기기 전에 받은 단지는 `heating_type`이 비어 있다. 새로 받는 단지는 월 동기화가 바로 저장한다.
+- **그달 K-apt 동기화가 끝난 뒤**(`kapt_sync`에 `complete: true`) `auto`/`kapt` 호출이 이어서 한다. `heating_type`이 null인 단지의 **기본정보만** 다시 받는다(상세 호출 없음, 단지당 1회).
+- `save_kapt_heating()`이 `heating_type`만 바꾼다. `info_synced_at`은 그대로라 월 회차 판단은 바뀌지 않는다. 받은 만큼 `match_complexes`가 `complexes`로 복사한다.
+- 기록: `ops_metrics` job `kapt_sync`, `detail.run = 'heating-backfill'`. 같은 job이라 `basis` 하루 상한(8,000건)을 월 동기화와 함께 센다.
+  - `cursor` = 마지막으로 끝낸 단지 코드. 다음 호출은 그 뒤부터 이어서 한다. K-apt에 난방 값이 없는 단지(`no_value`)를 다시 부르지 않는다.
+  - 일시 오류(04 등)로 못 받은 단지가 나오면 cursor를 그 앞에서 멈춰 다음 호출에서 다시 받는다. 그 뒤 단지 중 값을 채운 단지는 다시 부르지 않는다.
+  - cursor 뒤에 남은 단지가 없으면 `complete: true`로 끝나고 다시 돌지 않는다.
+- 호출 수: 단지 약 1만 × 1회 ≈ 1만 건(재시도 포함하면 조금 더) → 하루 8,000건 상한 안에서 약 2일.
+```sql
+-- 재조회 진행·날짜별 basis 호출 수(실패 포함)
+select (recorded_at at time zone 'Asia/Seoul')::date d, detail->>'run' run, count(*) n,
+       sum((detail->'calls_by_api'->>'basis')::int) basis, sum((detail->>'saved')::int) saved,
+       sum((detail->>'no_value')::int) no_value, bool_or((detail->>'complete')::boolean) complete
+from ops_metrics where job = 'kapt_sync' group by 1, 2 order by 1, 2;
+-- 값 분포(지역·개별·중앙·그 밖·없음)
+select case when heating_type in ('지역난방','개별난방','중앙난방') then heating_type
+            when heating_type is null then '(없음)' else '그 밖: ' || heating_type end v, count(*)
+from kapt_complexes where info_synced_at is not null group by 1 order by 2 desc;
+```
 
 ### 오류 처리
 - **K-apt 게이트웨이는 빨리 부르면 몇 분 동안 모든 요청에 04(HTTP_ERROR)를 돌려준다.** 2026-12-01 실측:

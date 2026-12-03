@@ -4,6 +4,7 @@ import {
   KAPT_LIST_PATH,
   kaptRunId,
   kaptRunStartUtc,
+  normalizeKaptHeating,
   normalizeKaptInfo,
   normalizeKaptList,
   parseKaptJibun,
@@ -37,6 +38,7 @@ const BASIC_ITEM = {
   kaptAddr: '서울특별시 강남구 대치동 316 은마',
   doroJuso: '서울특별시 강남구 삼성로 212',
   codeHallNm: '복도식',
+  codeHeatNm: '지역난방',
   kaptUsedate: '19790830',
   kaptdaCnt: 4424.0,
   hoCnt: 4424,
@@ -149,6 +151,7 @@ describe('normalizeKaptInfo', () => {
       households: 4424,
       buildings: 28,
       hallway_type: '복도식',
+      heating_type: '지역난방',
       parking_spaces: 3021,
       builder: '한보',
     })
@@ -165,6 +168,30 @@ describe('normalizeKaptInfo', () => {
     const r = normalizeKaptInfo('A1', BASIC_ITEM, { kaptdPcnt: null, kaptdPcntu: null })
     expect(r.parking_spaces).toBeNull()
     expect(normalizeKaptInfo('A1', BASIC_ITEM, null).households).toBe(4424)
+  })
+})
+
+// BANB-94 D-03 / QA 공통 표본 T1~T8: 앞뒤 공백만 정리, 가운데 공백·괄호는 그대로, 빈 값·없음은 null
+describe('난방 codeHeatNm (BANB-94)', () => {
+  const cases: [unknown, string | null][] = [
+    ['지역난방', '지역난방'], // T1
+    [' 개별난방 ', '개별난방'], // T2
+    ['중앙난방', '중앙난방'], // T3
+    ['', null], // T4
+    [undefined, null], // T5
+    [null, null], // T5
+    ['개별난방(도시가스)', '개별난방(도시가스)'], // T6
+    ['지역', '지역'], // T7
+    ['지역 난방', '지역 난방'], // T8
+  ]
+  it.each(cases)('기본+상세 저장 %j → %j', (raw, want) => {
+    expect(normalizeKaptInfo('A1', { ...BASIC_ITEM, codeHeatNm: raw }, DETAIL_ITEM).heating_type).toBe(want)
+  })
+  it.each(cases)('재조회(기본만) %j → %j', (raw, want) => {
+    expect(normalizeKaptHeating('A1', { ...BASIC_ITEM, codeHeatNm: raw })).toEqual({ kapt_code: 'A1', heating_type: want })
+  })
+  it('기본 응답 item 이 없으면 null', () => {
+    expect(normalizeKaptHeating('A1', null)).toEqual({ kapt_code: 'A1', heating_type: null })
   })
 })
 
