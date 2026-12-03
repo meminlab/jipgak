@@ -5,6 +5,49 @@
 import { formatMarkerPrice } from '../../lib/money'
 import type { AreaUnit } from '../../lib/areaUnit'
 import { markerAriaLabel, markerSubLabel, type ComplexView } from '../../lib/map/summary'
+import { isTap, type TapTrack } from '../../lib/map/tap'
+
+let lastTapAt = 0
+/** 마지막 마커·클러스터 탭 시각(ms). 지도 click 이 이 탭에서 온 것이면 무시하는 데 쓴다 */
+export function lastOverlayTapAt(): number {
+  return lastTapAt
+}
+
+/**
+ * 마커·클러스터 탭 처리(BANB-91).
+ * 오버레이는 clickable:false 로 올려 누른 손가락을 지도에 그대로 넘긴다(드래그·핀치가 마커 위에서 시작해도 지도가 움직임).
+ * 포인터 이벤트는 막지 않고 지켜보기만 해서, 거의 안 움직인 한 손가락 탭일 때만 onTap 을 부른다.
+ * 키보드(Enter/Space → detail 0 인 click)는 click 으로 처리한다.
+ */
+function bindTap(node: HTMLElement, onTap: () => void): void {
+  let track: (TapTrack & { id: number }) | null = null
+  const onOtherDown = (e: PointerEvent) => {
+    if (track && e.pointerId !== track.id) track.multi = true
+  }
+  const finish = (e: PointerEvent) => {
+    if (!track || e.pointerId !== track.id) return
+    const tap = e.type === 'pointerup' && isTap(track, { x: e.clientX, y: e.clientY })
+    track = null
+    window.removeEventListener('pointerdown', onOtherDown, true)
+    window.removeEventListener('pointerup', finish, true)
+    window.removeEventListener('pointercancel', finish, true)
+    if (!tap) return
+    lastTapAt = Date.now()
+    // 지도가 이 터치의 touchend/mouseup 을 다 받은 뒤 다시 그리도록 다음 틱에 실행
+    window.setTimeout(onTap, 0)
+  }
+  node.addEventListener('pointerdown', (e) => {
+    if (track || (e.pointerType === 'mouse' && e.button !== 0)) return
+    track = { id: e.pointerId, x: e.clientX, y: e.clientY, multi: false }
+    window.addEventListener('pointerdown', onOtherDown, true)
+    window.addEventListener('pointerup', finish, true)
+    window.addEventListener('pointercancel', finish, true)
+  })
+  node.addEventListener('click', (e) => {
+    e.stopPropagation()
+    if (e.detail === 0) onTap() // 키보드. 마우스·터치 click 은 위 포인터 판정으로 이미 처리
+  })
+}
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag)
@@ -39,10 +82,7 @@ export function markerElement(
   button.append(body)
   button.setAttribute('aria-label', markerAriaLabel(view, opts.unit))
   if (selected) button.setAttribute('aria-pressed', 'true')
-  button.addEventListener('click', (e) => {
-    e.stopPropagation()
-    onClick()
-  })
+  bindTap(button, onClick)
   return button
 }
 
@@ -57,9 +97,6 @@ export function clusterElement(count: number, inBudget: number | null, onClick: 
     'aria-label',
     `단지 ${count}개${inBudget !== null ? `, 예산 안 ${inBudget}개` : ''}. 눌러서 확대`,
   )
-  button.addEventListener('click', (e) => {
-    e.stopPropagation()
-    onClick()
-  })
+  bindTap(button, onClick)
   return button
 }
