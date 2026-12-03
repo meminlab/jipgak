@@ -4,6 +4,7 @@
  *   안내 시트: 모바일 바텀시트, PC ≥768 가운데 모달 480(.modal.center-md).
  *     - 배지에서 열면 "이 단지" 카드(규제지역은 시작일 없이 "정해진 끝 날짜 없음"), 지도 ⓘ(R2)에서 열면 "지금 지도에 표시하는 지역" 카드.
  *     - 그 아래: 확인일·출처 → 규제지역 설명 → 토허 설명 → 동·구역 단위 안내(토지이음) → 참고용 고지.
+ *     - 지도 ⓘ(R2, BANB-106)로 열면 맨 아래에 경계 데이터 출처(기준일·공공누리/CC BY 출처 표기)를 붙인다.
  * 판정은 lib/regulation 의 순수 함수만 쓴다.
  */
 import { ChevronRight, ExternalLink, X } from 'lucide-react'
@@ -12,6 +13,7 @@ import { createPortal } from 'react-dom'
 import { Disclaimer } from '../components/ui'
 import { disclaimerText } from '../lib/calc/notices'
 import type { SidoGroup } from '../lib/map/regions'
+import type { BoundaryInfo } from '../lib/map/regulationLayer'
 import {
   isRegulatedCode,
   landPermitOf,
@@ -52,7 +54,7 @@ export function RegulationBadges({
 
 export type RegulationTarget =
   | { kind: 'complex'; code: string; /** 예: 서울 마포구 */ place: string | null }
-  | { kind: 'region'; groups: readonly SidoGroup[] }
+  | { kind: 'region'; groups: readonly SidoGroup[]; /** 지도 경계 파일 기준일·출처 표기(받기 전·실패면 null) */ boundary?: BoundaryInfo | null }
 
 interface Props {
   regulation: Regulation
@@ -63,7 +65,8 @@ interface Props {
   onClose: () => void
 }
 
-function Swatch({ kind }: { kind: 'fill' | 'line' | 'dash' }) {
+/** 견본 16×12: 면(규제) / 실선(토허) / 점선(토허 확인 중) — 지도 면·범례와 같은 뜻 */
+export function Swatch({ kind }: { kind: 'fill' | 'line' | 'dash' }) {
   return <span className={`reg-sw ${kind}`} aria-hidden />
 }
 
@@ -129,7 +132,8 @@ export function RegionCard({ regulation, groups, today }: { regulation: Regulati
       )}
       {s.landPermit && (
         <div className="reg-row">
-          <Swatch kind="line" />
+          {/* 지정 중 묶음이 하나도 없으면(모두 기한 지남) 범례·지도와 같이 점선(BANB-105 QA 제안) */}
+          <Swatch kind={s.landPermit.zones.some((z) => z.status === 'active') ? 'line' : 'dash'} />
           <div className="grow">
             <p className="reg-row-head">
               <b>토지거래허가구역 {s.landPermit.count}곳</b>
@@ -232,6 +236,12 @@ export default function RegulationSheet({ regulation, target, today, regulationD
         </p>
 
         <Disclaimer>{disclaimerText(regulationDate)}</Disclaimer>
+
+        {target.kind === 'region' && target.boundary?.attribution && (
+          <p className="reg-credit">
+            지도 경계{target.boundary.basisDate ? `(${target.boundary.basisDate} 기준)` : ''}: {target.boundary.attribution}
+          </p>
+        )}
       </div>
     </div>,
     document.body,

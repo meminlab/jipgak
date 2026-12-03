@@ -32,6 +32,7 @@ import {
 } from '../lib/list/rows'
 import { formatManwon } from '../lib/money'
 import { buyerProfileOf, type FundsData } from '../lib/myFunds'
+import { kstToday } from '../lib/regulation'
 import { fetchFunds, fetchMyList, fetchPolicyRules, saveAreaNote, saveScraps } from '../lib/repo'
 import useAreaUnit from './useAreaUnit'
 
@@ -42,10 +43,6 @@ interface Props {
   onOpenDetail: (complexId: number, areaTypeId: number) => void
   onOpenMap: () => void
   onOpenConditions: () => void
-}
-
-function seoulToday(): string {
-  return new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10)
 }
 
 const dot = (iso: string) => iso.replaceAll('-', '.')
@@ -69,7 +66,7 @@ interface ListData {
 const BINDING_LABEL = { ltv: 'LTV', cap: '한도', dsr: 'DSR' } as const
 
 export default function ListScreen({ userId, reloadKey, onOpenDetail, onOpenMap, onOpenConditions }: Props) {
-  const [today] = useState(seoulToday)
+  const [today] = useState(() => kstToday())
   const [list, setList] = useState<Load<ListData>>({ state: 'loading' })
   const [retry, setRetry] = useState(0)
   /** undefined = 불러오는 중, null = 설정값 없음·오류 */

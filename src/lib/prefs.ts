@@ -1,10 +1,11 @@
 /**
- * 기기 설정 저장(localStorage) — BANB-80. 지도 필터·평/㎡ 단위.
+ * 기기 설정 저장(localStorage) — BANB-80. 지도 필터·평/㎡ 단위·지도 레이어 켜짐(BANB-106).
  * DB가 아니라 기기별 저장(결정 기록). 여러 기기 동기화가 필요해지면 이 모듈만 user_profile 로 바꾼다.
  * 저장소를 못 쓰는 환경(사파리 개인 정보 보호 모드 등)에서는 조용히 기본값으로 동작한다.
  */
 import { AREA_UNIT_KEY, parseAreaUnit, type AreaUnit } from './areaUnit'
 import { MAP_FILTER_KEY, parseMapFilter, serializeMapFilter, type MapFilter } from './map/filter'
+import { MAP_LAYERS_KEY, parseMapLayers, serializeMapLayers, type MapLayers } from './map/regulationLayer'
 
 function read(key: string): string | null {
   try {
@@ -26,3 +27,5 @@ export const loadAreaUnit = (): AreaUnit => parseAreaUnit(read(AREA_UNIT_KEY))
 export const saveAreaUnit = (u: AreaUnit): void => write(AREA_UNIT_KEY, u)
 export const loadMapFilter = (): MapFilter => parseMapFilter(read(MAP_FILTER_KEY))
 export const saveMapFilter = (f: MapFilter): void => write(MAP_FILTER_KEY, serializeMapFilter(f))
+export const loadMapLayers = (): MapLayers => parseMapLayers(read(MAP_LAYERS_KEY))
+export const saveMapLayers = (l: MapLayers): void => write(MAP_LAYERS_KEY, serializeMapLayers(l))
