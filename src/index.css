@@ -277,6 +277,7 @@ p.usage-note:only-child, .screen > .usage-note { padding: var(--s4) 0 var(--s6);
 .sheet-head.end { justify-content: flex-end; margin-bottom: -16px; }
 .sheet-head .iconbtn { margin: -6px -10px 0 0; }
 .sheet-title { font-size: 17px; font-weight: 700; }
+.sheet-title .title-note { margin-left: 6px; font-size: 12px; font-weight: 500; }
 .sheet-nums { display: flex; gap: 12px; align-items: flex-end; justify-content: space-between; margin-top: 4px; }
 .sheet-nums .right { text-align: right; }
 .sheet-nums .badge, .sheet > .badge { align-self: flex-start; }
