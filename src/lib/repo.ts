@@ -250,12 +250,17 @@ export interface ComplexDetail {
   households: number | null
   hallwayType: string | null
   parkingSpaces: number | null
+  /** 동수(K-apt) */
+  buildings: number | null
+  /** 시공사(K-apt) */
+  builder: string | null
   matchStatus: string
   areas: DetailArea[]
 }
 
-const DETAIL_COLUMNS =
-  'id, name, sigungu_code, umd_name, jibun, approved_on, build_year, households, hallway_type, parking_spaces, match_status, ' +
+/** 상세 조회 컬럼(동수·시공사는 BANB-82 단지 정보 탭) */
+export const DETAIL_COLUMNS =
+  'id, name, sigungu_code, umd_name, jibun, approved_on, build_year, households, hallway_type, parking_spaces, buildings, builder, match_status, ' +
   'sigungu_codes(sido_name, sigungu_name, is_capital_area), ' +
   'area_types(id, exclusive_area, supply_area, supply_area_source, latest_price, latest_date, peak_price, peak_date, early_peak_price, early_peak_date)'
 
@@ -270,6 +275,8 @@ interface DetailRow {
   households: number | null
   hallway_type: string | null
   parking_spaces: number | null
+  buildings: number | null
+  builder: string | null
   match_status: string
   sigungu_codes: { sido_name: string; sigungu_name: string; is_capital_area: boolean } | null
   area_types: {
@@ -305,6 +312,8 @@ export async function fetchComplexDetail(complexId: number): Promise<ComplexDeta
     households: r.households,
     hallwayType: r.hallway_type,
     parkingSpaces: r.parking_spaces,
+    buildings: r.buildings,
+    builder: r.builder,
     matchStatus: r.match_status,
     areas: r.area_types
       .map((a): DetailArea => ({
