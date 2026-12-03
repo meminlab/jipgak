@@ -165,6 +165,28 @@ export function loanAnnualDsrWon(rule: ExistingLoanRule, loan: Loan): number {
   }
 }
 
+/**
+ * 대출 시트 "DSR 반영 연 N만" 아래 계산 방식 한 줄(BANB-90 디자인 리뷰 경미 2 → BANB-93). loanAnnualDsrWon 과 같은 분기.
+ * 월 상환액 문구의 개월 수는 min(12, 남은 개월)이다.
+ */
+export function dsrMethodText(rule: ExistingLoanRule, loan: Pick<Loan, 'kind' | 'repayment' | 'remainingMonths' | 'repayBeforePurchase' | 'jeonseRegulated'>): string {
+  if (loan.repayBeforePurchase) return '매수 전에 갚는 대출이라 DSR에 넣지 않아요'
+  const m = Math.min(12, loan.remainingMonths)
+  const years = rule.amortizationYears
+  switch (loan.kind) {
+    case 'mortgage':
+      return loan.repayment === 'bullet' ? `월 상환액 × ${m}개월` : `앞으로 ${m}개월 원리금 합`
+    case 'other':
+      return `월 상환액 × ${m}개월`
+    case 'credit':
+      return rule.creditMethod === 'actual' ? `앞으로 ${m}개월 원리금 합` : `잔액 ÷ ${years}년 + 1년 이자`
+    case 'overdraft':
+      return `${rule.overdraftBasis === 'limit' ? '한도' : '사용액'} ÷ ${years}년 + 1년 이자`
+    case 'jeonse':
+      return rule.jeonseInterestIfFlagged && loan.jeonseRegulated ? '잔액 × 금리(1년 이자만)' : '전세대출은 DSR에 넣지 않아요'
+  }
+}
+
 /** 기존 연 원리금 합계(만원): 원 단위로 다 더한 뒤 만원 미만 올림(한도를 작게 잡는 보수적 방향). 엔진 existingAnnualDebt */
 export function existingAnnualDebt(rule: ExistingLoanRule, loans: readonly Loan[]): number {
   let won = 0

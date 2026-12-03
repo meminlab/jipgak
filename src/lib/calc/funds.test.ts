@@ -8,6 +8,7 @@ import {
   autoMonthlyWon,
   availableCash,
   dsrIgnoresMonthly,
+  dsrMethodText,
   existingAnnualDebt,
   existingLoanRule,
   loanAnnualDsrWon,
@@ -175,5 +176,21 @@ describe('대출 시트 안내 조건', () => {
     expect(dsrIgnoresMonthly('mortgage')).toBe(false)
     // 실제로 직접 입력을 바꿔도 반영액이 같다(D-10)
     expect(loanAnnualDsrWon(rule, { ...D10, monthlyOverrideWon: 9_990_000 })).toBe(7650000)
+  })
+})
+
+describe('대출 시트 DSR 계산 방식 한 줄(BANB-93, 디자인 경미 2)', () => {
+  it('종류·상환 방식·설정값에 따라 loanAnnualDsrWon 과 같은 분기', () => {
+    expect(dsrMethodText(rule, M01)).toBe('앞으로 12개월 원리금 합')
+    expect(dsrMethodText(rule, M04)).toBe('앞으로 6개월 원리금 합')
+    expect(dsrMethodText(rule, M07)).toBe('월 상환액 × 12개월')
+    expect(dsrMethodText(rule, loan({ kind: 'other', remainingMonths: 3 }))).toBe('월 상환액 × 3개월')
+    expect(dsrMethodText(rule, loan({ kind: 'overdraft' }))).toBe(`한도 ÷ ${rule.amortizationYears}년 + 1년 이자`)
+    expect(dsrMethodText({ ...rule, overdraftBasis: 'used' }, loan({ kind: 'overdraft' }))).toBe(`사용액 ÷ ${rule.amortizationYears}년 + 1년 이자`)
+    expect(dsrMethodText({ ...rule, creditMethod: 'amortization' }, loan({ kind: 'credit' }))).toBe(`잔액 ÷ ${rule.amortizationYears}년 + 1년 이자`)
+    expect(dsrMethodText({ ...rule, creditMethod: 'actual' }, loan({ kind: 'credit' }))).toBe('앞으로 12개월 원리금 합')
+    expect(dsrMethodText(rule, loan({ kind: 'jeonse', jeonseRegulated: true }))).toBe('잔액 × 금리(1년 이자만)')
+    expect(dsrMethodText(rule, loan({ kind: 'jeonse', jeonseRegulated: false }))).toBe('전세대출은 DSR에 넣지 않아요')
+    expect(dsrMethodText(rule, loan({ repayBeforePurchase: true }))).toBe('매수 전에 갚는 대출이라 DSR에 넣지 않아요')
   })
 })

@@ -2,7 +2,7 @@
  * 저장한 조건(BANB-84 S2, DB user_saved_filters) — 순수 함수. 화면·저장소와 무관하게 테스트한다(QA S2-S·R·B·F).
  * 이름 규칙·상한은 DB 제약(마이그레이션 20261207000000)과 같다: 앞뒤 공백 제거 후 1~20자, 사용자별 유니크, 사용자당 20개.
  */
-import { isFilterOn, readMapFilter, type MapFilter } from './filter'
+import { isFilterOn, readMapFilter, type MapFilter, type ReadFilter } from './filter'
 
 export const SAVED_NAME_MAX = 20
 export const SAVED_LIMIT = 20
@@ -69,9 +69,20 @@ export function saveHint(nameErr: string | null, block: SaveBlock, done: string 
   return block ? SAVE_BLOCK_MESSAGES[block] : done
 }
 
-/** 저장 결과 해석: 지금 필터 + 깨진 항목이 있었는지 */
-export function loadSaved(s: SavedFilter): { filter: MapFilter; broken: boolean } {
+/** 저장 결과 해석: 지금 필터 + 깨진 항목이 있었는지 + 떨어진 평형을 넓혀 읽었는지(BANB-93 F3) */
+export function loadSaved(s: SavedFilter): ReadFilter {
   return readMapFilter(s.filter)
+}
+
+/**
+ * 불러온 뒤 지도 위 안내(같은 자리). 깨짐과 평형 넓혀 읽기가 겹치면 두 문구를 모두 보여 준다(BANB-92 Q 답).
+ * 저장된 원본은 다시 저장하기 전까지 고치지 않는다(불러오기는 읽기만 함).
+ */
+export function loadedNotice(r: Pick<ReadFilter, 'broken' | 'widened'>): string | null {
+  const parts = [r.broken && '일부 조건을 불러오지 못했어요', r.widened && '평형 조건을 범위로 바꿔 불러왔어요'].filter(
+    (v): v is string => typeof v === 'string',
+  )
+  return parts.length === 0 ? null : parts.join(' · ')
 }
 
 // ---------------------------------------------------------------------------
