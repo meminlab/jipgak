@@ -680,3 +680,12 @@ table.tr tr.cancel s { text-decoration: line-through; }
 .plain-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; font-size: 15px; font-weight: 600; color: var(--ink-700); }
 .warnline b { font-weight: 800; }
 .warnline svg { flex: none; margin-top: 1px; }
+
+/* ---------- 내 자금 계정 카드 + 로그아웃 확인 시트(BANB-101) ---------- */
+.account-card { display: flex; flex-direction: column; gap: 10px; }
+.account-row { display: flex; align-items: center; gap: 12px; }
+.account-id { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.account-email { font-size: 15px; font-weight: 600; color: var(--ink-900); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.btn.secondary.account-logout { width: auto; flex: none; height: 44px; padding: 0 16px; font-size: 14px; }
+.logout-body { font-size: 14px; line-height: 1.6; color: var(--ink-700); }
+.logout-sheet .scrap-actions .btn.text.logout-cancel { width: auto; flex: none; padding: 0 16px; }
