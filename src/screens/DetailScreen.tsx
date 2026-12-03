@@ -27,7 +27,7 @@ import {
 } from '../lib/detail/view'
 import { formatManwon } from '../lib/money'
 import { shortSido } from '../lib/map/regions'
-import { landPermitOf, regulationOf, type LandPermitStatus } from '../lib/regulation'
+import { kstToday, landPermitOf, regulationOf, type LandPermitStatus } from '../lib/regulation'
 import { buyerProfileOf, type FundsData } from '../lib/myFunds'
 import {
   fetchAreaTrades,
@@ -66,10 +66,6 @@ interface Props {
 
 const CTAB = 'dtab'
 
-function seoulToday(): string {
-  return new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10)
-}
-
 function defaultArea(areas: DetailArea[], initial: number | null | undefined): number | null {
   if (initial && areas.some((a) => a.id === initial)) return initial
   let best: DetailArea | null = null
@@ -82,7 +78,7 @@ function defaultArea(areas: DetailArea[], initial: number | null | undefined): n
 type Load<T> = { state: 'loading' } | { state: 'error' } | { state: 'ready'; data: T }
 
 export default function DetailScreen({ userId, complexId, initialAreaId, onBack, onOpenConditions, onScrapChange }: Props) {
-  const [today] = useState(seoulToday)
+  const [today] = useState(() => kstToday())
   const [detail, setDetail] = useState<Load<ComplexDetail | null>>({ state: 'loading' })
   const [retry, setRetry] = useState(0)
   const [areaId, setAreaId] = useState<number | null>(null)

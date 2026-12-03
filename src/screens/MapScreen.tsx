@@ -5,8 +5,10 @@
  * - 필터(BANB-93 상세 필터 시트): 칩 줄 [저장 N] [초기화] [켜진 조건 요약…] [필터 N] [평|㎡]. 시트 [N곳 보기]로 적용, 마지막 설정은 기기에 저장
  * - 저장한 조건(BANB-84 S2): 칩 줄 맨 앞 [저장 N] → 별도 시트. 불러오면 필터를 통째로 바꾸고 기기 저장값도 바꾼다
  * - 좌표 없는 단지는 마커에서 뺀다(지역을 고르면 뺀 수를 안내).
+ * - 규제 레이어(BANB-106 R2): 오른쪽 [규제] 버튼(현재 위치 버튼 위)으로 켜고 끔, 기기에 저장. 켜면 시군구 면(규제 = 채움,
+ *   토허 = 실선, 확인 중 = 점선)과 범례(칩 줄 아래 왼쪽). 경계 파일은 처음 켤 때 한 번만 받는다.
  */
-import { Bookmark, LocateFixed, MapPinOff, Search, SlidersHorizontal, X } from 'lucide-react'
+import { Bookmark, Info, Layers, LoaderCircle, LocateFixed, MapPinOff, Search, SlidersHorizontal, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { EmptyState, UnitToggle } from '../components/ui'
 import { computeNeed, isProfileReady } from '../lib/calc/engine'
@@ -34,18 +36,20 @@ import {
 } from '../lib/map/filter'
 import type { ComplexSummary, ComplexView, Judge } from '../lib/map/summary'
 import { geocode, loadKakaoMaps, type KakaoMaps, type KCustomOverlay, type KMap } from '../lib/kakaoMap'
+import { legendItems, regulationShapes, warnOnce, type Boundaries, type MapLayers } from '../lib/map/regulationLayer'
 import { budgetLine, buyerProfileOf, fundsSummary, type FundsData, type FundsSummary } from '../lib/myFunds'
 import { loadSaved, loadedNotice } from '../lib/map/savedFilters'
 import { isGuardedMapClick } from '../lib/map/tap'
-import { loadMapFilter, saveMapFilter } from '../lib/prefs'
+import { loadMapFilter, loadMapLayers, saveMapFilter, saveMapLayers } from '../lib/prefs'
 import { kstToday, regulationOf } from '../lib/regulation'
-import { fetchComplexesInBounds, fetchFunds, fetchPolicyRules, fetchSigunguCodes } from '../lib/repo'
+import { fetchComplexesInBounds, fetchFunds, fetchPolicyRules, fetchRegulationBoundaries, fetchSigunguCodes } from '../lib/repo'
 import ComplexSheet from './map/ComplexSheet'
 import FilterSheet, { type FilterSection, type SheetEval } from './map/FilterSheet'
 import { clusterElement, lastOverlayTapAt, markerElement } from './map/overlays'
 import RegionPicker, { type RegionChoice } from './map/RegionPicker'
 import SavedFiltersSheet from './map/SavedFiltersSheet'
 import useSavedFilters from './map/useSavedFilters'
+import RegulationSheet, { Swatch } from './RegulationSheet'
 import useAreaUnit from './useAreaUnit'
 
 /** 처음 위치: 서울시청, 레벨 6 */
@@ -128,6 +132,20 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
   const [pickerOpen, setPickerOpen] = useState(false)
   const [region, setRegion] = useState<RegionChoice | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  // 규제 레이어(BANB-106). 경계 결과는 어떤 시도(retry)에 대한 것인지 함께 둬서 "받는 중"을 파생한다
+  const [layers, setLayers] = useState<MapLayers>(loadMapLayers)
+  const regOn = layers.regulation
+  const [bndResult, setBndResult] = useState<{ retry: number; data: Boundaries | null } | null>(null)
+  const [bndRetry, setBndRetry] = useState(0)
+  const boundaries = bndResult?.data ?? null
+  const bndState: 'off' | 'loading' | 'error' | 'ready' = !regOn
+    ? 'off'
+    : boundaries
+      ? 'ready'
+      : bndResult && bndResult.retry === bndRetry
+        ? 'error'
+        : 'loading'
+  const [regSheetOpen, setRegSheetOpen] = useState(false)
   /** 입주년차(N년차) 기준 연도 = 한국 시간 올해(BANB-92 Q 답). 요약 시트 표시와 필터 판정이 같은 값을 쓴다 */
   const todayYear = kstYear()
 
@@ -277,6 +295,36 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
     return m
   }, [base])
 
+  // 규제 레이어: 켜져 있고 아직 경계가 없으면 받는다(처음 켤 때 1회, 실패 후엔 다시 시도·다시 켜기 때)
+  const hasBoundaries = boundaries !== null
+  useEffect(() => {
+    if (!regOn || hasBoundaries) return
+    let alive = true
+    const retry = bndRetry
+    fetchRegulationBoundaries()
+      .then((data) => alive && setBndResult({ retry, data }))
+      .catch(() => alive && setBndResult({ retry, data: null }))
+    return () => {
+      alive = false
+    }
+  }, [regOn, hasBoundaries, bndRetry])
+
+  const toggleRegulation = () => {
+    const next: MapLayers = { ...layers, regulation: !regOn }
+    setLayers(next)
+    saveMapLayers(next)
+    // 실패한 채로 껐다 켜면 다시 받는다(QA Q1). 끈 동안은 bndState 가 'off' 라 마지막 결과로 판단한다
+    if (next.regulation && bndResult && !bndResult.data && bndResult.retry === bndRetry) setBndRetry((n) => n + 1)
+  }
+
+  // 목록에 있는데 경계가 없는 코드는 코드마다 한 번만 경고(QA L-E01)
+  const [warnMissing] = useState(() => warnOnce())
+  const regShapes = useMemo(
+    () => (regOn && boundaries ? regulationShapes(regulation, boundaries, regToday, warnMissing) : []),
+    [regOn, boundaries, regulation, regToday, warnMissing],
+  )
+  const legend = useMemo(() => legendItems(regulation, regToday), [regulation, regToday])
+
   // 5) 필터(BANB-80). 내 조건이 없거나 계산이 실패하면 "내 예산까지"는 적용하지 않는다(S-04)
   const { visible, applied, calcFailed } = useMemo(() => {
     const run = (j: Judge | null) => {
@@ -377,6 +425,26 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
     if (sel) addMarker(sel)
     overlaysRef.current = next
   }, [sdk, viewport, visible, selectedId, judged, budgetFiltered, unit])
+
+  // 규제 면 그리기: 마커(CustomOverlay)보다 아래 층. 이벤트를 달지 않고 CSS 로 터치도 통과시킨다(.mapview 규칙).
+  // 줌·이동과 무관하게 한 번 그리고, 모양이 바뀌거나 끄면 모두 지운다(QA L-P08·P09)
+  useEffect(() => {
+    const map = mapRef.current
+    if (sdk.state !== 'ready' || !map || regShapes.length === 0) return
+    const { maps } = sdk
+    const polygons = regShapes.map(
+      (s) =>
+        new maps.Polygon({
+          path: s.rings.map((ring) => ring.map(([lat, lng]) => new maps.LatLng(lat, lng))),
+          ...s.style,
+          zIndex: 0,
+        }),
+    )
+    for (const p of polygons) p.setMap(map)
+    return () => {
+      for (const p of polygons) p.setMap(null)
+    }
+  }, [sdk, regShapes])
 
   // 지역 선택 → 지도 이동
   const moveToRegion = useCallback(
@@ -575,6 +643,38 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
           </button>
           <UnitToggle value={unit} onChange={setUnit} float />
         </div>
+        {regOn && (
+          <div className="reg-legend" role="group" aria-label="규제 지역 범례">
+            {legend.map((item) => (
+              <p key={item.kind} className="reg-legend-it">
+                <Swatch kind={item.kind} />
+                {item.label}
+              </p>
+            ))}
+            <div className="reg-legend-ft">
+              {regulation?.checkedOn ? <span className="num">확인일 {regulation.checkedOn}</span> : <span />}
+              {regulation && base.state === 'ready' && (
+                <button
+                  type="button"
+                  className="reg-legend-info"
+                  aria-haspopup="dialog"
+                  aria-label="규제 안내 보기"
+                  onClick={() => setRegSheetOpen(true)}
+                >
+                  <Info aria-hidden size={16} strokeWidth={2} />
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+        {bndState === 'error' && (
+          <p className="map-pill" role="status">
+            규제 지역 경계를 불러오지 못했어요
+            <button type="button" className="linkbtn" onClick={() => setBndRetry((n) => n + 1)}>
+              다시 시도
+            </button>
+          </p>
+        )}
         {calcFailed && <p className="map-pill warn">계산 설정값을 읽지 못해 예산 판정을 끄고 보여줘요.</p>}
         {showManyUnknown && (
           <p className="map-pill" role="status">
@@ -601,15 +701,30 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
         )}
       </div>
 
-      <button
-        type="button"
-        className={`fab${selected || filterEmpty ? ' raised' : ''}`}
+      {/* 오른쪽 버튼 줄: [규제] 위, 현재 위치 아래(간격 8). 시트가 열리면 줄째로 시트 위 12px(BANB-105 기준) */}
+      <div
+        className={`map-rail${selected || filterEmpty ? ' raised' : ''}`}
         style={(selected || filterEmpty) && sheetEl && sheetH !== null ? { bottom: sheetH + 12 } : undefined}
-        onClick={locate}
-        aria-label="현재 위치로 이동"
       >
-        <LocateFixed aria-hidden size={20} strokeWidth={1.75} />
-      </button>
+        <button
+          type="button"
+          className={`layer-btn${regOn ? ' on' : ''}`}
+          aria-pressed={regOn}
+          aria-busy={bndState === 'loading'}
+          aria-label="규제지역·토지거래허가구역 표시"
+          onClick={toggleRegulation}
+        >
+          {bndState === 'loading' ? (
+            <LoaderCircle aria-hidden className="spin" size={20} strokeWidth={1.75} />
+          ) : (
+            <Layers aria-hidden size={20} strokeWidth={1.75} />
+          )}
+          <span aria-hidden>규제</span>
+        </button>
+        <button type="button" className="fab" onClick={locate} aria-label="현재 위치로 이동">
+          <LocateFixed aria-hidden size={20} strokeWidth={1.75} />
+        </button>
+      </div>
 
       {filterEmpty && !selected && (
         <section className="sheet" aria-label="조건에 맞는 단지 없음" ref={setSheetEl}>
@@ -675,6 +790,16 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
             setNotice(loadedNotice(r))
           }}
           onClose={() => setSavedOpen(false)}
+        />
+      )}
+
+      {regSheetOpen && regulation && base.state === 'ready' && (
+        <RegulationSheet
+          regulation={regulation}
+          target={{ kind: 'region', groups: base.groups, boundary: boundaries?.info ?? null }}
+          today={regToday}
+          regulationDate={policy?.regulationDate ?? null}
+          onClose={() => setRegSheetOpen(false)}
         />
       )}
 

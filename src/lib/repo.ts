@@ -9,6 +9,7 @@ import type { RentStats } from './detail/rent'
 import type { AreaNote, ListItem } from './list/rows'
 import type { Bounds, SigunguRow } from './map/regions'
 import type { MapFilter } from './map/filter'
+import { BOUNDARY_URL, parseBoundaries, type Boundaries } from './map/regulationLayer'
 import { classifySavedError, normalizeName, SAVED_ERROR_MESSAGES, type SavedErrorKind, type SavedFilter } from './map/savedFilters'
 import type { ComplexSummary } from './map/summary'
 import type { AssetRow, AssetValues, FundsData, LoanRow, LoanValues } from './myFunds'
@@ -272,6 +273,27 @@ export async function fetchDbUsage(): Promise<{ bytes: number; recordedAt: strin
 
 /** PostgREST 응답 상한(Supabase 기본 1000행) 단위로 나눠 읽는다. */
 const PAGE = 1000
+
+// ---------------------------------------------------------------------------
+// 규제 레이어 경계(정적 파일, BANB-106). 처음 켤 때 한 번만 받고, 실패하면 다음 요청 때 다시 받는다.
+// ---------------------------------------------------------------------------
+let boundaryReq: Promise<Boundaries> | null = null
+
+export function fetchRegulationBoundaries(): Promise<Boundaries> {
+  if (!boundaryReq) {
+    boundaryReq = fetch(BOUNDARY_URL)
+      .then((res) => {
+        if (!res.ok) throw new RepoError(`경계 파일을 받지 못했어요(${res.status})`)
+        return res.json()
+      })
+      .then(parseBoundaries)
+      .catch((e: unknown) => {
+        boundaryReq = null
+        throw e
+      })
+  }
+  return boundaryReq
+}
 
 export async function fetchSigunguCodes(): Promise<SigunguRow[]> {
   const { data, error } = await db()

@@ -243,8 +243,22 @@ p.usage-note:only-child, .screen > .usage-note { padding: var(--s4) 0 var(--s6);
 .map-pill .linkbtn { color: #9fe0c4; }
 .map-pill.warn { background: var(--warn-50); color: var(--warn); border-radius: var(--r-sm); box-shadow: var(--sh-card); }
 .pill-x { flex: none; width: 32px; height: 32px; border: 0; background: transparent; color: inherit; display: grid; place-items: center; }
-.fab { position: absolute; z-index: 3; right: 12px; bottom: 16px; width: 44px; height: 44px; border: 0; border-radius: var(--r-full); background: var(--surface); box-shadow: var(--sh-float); display: grid; place-items: center; color: var(--ink-700); }
-.fab.raised { bottom: 236px; } /* 시트 높이를 재기 전 대체값. 실제 위치는 MapScreen 이 시트 높이 + 12 로 준다(BANB-105) */
+.map-rail { position: absolute; z-index: 3; right: 12px; bottom: 16px; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
+.map-rail > * { pointer-events: auto; }
+.map-rail.raised { bottom: 236px; } /* 시트 높이를 재기 전 대체값. 실제 위치는 MapScreen 이 시트 높이 + 12 로 준다(BANB-105) */
+.fab { width: 44px; height: 44px; border: 0; border-radius: var(--r-full); background: var(--surface); box-shadow: var(--sh-float); display: grid; place-items: center; color: var(--ink-700); }
+/* 규제 레이어 버튼(BANB-106, 시안 BANB-103 v1): 48×52, 꺼짐 = 흰 면 / 켜짐 = ink-900 면 + 흰 글자 */
+.layer-btn { width: 48px; height: 52px; border: 0; border-radius: var(--r-md); background: var(--surface); box-shadow: var(--sh-float); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 11px; font-weight: 700; color: var(--ink-700); }
+.layer-btn.on { background: var(--ink-900); color: #fff; }
+/* 규제 범례: 칩 줄 아래 왼쪽(.map-top 흐름 안) */
+.reg-legend { align-self: flex-start; display: flex; flex-direction: column; gap: 5px; max-width: 100%; background: rgba(255, 255, 255, 0.94); border-radius: var(--r-md); box-shadow: var(--sh-card), 0 2px 8px rgba(20, 24, 28, 0.08); padding: 8px 4px 0 10px; font-size: 12px; font-weight: 600; color: var(--ink-700); }
+.reg-legend-it { display: flex; align-items: center; gap: 7px; line-height: 1.3; padding-right: 8px; }
+.reg-legend-ft { display: flex; align-items: center; justify-content: space-between; gap: 6px; border-top: 1px solid var(--ink-100); font-size: 11px; font-weight: 500; color: var(--ink-500); }
+.reg-legend-ft { min-height: 34px; }
+/* ⓘ 터치 영역 44×44, 음수 마진으로 줄 높이는 34만 차지 */
+.reg-legend-info { flex: none; width: 44px; height: 44px; margin: -5px -4px -5px 0; border: 0; background: transparent; color: var(--ink-500); display: grid; place-items: center; }
+/* 규제 면(카카오 Polygon, SVG path)은 터치·클릭을 받지 않는다 — 지도 드래그·탭·마커 선택을 막지 않게(명세 G1) */
+.mapview svg:not(.lucide) path { pointer-events: none; }
 
 /* 마커: 말풍선(1줄 가격 + 1줄 평형) */
 .mk { position: relative; touch-action: none; -webkit-user-select: none; user-select: none; display: flex; flex-direction: column; align-items: center; background: none; border: 0; padding: 0 0 2px; cursor: pointer; font-family: inherit; }
@@ -739,6 +753,7 @@ table.tr tr.cancel s { text-decoration: line-through; }
 .reg-explain p { margin-top: 4px; font-size: 13px; line-height: 1.6; color: var(--ink-700); }
 .reg-explain b { color: var(--ink-900); }
 .reg-note { background: var(--warn-50); color: var(--ink-700); border-radius: var(--r-sm); padding: 10px 12px; font-size: 12px; line-height: 1.6; }
+.reg-credit { font-size: 11px; line-height: 1.5; color: var(--ink-500); font-weight: 500; word-break: keep-all; }
 .reg-note a { display: inline-flex; align-items: center; gap: 2px; color: var(--warn); font-weight: 700; text-decoration: none; }
 
 /* ---------- 새 버전 안내(BANB-116) ----------
