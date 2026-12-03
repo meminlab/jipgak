@@ -236,9 +236,6 @@ p.usage-note:only-child, .screen > .usage-note { padding: var(--s4) 0 var(--s6);
 .searchbar .placeholder { color: var(--ink-500); font-weight: 500; }
 .searchbar:disabled { cursor: progress; }
 .chiprow { display: flex; gap: 6px; align-self: flex-start; }
-.legend { align-self: flex-start; display: flex; gap: 10px; background: rgba(255, 255, 255, 0.92); border-radius: var(--r-sm); padding: 6px 10px; font-size: 11px; font-weight: 600; color: var(--ink-700); box-shadow: var(--sh-card); }
-.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; background: #fff; border: 1px solid var(--ink-300); }
-.legend i.in { background: var(--brand-600); border-color: var(--brand-600); }
 .map-pill { align-self: center; display: flex; align-items: center; gap: 6px; max-width: 100%; background: rgba(26, 29, 33, 0.82); color: #fff; font-size: 13px; font-weight: 600; line-height: 1.4; border-radius: var(--r-full); padding: 6px 6px 6px 14px; min-height: 32px; }
 .map-pill:not(:has(button)) { padding-right: 14px; }
 .map-pill .linkbtn { color: #9fe0c4; }

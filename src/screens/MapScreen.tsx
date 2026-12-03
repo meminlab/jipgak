@@ -553,18 +553,6 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
           </button>
           <UnitToggle value={unit} onChange={setUnit} float />
         </div>
-        {judged && (
-          <div className="legend" aria-hidden>
-            <span>
-              <i className="in" />
-              예산 안
-            </span>
-            <span>
-              <i />
-              예산 밖
-            </span>
-          </div>
-        )}
         {calcFailed && <p className="map-pill warn">계산 설정값을 읽지 못해 예산 판정을 끄고 보여줘요.</p>}
         {showManyUnknown && (
           <p className="map-pill" role="status">
