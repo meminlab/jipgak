@@ -103,7 +103,7 @@ describe('S2-S. 저장 가능 여부', () => {
     const json = roundTrip(FULL) as Record<string, unknown>
     expect(Object.keys(json).sort()).toEqual(Object.keys(DEFAULT_FILTER).sort())
     expect(json).not.toHaveProperty('unit')
-    expect(loadSaved(saved(1, 'x', json))).toEqual({ filter: FULL, broken: false })
+    expect(loadSaved(saved(1, 'x', json))).toEqual({ filter: FULL, broken: false, widened: false })
   })
 })
 
@@ -132,11 +132,11 @@ describe('S2-R. 불러오기', () => {
     expect(r.filter).toEqual(f(old as Partial<MapFilter>))
   })
   it('R-04 배열에 모르는 값(아는 값만 남김)·선택지 밖 값·타입 다른 토글 → 그 항목만 기본값 + 문구', () => {
-    expect(readMapFilter({ buckets: ['p30', 'zzz'] })).toEqual({ filter: f({ buckets: ['p30'] }), broken: true })
-    expect(readMapFilter({ hallways: ['계단식', '기타'] })).toEqual({ filter: f({ hallways: ['계단식'] }), broken: true })
-    expect(readMapFilter({ hallways: '계단식' })).toEqual({ filter: DEFAULT_FILTER, broken: true })
-    expect(readMapFilter({ hallways: ['혼합식', '계단식', '계단식'] })).toEqual({ filter: f({ hallways: ['계단식', '혼합식'] }), broken: false })
-    expect(readMapFilter({ minParking: 1.3, minHouseholds: 500 })).toEqual({ filter: f({ minHouseholds: 500 }), broken: true })
+    expect(readMapFilter({ buckets: ['p30', 'zzz'] })).toEqual({ filter: f({ buckets: ['p30'] }), broken: true, widened: false })
+    expect(readMapFilter({ hallways: ['계단식', '기타'] })).toEqual({ filter: f({ hallways: ['계단식'] }), broken: true, widened: false })
+    expect(readMapFilter({ hallways: '계단식' })).toEqual({ filter: DEFAULT_FILTER, broken: true, widened: false })
+    expect(readMapFilter({ hallways: ['혼합식', '계단식', '계단식'] })).toEqual({ filter: f({ hallways: ['계단식', '혼합식'] }), broken: false, widened: false })
+    expect(readMapFilter({ minParking: 1.3, minHouseholds: 500 })).toEqual({ filter: f({ minHouseholds: 500 }), broken: true, widened: false })
     expect(readMapFilter({ minParking: '1.2' }).broken).toBe(true)
     expect(readMapFilter({ includeUnknownParking: 'yes' }).broken).toBe(true)
   })
@@ -144,10 +144,11 @@ describe('S2-R. 불러오기', () => {
     expect(readMapFilter({ priceMin: 100000, priceMax: 70000, buckets: ['p20'] })).toEqual({
       filter: f({ buckets: ['p20'] }),
       broken: true,
+      widened: false,
     })
   })
   it('R-05 객체가 아님(null·문자열·배열·숫자) → 전부 기본값 + 문구, 예외 없음', () => {
-    for (const v of [null, 'abc', [], 3, undefined]) expect(readMapFilter(v)).toEqual({ filter: DEFAULT_FILTER, broken: true })
+    for (const v of [null, 'abc', [], 3, undefined]) expect(readMapFilter(v)).toEqual({ filter: DEFAULT_FILTER, broken: true, widened: false })
   })
   it('R-06 정상 저장값(null 값 포함) → 문구 없음', () => {
     expect(readMapFilter(roundTrip(DEFAULT_FILTER)).broken).toBe(false)
@@ -176,6 +177,7 @@ describe('S2-B. "내 예산까지" 저장 후 다시 판정', () => {
     buildYear: 2010,
     households: 1000,
     hallwayType: '계단식',
+    heatingType: '지역난방',
     parkingSpaces: 1200,
     areas: [{ id: 84, exclusiveArea: 84.8, supplyArea: null, latestPrice: 80000, latestDate: '2026-11-01' }],
   }

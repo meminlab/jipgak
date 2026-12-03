@@ -5,15 +5,17 @@
  *   - 금액: 평형별 최근 1건 실거래가(area_types.latest_price, 해제 제외), 하한 ≤ 가격 ≤ 상한(포함 경계)
  *   - 상한 "내 예산까지": 그 평형 최근 1건 기준 필요 자금 ≤ 종잣돈(viewComplex 와 같은 판정)
  *   - 평형: 전용면적 구간, 이상~미만
- *   - 세대수: households ≥ 최소값. 미확인(null)은 숨기고 "미확인 단지도 보기"로 켤 수 있음
+ *   - 세대수: 최소값 ≤ households ≤ 최대값(BANB-93, 양 끝 포함). 미확인(null)은 숨기고 "미확인 단지도 보기"로 켤 수 있음
+ *   - 입주년차(BANB-93): ageYears()(화면의 N년차와 같은 값) 최소 ≤ N ≤ 최대. 사용승인일·건축년도가 없거나 미래면 미확인
  *   - 세대당 주차(BANB-84 S1): parking_spaces ÷ households ≥ 최소값(반올림 전 값으로 비교). 주차·세대수가 비었거나 세대수 0이면 미확인
  *   - 복도유형(S1): 계단식·복도식·혼합식 중 고른 것. 그 밖의 값(빈 값·"기타"·변형)은 미확인
+ *   - 난방(BANB-94): 지역난방·개별난방·중앙난방 중 고른 것. 앞뒤 공백 정리 후 정확히 같을 때만, 그 밖은 미확인
  * 금액·평형 조건이 하나라도 켜지면 거래 없는 평형은 탈락한다.
- * 미확인 처리는 세 조건(세대수·주차·복도)이 같다: 조건마다 "미확인 단지도 보기" 토글, "미확인 N곳" = 그 조건만 미확인이라 빠진 단지 수.
+ * 미확인 처리는 다섯 조건(세대수·입주년차·주차·복도·난방)이 같다: 조건마다 "미확인 단지도 보기" 토글, "미확인 N곳" = 그 조건만 미확인이라 빠진 단지 수.
  * 마커 대표 평형·색은 조건을 통과한 평형만으로 viewComplex 규칙을 적용한다(결정 기록 Q1).
  */
 import type { AreaUnit } from '../areaUnit'
-import { viewComplexOf, type ComplexSummary, type ComplexView, type Judge, type TradedArea } from './summary'
+import { ageYears, viewComplexOf, type ComplexSummary, type ComplexView, type Judge, type TradedArea } from './summary'
 
 // ---------------------------------------------------------------------------
 // 선택지
@@ -28,8 +30,19 @@ export const PRICE_OPTIONS: readonly number[] = Array.from(
   (_, i) => PRICE_MIN + i * PRICE_STEP,
 )
 
-/** 세대수 최소값 선택지(최대값은 두지 않음) */
+/**
+ * 세대수 선택지(BANB-93 슬라이더 눈금 0·100·300·500·1,000·2,000·제한 없음).
+ * 왼쪽 끝 0 = 하한 없음(null로 저장), 오른쪽 끝 = 상한 없음(null). 하한·상한 모두 이 값만 저장한다.
+ */
 export const HOUSEHOLD_OPTIONS: readonly number[] = [100, 300, 500, 1000, 2000]
+
+/**
+ * 입주년차 선택지(년차, BANB-93 눈금 1(신축)·5·10·…·30·제한 없음).
+ * 하한 1 = 하한 없음(null로 저장). 상한은 1(신축)도 고를 수 있다.
+ */
+export const AGE_OPTIONS: readonly number[] = [1, 5, 10, 15, 20, 25, 30]
+/** 하한으로 저장할 수 있는 값(1은 하한 없음과 같아 null로 저장) */
+export const AGE_MIN_OPTIONS: readonly number[] = AGE_OPTIONS.filter((v) => v > 1)
 
 /** 세대당 주차 최소값 선택지(하나만 고름) */
 export const PARKING_OPTIONS: readonly number[] = [0.8, 1.0, 1.2, 1.5]
@@ -37,6 +50,14 @@ export const PARKING_OPTIONS: readonly number[] = [0.8, 1.0, 1.2, 1.5]
 /** 복도유형 선택지. 순서 = 화면·칩 요약 순서(고정, QA Q6) */
 export const HALLWAY_TYPES = ['계단식', '복도식', '혼합식'] as const
 export type HallwayType = (typeof HALLWAY_TYPES)[number]
+
+/** 난방 방식 선택지(BANB-94). 저장값은 K-apt 원문과 같은 이름, 순서 = 화면·칩 요약 순서(지역→개별→중앙 고정) */
+export const HEATING_TYPES = ['지역난방', '개별난방', '중앙난방'] as const
+export type HeatingType = (typeof HEATING_TYPES)[number]
+/** 시트 칩 표기 `지역`·`개별`·`중앙` */
+export function heatingChipLabel(h: HeatingType): string {
+  return h.replace('난방', '')
+}
 
 export type BucketKey = 'u10' | 'p20' | 'p30' | 'p40' | 'o50'
 
@@ -80,16 +101,25 @@ export interface MapFilter {
   priceMax: PriceUpper
   /** 평형 구간(여러 개). 빈 배열 = 조건 없음 */
   buckets: BucketKey[]
-  /** 최소 세대수. null = 전체 */
+  /** 최소 세대수. null = 하한 없음 */
   minHouseholds: number | null
+  /** 최대 세대수(BANB-93). null = 제한 없음 */
+  maxHouseholds: number | null
   /** 세대수 조건이 켜졌을 때 세대수 미확인 단지도 보기(기본 꺼짐) */
   includeUnknownHouseholds: boolean
+  /** 입주년차 하한·상한(년차, BANB-93). null = 제한 없음 */
+  minAge: number | null
+  maxAge: number | null
+  includeUnknownAge: boolean
   /** 세대당 주차 최소값(PARKING_OPTIONS 중 하나). null = 전체 */
   minParking: number | null
   includeUnknownParking: boolean
   /** 복도유형(여러 개, HALLWAY_TYPES 순서). 빈 배열 = 조건 없음 */
   hallways: HallwayType[]
   includeUnknownHallway: boolean
+  /** 난방(여러 개, HEATING_TYPES 순서, BANB-94). 빈 배열 = 조건 없음 */
+  heatings: HeatingType[]
+  includeUnknownHeating: boolean
 }
 
 export const DEFAULT_FILTER: MapFilter = {
@@ -97,11 +127,17 @@ export const DEFAULT_FILTER: MapFilter = {
   priceMax: null,
   buckets: [],
   minHouseholds: null,
+  maxHouseholds: null,
   includeUnknownHouseholds: false,
+  minAge: null,
+  maxAge: null,
+  includeUnknownAge: false,
   minParking: null,
   includeUnknownParking: false,
   hallways: [],
   includeUnknownHallway: false,
+  heatings: [],
+  includeUnknownHeating: false,
 }
 
 /** 키는 v1 그대로 둔다. 새 항목은 추가만 하고, 없으면 기본값으로 읽는다(옛 값 호환, QA L-01). */
@@ -111,8 +147,29 @@ export function isPriceOn(f: MapFilter): boolean {
   return f.priceMin !== null || f.priceMax !== null
 }
 
+export function isHouseholdsOn(f: MapFilter): boolean {
+  return f.minHouseholds !== null || f.maxHouseholds !== null
+}
+
+export function isAgeOn(f: MapFilter): boolean {
+  return f.minAge !== null || f.maxAge !== null
+}
+
+/** 켜진 항목 수(칩 줄 [필터 N]). 금액·평형·세대수·입주년차·주차·복도·난방 각 1 */
+export function activeCount(f: MapFilter): number {
+  return [
+    isPriceOn(f),
+    f.buckets.length > 0,
+    isHouseholdsOn(f),
+    isAgeOn(f),
+    f.minParking !== null,
+    f.hallways.length > 0,
+    f.heatings.length > 0,
+  ].filter(Boolean).length
+}
+
 export function isFilterOn(f: MapFilter): boolean {
-  return isPriceOn(f) || f.buckets.length > 0 || f.minHouseholds !== null || f.minParking !== null || f.hallways.length > 0
+  return activeCount(f) > 0
 }
 
 /** 하한 > 상한이면 적용을 막는다(QA F-06). 문제 없으면 null */
@@ -134,8 +191,8 @@ export function effectiveFilter(f: MapFilter, canJudge: boolean): MapFilter {
 // ---------------------------------------------------------------------------
 
 /** 미확인이 생길 수 있는 조건 */
-export type UnknownKind = 'households' | 'parking' | 'hallway'
-export const UNKNOWN_KINDS: readonly UnknownKind[] = ['households', 'parking', 'hallway']
+export type UnknownKind = 'households' | 'age' | 'parking' | 'hallway' | 'heating'
+export const UNKNOWN_KINDS: readonly UnknownKind[] = ['households', 'age', 'parking', 'hallway', 'heating']
 export type UnknownCounts = Record<UnknownKind, number>
 
 export interface FilterResult {
@@ -187,6 +244,16 @@ export function normalizeHallway(raw: string | null): HallwayType | null {
   return (HALLWAY_TYPES as readonly string[]).includes(v) ? (v as HallwayType) : null
 }
 
+/**
+ * K-apt 난방 원문 → 세 값 중 하나(BANB-94). 앞뒤 공백만 정리하고 정확히 일치할 때만 인정한다(그 밖은 미확인 = null).
+ * 표본 분포(2026-12-03, 40곳)는 개별난방·지역난방·중앙난방뿐이라 변형 정규화는 두지 않는다.
+ */
+export function normalizeHeating(raw: string | null): HeatingType | null {
+  if (raw === null) return null
+  const v = raw.trim()
+  return (HEATING_TYPES as readonly string[]).includes(v) ? (v as HeatingType) : null
+}
+
 function parkingKnown(parkingSpaces: number | null, households: number | null): boolean {
   return parkingSpaces !== null && households !== null && households > 0
 }
@@ -208,15 +275,27 @@ export function parkingPerHouseholdLabel(parkingSpaces: number | null, household
   return `${Math.floor(hundredths / 100)}.${String(hundredths % 100).padStart(2, '0')}대`
 }
 
-/** 이 단지의 그 항목 값이 미확인인지(조건 값과 무관) */
-export function isUnknown(c: ComplexSummary, kind: UnknownKind): boolean {
+/**
+ * 올해(한국 시간). 입주년차 판정·표시의 기준 연도(BANB-92 Q 답: KST).
+ * 기기 시간대와 무관하게 UTC+9 로 계산한다(UTC 12-31 15:00 이후 = KST 1월 1일).
+ */
+export function kstYear(now: Date = new Date()): number {
+  return new Date(now.getTime() + 9 * 3600_000).getUTCFullYear()
+}
+
+/** 이 단지의 그 항목 값이 미확인인지(조건 값과 무관). todayYear 는 입주년차 판정용 */
+export function isUnknown(c: ComplexSummary, kind: UnknownKind, todayYear: number = kstYear()): boolean {
   switch (kind) {
     case 'households':
       return c.households === null
+    case 'age':
+      return ageYears(c.approvedOn, c.buildYear, todayYear) === null
     case 'parking':
       return !parkingKnown(c.parkingSpaces, c.households)
     case 'hallway':
       return normalizeHallway(c.hallwayType) === null
+    case 'heating':
+      return normalizeHeating(c.heatingType) === null
   }
 }
 
@@ -224,43 +303,66 @@ export function isUnknown(c: ComplexSummary, kind: UnknownKind): boolean {
 function condOf(f: MapFilter, kind: UnknownKind): { on: boolean; includeUnknown: boolean } {
   switch (kind) {
     case 'households':
-      return { on: f.minHouseholds !== null, includeUnknown: f.includeUnknownHouseholds }
+      return { on: isHouseholdsOn(f), includeUnknown: f.includeUnknownHouseholds }
+    case 'age':
+      return { on: isAgeOn(f), includeUnknown: f.includeUnknownAge }
     case 'parking':
       return { on: f.minParking !== null, includeUnknown: f.includeUnknownParking }
     case 'hallway':
       return { on: f.hallways.length > 0, includeUnknown: f.includeUnknownHallway }
+    case 'heating':
+      return { on: f.heatings.length > 0, includeUnknown: f.includeUnknownHeating }
   }
 }
 
+/** 하한 ≤ v ≤ 상한(양 끝 포함, null = 제한 없음) */
+function inRange(v: number, min: number | null, max: number | null): boolean {
+  return (min === null || v >= min) && (max === null || v <= max)
+}
+
 /** 값이 확인된 단지의 조건 통과 여부(isUnknown 이 false 일 때만 부른다) */
-function knownPass(c: ComplexSummary, f: MapFilter, kind: UnknownKind): boolean {
+function knownPass(c: ComplexSummary, f: MapFilter, kind: UnknownKind, todayYear: number): boolean {
   switch (kind) {
     case 'households':
-      return c.households! >= f.minHouseholds!
+      return inRange(c.households!, f.minHouseholds, f.maxHouseholds)
+    case 'age':
+      return inRange(ageYears(c.approvedOn, c.buildYear, todayYear)!, f.minAge, f.maxAge)
     case 'parking':
       return parkingAtLeast(c.parkingSpaces!, c.households!, f.minParking!)
     case 'hallway':
       return f.hallways.includes(normalizeHallway(c.hallwayType)!)
+    case 'heating':
+      return f.heatings.includes(normalizeHeating(c.heatingType)!)
   }
 }
 
 /** 조건 하나의 판정: 통과 / 탈락 / 미확인(토글 꺼짐). 조건이 꺼졌거나 미확인+토글 켜짐이면 통과 */
-function condPass(c: ComplexSummary, f: MapFilter, kind: UnknownKind): boolean | 'unknown' {
+function condPass(c: ComplexSummary, f: MapFilter, kind: UnknownKind, todayYear: number): boolean | 'unknown' {
   const { on, includeUnknown } = condOf(f, kind)
   if (!on) return true
-  if (isUnknown(c, kind)) return includeUnknown ? true : 'unknown'
-  return knownPass(c, f, kind)
+  if (isUnknown(c, kind, todayYear)) return includeUnknown ? true : 'unknown'
+  return knownPass(c, f, kind, todayYear)
 }
 
-/** 화면 안 단지 전체에 필터를 적용한다. f 는 effectiveFilter 를 거친 값을 넘긴다. */
-export function applyMapFilter(complexes: readonly ComplexSummary[], f: MapFilter, judge: Judge | null): FilterResult {
+const zeroCounts = (): UnknownCounts => ({ households: 0, age: 0, parking: 0, hallway: 0, heating: 0 })
+
+/**
+ * 화면 안 단지 전체에 필터를 적용한다. f 는 effectiveFilter 를 거친 값을 넘긴다.
+ * todayYear = 입주년차 기준 연도(기본 KST 올해). 화면의 N년차와 같은 값을 넘긴다.
+ */
+export function applyMapFilter(
+  complexes: readonly ComplexSummary[],
+  f: MapFilter,
+  judge: Judge | null,
+  todayYear: number = kstYear(),
+): FilterResult {
   const views: ComplexView[] = []
-  const unknownExcluded: UnknownCounts = { households: 0, parking: 0, hallway: 0 }
+  const unknownExcluded = zeroCounts()
   for (const c of complexes) {
     const unknowns: UnknownKind[] = []
     let failed = false
     for (const kind of UNKNOWN_KINDS) {
-      const r = condPass(c, f, kind)
+      const r = condPass(c, f, kind, todayYear)
       if (r === false) failed = true
       else if (r === 'unknown') unknowns.push(kind)
     }
@@ -277,22 +379,31 @@ export function applyMapFilter(complexes: readonly ComplexSummary[], f: MapFilte
  * 시트의 "○○ 미확인 N곳"(결정 기록 Q2, BANB-85 Q1): 다른 켜진 조건은 모두 통과하고(토글이 켜진 조건의 미확인은 통과로 봄)
  * 그 항목만 미확인인 단지 수. 그 조건의 최소값·토글과 무관하므로 시트에서 값을 고르기 전에도, 토글을 켠 뒤에도 같은 수를 보여준다.
  */
-export function unknownCount(complexes: readonly ComplexSummary[], f: MapFilter, judge: Judge | null, kind: UnknownKind): number {
+export function unknownCount(
+  complexes: readonly ComplexSummary[],
+  f: MapFilter,
+  judge: Judge | null,
+  kind: UnknownKind,
+  todayYear: number = kstYear(),
+): number {
   let n = 0
   for (const c of complexes) {
-    if (!isUnknown(c, kind)) continue
-    if (UNKNOWN_KINDS.some((k) => k !== kind && condPass(c, f, k) !== true)) continue
+    if (!isUnknown(c, kind, todayYear)) continue
+    if (UNKNOWN_KINDS.some((k) => k !== kind && condPass(c, f, k, todayYear) !== true)) continue
     if (viewFiltered(c, f, judge) !== null) n++
   }
   return n
 }
 
-export function unknownCounts(complexes: readonly ComplexSummary[], f: MapFilter, judge: Judge | null): UnknownCounts {
-  return {
-    households: unknownCount(complexes, f, judge, 'households'),
-    parking: unknownCount(complexes, f, judge, 'parking'),
-    hallway: unknownCount(complexes, f, judge, 'hallway'),
-  }
+export function unknownCounts(
+  complexes: readonly ComplexSummary[],
+  f: MapFilter,
+  judge: Judge | null,
+  todayYear: number = kstYear(),
+): UnknownCounts {
+  const out = zeroCounts()
+  for (const k of UNKNOWN_KINDS) out[k] = unknownCount(complexes, f, judge, k, todayYear)
+  return out
 }
 
 /** 세대수 시트용(BANB-80 호환) */
@@ -302,13 +413,13 @@ export function unknownHouseholdCount(complexes: readonly ComplexSummary[], f: M
 
 /**
  * "단지 정보를 모으는 중이라 미확인이 많아요" 안내(BANB-85 Q2):
- * 분모 = 불러온 영역 단지 전체, 분자 = 켜진 세대수·주차·복도 조건 중 하나라도 미확인인 단지(토글 무관, 한 단지는 1번).
- * 세 조건이 모두 꺼졌거나 단지가 없으면 띄우지 않는다. 절반 이상(≥ 50%)이면 띄운다.
+ * 분모 = 불러온 영역 단지 전체, 분자 = 켜진 세대수·입주년차·주차·복도·난방 조건 중 하나라도 미확인인 단지(토글 무관, 한 단지는 1번).
+ * 조건이 모두 꺼졌거나 단지가 없으면 띄우지 않는다. 절반 이상(≥ 50%)이면 띄운다.
  */
-export function manyUnknown(complexes: readonly ComplexSummary[], f: MapFilter): boolean {
+export function manyUnknown(complexes: readonly ComplexSummary[], f: MapFilter, todayYear: number = kstYear()): boolean {
   const kinds = UNKNOWN_KINDS.filter((k) => condOf(f, k).on)
   if (kinds.length === 0 || complexes.length === 0) return false
-  const n = complexes.filter((c) => kinds.some((k) => isUnknown(c, k))).length
+  const n = complexes.filter((c) => kinds.some((k) => isUnknown(c, k, todayYear))).length
   return n * 2 >= complexes.length
 }
 
@@ -363,12 +474,50 @@ export function bucketSummary(keys: readonly BucketKey[], unit: AreaUnit): strin
   if (picked.every((b) => b.key === 'p20' || b.key === 'p30' || b.key === 'p40')) {
     return `${picked.map((b) => b.pyeong.replace('평대', '')).join('·')}평대`
   }
+  // 이어진 구간이 양 끝에 닿으면(BANB-93 범위 슬라이더): "30평대 이하" / "40평대 이상"
+  const idx = picked.map((b) => BUCKETS.indexOf(b))
+  const contiguous = idx.every((v, i) => i === 0 || v === idx[i - 1] + 1)
+  if (contiguous && picked[0].key === 'u10') return `${picked[picked.length - 1].pyeong} 이하`
+  if (contiguous && picked[picked.length - 1].key === 'o50') return `${picked[0].pyeong.replace('+', '')} 이상`
   return `${picked[0].pyeong} 외 ${picked.length - 1}`
+}
+
+const hh = (v: number) => v.toLocaleString('ko-KR')
+
+/**
+ * 세대수 요약(BANB-92 F2 보충 표). long = 시트 항목 요약, short = 칩.
+ *   하한만 `500세대 이상` / `500세대+`, 상한만 `300세대 이하` / `~300세대`, 범위 `500~1,000세대`, 같은 값 `500세대`
+ */
+export function householdText(f: MapFilter, form: 'long' | 'short'): string | null {
+  const { minHouseholds: lo, maxHouseholds: hi } = f
+  if (lo === null && hi === null) return null
+  if (lo !== null && hi === null) return form === 'long' ? `${hh(lo)}세대 이상` : `${hh(lo)}세대+`
+  if (lo === null) return form === 'long' ? `${hh(hi!)}세대 이하` : `~${hh(hi!)}세대`
+  if (lo === hi) return `${hh(lo)}세대`
+  return `${hh(lo)}~${hh(hi!)}세대`
 }
 
 /** 세대수 칩 요약(QA F-22): "500세대+". 꺼져 있으면 null */
 export function householdSummary(f: MapFilter): string | null {
-  return f.minHouseholds === null ? null : `${f.minHouseholds.toLocaleString('ko-KR')}세대+`
+  return householdText(f, 'short')
+}
+
+/**
+ * 입주년차 요약(BANB-92 F2 보충 표). 칩과 항목 요약이 같고 상한 1(신축)만 다르다.
+ *   하한만 `20년 이상`, 상한만 `10년 이내`, 범위 `10~20년`, 같은 값 `10년차`, 상한 1 `신축(1년차)` / 칩 `신축`
+ */
+export function ageText(f: MapFilter, form: 'long' | 'short'): string | null {
+  const { minAge: lo, maxAge: hi } = f
+  if (lo === null && hi === null) return null
+  if (hi === 1) return form === 'long' ? '신축(1년차)' : '신축'
+  if (lo !== null && hi === null) return `${lo}년 이상`
+  if (lo === null) return `${hi}년 이내`
+  if (lo === hi) return `${lo}년차`
+  return `${lo}~${hi}년`
+}
+
+export function ageSummary(f: MapFilter): string | null {
+  return ageText(f, 'short')
 }
 
 /** 주차 선택지 표기 "1.0대": 선택지와 칩이 같은 표기(QA Q5) */
@@ -388,7 +537,17 @@ export function hallwaySummary(f: MapFilter): string | null {
 }
 
 /**
- * 필터 전체 요약 "7억~예산 안 · 30평대 · 500세대+ · 계단식"(저장한 조건 목록, QA S-01·B-05). 칩 요약과 같은 표기.
+ * 난방 칩 요약(BANB-92 F2 보충). 1개 `지역난방`, 여러 개 `지역·개별난방`(지역→개별→중앙 고정 순서). 꺼져 있으면 null.
+ * 시트 항목 요약도 같은 표기를 쓴다.
+ */
+export function heatingSummary(f: MapFilter): string | null {
+  const picked = HEATING_TYPES.filter((h) => f.heatings.includes(h))
+  if (picked.length === 0) return null
+  return `${picked.map(heatingChipLabel).join('·')}난방`
+}
+
+/**
+ * 필터 전체 요약 "7억~예산 안 · 30평대 · 500세대+ · 10년 이내 · 계단식 · 지역난방"(저장한 조건 목록, QA S-01·B-05). 칩 요약과 같은 표기.
  * 조건이 하나도 없으면 null.
  */
 export function filterSummary(f: MapFilter, unit: AreaUnit): string | null {
@@ -396,8 +555,10 @@ export function filterSummary(f: MapFilter, unit: AreaUnit): string | null {
     priceSummary(f),
     bucketSummary(f.buckets, unit),
     householdSummary(f),
+    ageSummary(f),
     parkingSummary(f),
     hallwaySummary(f),
+    heatingSummary(f),
   ].filter((v): v is string => v !== null)
   return parts.length === 0 ? null : parts.join(' · ')
 }
@@ -421,10 +582,28 @@ export function parseMapFilter(raw: string | null): MapFilter {
   return readMapFilter(obj).filter
 }
 
-/** 저장 필터(jsonb)·기기 저장값을 항목 단위로 읽은 결과. broken = 값이 있었는데 못 쓴 항목이 있음 */
+/**
+ * 저장 필터(jsonb)·기기 저장값을 항목 단위로 읽은 결과. broken = 값이 있었는데 못 쓴 항목이 있음.
+ * widened = 떨어진 평형 구간(옛 값, 예: 20평대+40평대)을 가장 작은~가장 큰 구간으로 넓혀 읽음(BANB-92 F3)
+ */
 export interface ReadFilter {
   filter: MapFilter
   broken: boolean
+  widened: boolean
+}
+
+/**
+ * 평형 구간을 연속 범위로(BANB-93: 범위 슬라이더라 연속 구간만 저장). 떨어져 있으면 가장 작은~가장 큰 구간으로 넓힌다.
+ * 다섯 구간 전체 = 조건 꺼짐([]). keys 는 BUCKETS 순서·중복 없는 값이어야 한다.
+ */
+export function contiguousBuckets(keys: readonly BucketKey[]): { buckets: BucketKey[]; widened: boolean } {
+  if (keys.length === 0) return { buckets: [], widened: false }
+  const idx = keys.map((k) => BUCKET_KEYS.indexOf(k))
+  const lo = Math.min(...idx)
+  const hi = Math.max(...idx)
+  const widened = hi - lo + 1 !== keys.length
+  const buckets = lo === 0 && hi === BUCKET_KEYS.length - 1 ? [] : BUCKET_KEYS.slice(lo, hi + 1)
+  return { buckets, widened }
 }
 
 const FILTER_KEYS = Object.keys(DEFAULT_FILTER) as (keyof MapFilter)[]
@@ -435,9 +614,11 @@ const FILTER_KEYS = Object.keys(DEFAULT_FILTER) as (keyof MapFilter)[]
  *   - 값이 있는데 선택지 밖·타입 다름·하한 > 상한·모르는 키 = 그 항목 기본값 + broken
  *   - 배열(평형·복도)에 모르는 값이 섞이면 아는 값만 남기고 broken
  *   - 객체가 아님(null·문자열·배열) = 전부 기본값 + broken
+ *   - (BANB-93) 세대수 하한 0·입주년차 하한 1 = 하한 없음(null)으로 조용히 읽음. 세대수·입주년차 하한 > 상한 = 그 항목만 기본값 + broken
+ *   - (BANB-93) 떨어진 평형 구간 = 넓혀 읽고 widened(broken 과 별개 안내)
  */
 export function readMapFilter(obj: unknown): ReadFilter {
-  if (typeof obj !== 'object' || obj === null || Array.isArray(obj)) return { filter: DEFAULT_FILTER, broken: true }
+  if (typeof obj !== 'object' || obj === null || Array.isArray(obj)) return { filter: DEFAULT_FILTER, broken: true, widened: false }
   const o = obj as Record<string, unknown>
   let broken = Object.keys(o).some((k) => !(FILTER_KEYS as string[]).includes(k))
   /** 키가 없으면 기본값(문구 없음), 있는데 못 쓰면 기본값 + broken */
@@ -468,19 +649,40 @@ export function readMapFilter(obj: unknown): ReadFilter {
     priceMax = null
     broken = true
   }
-  const buckets = listOf<BucketKey>('buckets', BUCKET_KEYS)
+  const { buckets, widened } = contiguousBuckets(listOf<BucketKey>('buckets', BUCKET_KEYS))
   const hallways = listOf<HallwayType>('hallways', HALLWAY_TYPES)
+  const heatings = listOf<HeatingType>('heatings', HEATING_TYPES)
+  /** 하한: 왼쪽 끝 눈금 값(세대수 0·입주년차 1)은 null 로 조용히 읽는다(BANB-92 Q 답) */
+  const lower = (key: keyof MapFilter, allowed: readonly number[], edge: number): number | null => {
+    if (key in o && o[key] === edge) return null
+    return pick<number | null>(key, (v): v is number | null => isNull(v) || (typeof v === 'number' && allowed.includes(v)), null)
+  }
+  const upper = (key: keyof MapFilter, allowed: readonly number[]): number | null =>
+    pick<number | null>(key, (v): v is number | null => isNull(v) || (typeof v === 'number' && allowed.includes(v)), null)
+  /** 하한 > 상한이면 그 항목 두 값만 기본값 + broken */
+  const range = (lo: number | null, hi: number | null): [number | null, number | null] => {
+    if (lo !== null && hi !== null && lo > hi) {
+      broken = true
+      return [null, null]
+    }
+    return [lo, hi]
+  }
+  const [minHouseholds, maxHouseholds] = range(
+    lower('minHouseholds', HOUSEHOLD_OPTIONS, 0),
+    upper('maxHouseholds', HOUSEHOLD_OPTIONS),
+  )
+  const [minAge, maxAge] = range(lower('minAge', AGE_MIN_OPTIONS, 1), upper('maxAge', AGE_OPTIONS))
   return {
     filter: {
       priceMin,
       priceMax,
       buckets,
-      minHouseholds: pick<number | null>(
-        'minHouseholds',
-        (v): v is number | null => isNull(v) || (typeof v === 'number' && HOUSEHOLD_OPTIONS.includes(v)),
-        null,
-      ),
+      minHouseholds,
+      maxHouseholds,
       includeUnknownHouseholds: pick('includeUnknownHouseholds', isBool, false),
+      minAge,
+      maxAge,
+      includeUnknownAge: pick('includeUnknownAge', isBool, false),
       minParking: pick<number | null>(
         'minParking',
         (v): v is number | null => isNull(v) || (typeof v === 'number' && PARKING_OPTIONS.includes(v)),
@@ -489,8 +691,11 @@ export function readMapFilter(obj: unknown): ReadFilter {
       includeUnknownParking: pick('includeUnknownParking', isBool, false),
       hallways,
       includeUnknownHallway: pick('includeUnknownHallway', isBool, false),
+      heatings,
+      includeUnknownHeating: pick('includeUnknownHeating', isBool, false),
     },
     broken,
+    widened,
   }
 }
 

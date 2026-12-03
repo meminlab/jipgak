@@ -236,9 +236,6 @@ p.usage-note:only-child, .screen > .usage-note { padding: var(--s4) 0 var(--s6);
 .searchbar .placeholder { color: var(--ink-500); font-weight: 500; }
 .searchbar:disabled { cursor: progress; }
 .chiprow { display: flex; gap: 6px; align-self: flex-start; }
-.legend { align-self: flex-start; display: flex; gap: 10px; background: rgba(255, 255, 255, 0.92); border-radius: var(--r-sm); padding: 6px 10px; font-size: 11px; font-weight: 600; color: var(--ink-700); box-shadow: var(--sh-card); }
-.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; background: #fff; border: 1px solid var(--ink-300); }
-.legend i.in { background: var(--brand-600); border-color: var(--brand-600); }
 .map-pill { align-self: center; display: flex; align-items: center; gap: 6px; max-width: 100%; background: rgba(26, 29, 33, 0.82); color: #fff; font-size: 13px; font-weight: 600; line-height: 1.4; border-radius: var(--r-full); padding: 6px 6px 6px 14px; min-height: 32px; }
 .map-pill:not(:has(button)) { padding-right: 14px; }
 .map-pill .linkbtn { color: #9fe0c4; }
@@ -603,3 +600,83 @@ table.tr tr.cancel s { text-decoration: line-through; }
   .modal.center-md .modal-sheet { max-width: 480px; border-radius: var(--r-lg); }
   .modal.center-md .grab { display: none; }
 }
+
+/* ---------- 지도 상세 필터 시트(BANB-93, 시안 BANB-97 B안) ---------- */
+.chip.dark { background: var(--ink-900); color: #fff; }
+.chip-n { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--r-full); background: var(--brand-600); color: #fff; font-size: 11px; font-weight: 700; }
+.chip.dark .chip-n { background: #fff; color: var(--ink-900); }
+
+.modal-sheet.fs { padding: 8px 0 0; gap: 0; overflow: hidden; }
+.fs-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px 4px 20px; }
+.fs-head h2 { font-size: 20px; font-weight: 800; }
+.fs-anchors { display: flex; gap: 6px; padding: 4px 16px 10px; border-bottom: 1px solid var(--ink-100); overflow-x: auto; flex: none; scrollbar-width: none; }
+.fs-anchors button { flex: none; min-height: 36px; padding: 0 12px; border: 0; border-radius: var(--r-full); background: var(--ink-100); color: var(--ink-700); font-size: 13px; font-weight: 600; }
+.fs-anchors button.on { background: var(--ink-900); color: #fff; }
+.fs-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.fs-note { word-break: keep-all; display: flex; gap: 8px; align-items: flex-start; margin: 12px 16px 0; padding: 10px 12px; border-radius: 10px; background: var(--warn-50); color: var(--warn); font-size: 12px; font-weight: 600; line-height: 1.45; }
+.fs-note svg { flex: none; margin-top: 1px; }
+.fs-sec { padding: 18px 20px; border-bottom: 1px solid var(--ink-100); }
+.fs-sec:last-child { border-bottom: 0; }
+.fs-sec h3 { font-size: 15px; font-weight: 700; }
+.fs-sec h3 small { margin-left: 6px; font-size: 12px; font-weight: 500; color: var(--ink-500); }
+.fs-sum { margin: 4px 0 6px; font-size: 17px; font-weight: 700; color: var(--ink-400); }
+.fs-sum.on { color: var(--brand-700); }
+.fs-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.fs-chips.presets { margin-top: 10px; }
+.fs-chip { min-height: 40px; padding: 0 14px; border-radius: var(--r-full); border: 1px solid var(--ink-200); background: var(--surface); color: var(--ink-700); font-size: 13px; font-weight: 600; white-space: nowrap; }
+.fs-chip.on { border-color: var(--brand-600); background: var(--brand-50); color: var(--brand-700); }
+.fs-switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; margin: 6px 0 4px; border-radius: var(--r-md); background: var(--ink-100); }
+.fs-switch.on { background: var(--brand-50); }
+.fs-switch .t { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.fs-switch .t b { font-size: 14px; font-weight: 700; }
+.fs-switch .t span { font-size: 12px; font-weight: 500; color: var(--ink-500); }
+.fs-switch.dis .t b { color: var(--ink-400); }
+.fs-switch .linkbtn { font-size: 12px; min-height: 28px; padding: 0; }
+/* 작은 스위치: 보이는 크기는 작게, 누르는 영역은 44 */
+.toggle.sm { width: 44px; height: 26px; }
+.toggle.sm::after { width: 20px; height: 20px; }
+.toggle.sm.on::after { left: 21px; }
+.toggle.xs { width: 36px; height: 22px; }
+.toggle.xs::after { width: 16px; height: 16px; }
+.toggle.xs.on::after { left: 17px; }
+.toggle.sm, .toggle.xs { outline-offset: 4px; }
+.toggle.sm::before, .toggle.xs::before { content: ''; position: absolute; inset: -11px -4px; }
+.fs-unk { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; font-size: 12px; font-weight: 500; color: var(--ink-500); }
+.fs-unk b { color: var(--ink-700); font-weight: 700; }
+.fs-unk.warn > span, .fs-unk.warn b { color: var(--warn); }
+.fs-unk .r { display: flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 600; color: var(--ink-700); flex: none; }
+.fs-foot { display: flex; gap: 8px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--ink-100); background: var(--surface); flex: none; }
+/* 375px에서 [적용]이 "적/용"으로 꺾이던 결함(BANB-90 QA): 초기화는 고정 폭, 보기 버튼은 줄바꿈 없이 나머지 폭 */
+.fs-foot .fs-reset { width: 96px; flex: none; }
+.fs-foot .fs-apply { flex: 1; min-width: 0; white-space: nowrap; }
+
+/* 범위 슬라이더: 트랙 4px, 손잡이 24px(흰 원 + 2px 초록 테두리), 터치 영역 44×44 */
+.rs { margin: 4px 12px 0; }
+.rs-track { position: relative; height: 44px; touch-action: pan-y; cursor: pointer; user-select: none; -webkit-user-select: none; }
+.rs-rail, .rs-fill { position: absolute; top: 20px; height: 4px; border-radius: 2px; }
+.rs-rail { left: 0; right: 0; background: var(--ink-200); }
+.rs-fill { background: var(--ink-200); }
+.rs-fill.on { background: var(--brand-600); }
+.rs-fill.budget { background: var(--brand-100); }
+.rs-tick { position: absolute; top: 18px; width: 2px; height: 8px; margin-left: -1px; background: var(--ink-200); }
+.rs-thumb { position: absolute; top: 0; width: 44px; height: 44px; margin-left: -22px; border-radius: 50%; outline: none; touch-action: pan-y; }
+.rs-thumb::after { content: ''; position: absolute; left: 10px; top: 10px; width: 24px; height: 24px; box-sizing: border-box; border-radius: 50%; background: #fff; border: 2px solid var(--brand-600); box-shadow: 0 2px 6px rgba(20, 24, 28, 0.18); }
+.rs-thumb.off::after { border-color: var(--ink-400); }
+.rs-thumb.dis::after { border-color: var(--ink-200); background: var(--ink-100); box-shadow: none; }
+.rs-thumb.dis { cursor: not-allowed; }
+.rs-thumb:focus-visible::after { box-shadow: 0 0 0 4px rgba(31, 122, 92, 0.22), 0 2px 6px rgba(20, 24, 28, 0.18); }
+.rs-labels { position: relative; height: 16px; font-size: 11px; font-weight: 500; color: var(--ink-500); font-variant-numeric: tabular-nums; }
+.rs-labels span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.rs-labels span.first { transform: translateX(-6px); }
+.rs-labels span.last { transform: translateX(calc(-100% + 6px)); }
+
+/* PC ≥768: 오른쪽 400px 고정 패널(지도가 보이는 상태에서 고름) */
+@media (min-width: 768px) {
+  .modal.fs-wrap { justify-content: flex-end; align-items: stretch; background: rgba(20, 24, 28, 0.12); }
+  .modal.fs-wrap .modal-sheet.fs { width: 400px; max-width: 400px; max-height: none; height: 100dvh; border-radius: 0; box-shadow: -6px 0 20px rgba(20, 24, 28, 0.1); padding-top: 12px; }
+  .modal.fs-wrap .grab { display: none; }
+}
+/* 내 자금 소득·대출 조건: 바꿀 수 없는 값은 평문(BANB-93) */
+.plain-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; font-size: 15px; font-weight: 600; color: var(--ink-700); }
+.warnline b { font-weight: 800; }
+.warnline svg { flex: none; margin-top: 1px; }
