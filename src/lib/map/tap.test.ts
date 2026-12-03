@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { MAP_CLICK_GUARD_MS, TAP_MOVE_PX, isGuardedMapClick, isTap } from './tap'
+import { MAP_CLICK_GUARD_MS, TAP_MOVE_PX, isGuardedMapClick, isTap, trackMove } from './tap'
 
 describe('isTap', () => {
-  const start = { x: 100, y: 100, multi: false }
+  const start = { x: 100, y: 100, multi: false, maxMove: 0 }
 
   it('제자리·조금 흔들린 탭은 탭', () => {
     expect(isTap(start, { x: 100, y: 100 })).toBe(true)
@@ -16,6 +16,18 @@ describe('isTap', () => {
 
   it('두 손가락(핀치) 중이었으면 움직임이 없어도 탭 아님', () => {
     expect(isTap({ ...start, multi: true }, { x: 100, y: 100 })).toBe(false)
+  })
+
+  it('끌고 나갔다가 시작점으로 돌아와 놓아도 드래그(BANB-91 QA)', () => {
+    let t = { ...start }
+    for (const p of [{ x: 150, y: 100 }, { x: 200, y: 100 }, { x: 100, y: 100 }]) t = { ...t, maxMove: trackMove(t, p) }
+    expect(t.maxMove).toBe(100)
+    expect(isTap(t, { x: 100, y: 100 })).toBe(false)
+  })
+
+  it('trackMove 는 가장 멀리 간 거리를 유지', () => {
+    expect(trackMove({ ...start, maxMove: 30 }, { x: 103, y: 104 })).toBe(30)
+    expect(trackMove(start, { x: 103, y: 104 })).toBe(5)
   })
 })
 

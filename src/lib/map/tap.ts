@@ -13,11 +13,18 @@ export interface TapTrack {
   y: number
   /** 누르는 동안 다른 손가락이 닿았으면(핀치) true */
   multi: boolean
+  /** 누르는 동안 시작점에서 가장 멀리 간 거리(px). 끌고 갔다 돌아와도 드래그로 보기 위함 */
+  maxMove: number
+}
+
+/** 누르는 중 이동을 반영한 maxMove */
+export function trackMove(track: TapTrack, p: { x: number; y: number }): number {
+  return Math.max(track.maxMove, Math.hypot(p.x - track.x, p.y - track.y))
 }
 
 export function isTap(start: TapTrack, end: { x: number; y: number }, threshold = TAP_MOVE_PX): boolean {
   if (start.multi) return false
-  return Math.hypot(end.x - start.x, end.y - start.y) < threshold
+  return trackMove(start, end) < threshold
 }
 
 /** 지도 click 이 방금 있었던 마커 탭에서 온 것인지 */

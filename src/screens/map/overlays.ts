@@ -5,7 +5,7 @@
 import { formatMarkerPrice } from '../../lib/money'
 import type { AreaUnit } from '../../lib/areaUnit'
 import { markerAriaLabel, markerSubLabel, type ComplexView } from '../../lib/map/summary'
-import { isTap, type TapTrack } from '../../lib/map/tap'
+import { isTap, trackMove, type TapTrack } from '../../lib/map/tap'
 
 let lastTapAt = 0
 /** 마지막 마커·클러스터 탭 시각(ms). 지도 click 이 이 탭에서 온 것이면 무시하는 데 쓴다 */
@@ -16,7 +16,7 @@ export function lastOverlayTapAt(): number {
 /**
  * 마커·클러스터 탭 처리(BANB-91).
  * 오버레이는 clickable:false 로 올려 누른 손가락을 지도에 그대로 넘긴다(드래그·핀치가 마커 위에서 시작해도 지도가 움직임).
- * 포인터 이벤트는 막지 않고 지켜보기만 해서, 거의 안 움직인 한 손가락 탭일 때만 onTap 을 부른다.
+ * 포인터 이벤트는 막지 않고 지켜보기만 해서, 누르는 내내 10px 안에 머문 한 손가락 탭일 때만 onTap 을 부른다.
  * 키보드(Enter/Space → detail 0 인 click)는 click 으로 처리한다.
  */
 function bindTap(node: HTMLElement, onTap: () => void): void {
@@ -24,11 +24,15 @@ function bindTap(node: HTMLElement, onTap: () => void): void {
   const onOtherDown = (e: PointerEvent) => {
     if (track && e.pointerId !== track.id) track.multi = true
   }
+  const onMove = (e: PointerEvent) => {
+    if (track && e.pointerId === track.id) track.maxMove = trackMove(track, { x: e.clientX, y: e.clientY })
+  }
   const finish = (e: PointerEvent) => {
     if (!track || e.pointerId !== track.id) return
     const tap = e.type === 'pointerup' && isTap(track, { x: e.clientX, y: e.clientY })
     track = null
     window.removeEventListener('pointerdown', onOtherDown, true)
+    window.removeEventListener('pointermove', onMove, true)
     window.removeEventListener('pointerup', finish, true)
     window.removeEventListener('pointercancel', finish, true)
     if (!tap) return
@@ -38,8 +42,9 @@ function bindTap(node: HTMLElement, onTap: () => void): void {
   }
   node.addEventListener('pointerdown', (e) => {
     if (track || (e.pointerType === 'mouse' && e.button !== 0)) return
-    track = { id: e.pointerId, x: e.clientX, y: e.clientY, multi: false }
+    track = { id: e.pointerId, x: e.clientX, y: e.clientY, multi: false, maxMove: 0 }
     window.addEventListener('pointerdown', onOtherDown, true)
+    window.addEventListener('pointermove', onMove, { capture: true, passive: true })
     window.addEventListener('pointerup', finish, true)
     window.addEventListener('pointercancel', finish, true)
   })
