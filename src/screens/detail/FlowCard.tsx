@@ -5,7 +5,7 @@
  * 기간은 상위(DetailScreen)가 들고 있어 평형을 바꿔도 유지된다(Q2).
  */
 import { useMemo } from 'react'
-import { halfTicks, trimLeadingEmpty, type ChartPoint } from '../../lib/detail/chart'
+import { halfTicks, monthTicks, trimLeadingEmpty, type ChartPoint } from '../../lib/detail/chart'
 import { halfLabel, halfOf, monthlySeries, rangeStartYm, type Trade } from '../../lib/detail/stats'
 import { dot, PERIODS, type Period } from '../../lib/detail/view'
 import type { DetailArea, HalfPoint } from '../../lib/repo'
@@ -62,14 +62,7 @@ function MonthlyChart({ trades, today, area, months }: { trades: Trade[]; today:
     const idx = series.findIndex((m) => m.ym === area.peakDate!.slice(0, 7))
     if (idx >= 0) marks.push({ index: idx, price: area.peakPrice, label: '전고점', tone: 'up' })
   }
-  const yearTick = months <= 12 ? 3 : months <= 36 ? 12 : 24
-  const ticks = series
-    .map((m, i) => ({ m, i }))
-    .filter(({ m }) => {
-      const mo = Number(m.ym.slice(5))
-      return months <= 12 ? (mo - 1) % yearTick === 0 : mo === 1 && Number(m.ym.slice(0, 4)) % (yearTick / 12) === 0
-    })
-    .map(({ m, i }) => ({ index: i, text: months <= 12 ? `${Number(m.ym.slice(5))}월` : `${m.ym.slice(2, 4)}년` }))
+  const ticks = monthTicks(series.map((m) => m.ym), months)
   const hasAny = points.some((p) => p.median !== null)
 
   return (

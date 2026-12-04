@@ -48,6 +48,7 @@ import RentCard from './detail/RentCard'
 import TabList from './detail/Tabs'
 import { panelId, tabId } from './detail/tabIds'
 import TradesCard from './detail/TradesCard'
+import { CompareToggle } from './compare/CompareParts'
 import RegulationSheet, { RegulationBadges } from './RegulationSheet'
 import ScrapSheet, { StarButton, type ScrapArea } from './ScrapSheet'
 import useAreaUnit from './useAreaUnit'
@@ -270,7 +271,14 @@ export default function DetailScreen({ userId, complexId, initialAreaId, onBack,
         <p className="caption">{headCaption(c, todayYear)}</p>
         <RegulationBadges regulation={regulation} code={c.sigunguCode} today={today} onOpen={() => setRegOpen(true)} />
         {area && (
-          <HeadPrice area={area} policy={policy} region={region} profile={profile} onOpenConditions={onOpenConditions} />
+          <HeadPrice
+            area={area}
+            policy={policy}
+            region={region}
+            profile={profile}
+            onOpenConditions={onOpenConditions}
+            compare={<CompareToggle complexId={c.id} areaTypeId={area.id} label={`${c.name} ${areaLabel(area, supplyChecking, unit).title}`} />}
+          />
         )}
       </header>
       {c.areas.length > 0 ? (
@@ -367,12 +375,15 @@ function HeadPrice(props: {
   region: Region | null
   profile: BuyerProfile | null | undefined
   onOpenConditions: () => void
+  /** 비교 담기 토글(가격 줄 오른쪽 끝, BANB-112) */
+  compare: ReactNode
 }) {
-  const { area, policy, region, profile, onOpenConditions } = props
+  const { area, policy, region, profile, onOpenConditions, compare } = props
   if (area.latestPrice === null) {
     return (
       <p className="head-price">
         <span className="money-m muted">거래 없음</span>
+        <span className="head-cmp">{compare}</span>
       </p>
     )
   }
@@ -387,6 +398,7 @@ function HeadPrice(props: {
           내 자금 입력 ›
         </button>
       )}
+      <span className="head-cmp">{compare}</span>
     </p>
   )
 }

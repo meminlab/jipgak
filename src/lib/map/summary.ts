@@ -51,7 +51,7 @@ export interface ComplexView {
   tradedCount: number
 }
 
-const PYEONG_M2 = 3.3058
+export const PYEONG_M2 = 3.3058
 
 /** 공급면적 → 평형(반올림 정수, 명세 3절) */
 export function pyeongOf(supplyArea: number): number {

@@ -1,0 +1,209 @@
+/** 비교 표 행(BANB-112) — QA tc-compare-location-v1 CT 절. 금액 단위 만원, 오늘 2026-12-03. */
+import { describe, expect, it } from 'vitest'
+import { seedPolicy } from '../calc/__fixtures__/seedPolicy'
+import type { BuyerProfile } from '../calc/engine'
+import { regionOf } from '../calc/policy'
+import type { Trade } from '../detail/stats'
+import { balanceText, headBalance, priceSummary } from '../detail/view'
+import { COMPARE_GROUPS, profileState, type ColumnData, type RowContext } from './rows'
+
+const TODAY = '2026-12-03'
+const policy = seedPolicy()
+
+function profile(over: Partial<BuyerProfile> = {}): BuyerProfile {
+  return {
+    seedMoney: 50000,
+    annualIncome: 10000,
+    existingAnnualDebt: 0,
+    houseCount: 0,
+    isFirstTimeBuyer: false,
+    interestRatePct: 4.0,
+    loanTermYears: 30,
+    lenderType: 'bank',
+    includeMovingCost: false,
+    movingCost: 0,
+    ...over,
+  }
+}
+
+const t = (date: string, price: number, isCancelled = false): Trade => ({ date, price, floor: 5, isDirect: false, isCancelled, dong: null })
+
+function column(over: { area?: Partial<ColumnData['area']>; complex?: Partial<ColumnData['complex']>; trades?: Trade[] } = {}): ColumnData {
+  return {
+    complex: {
+      id: 1,
+      name: '한빛마을 2단지',
+      sigunguCode: '41135',
+      isCapitalArea: true,
+      approvedOn: '2008-11-20',
+      buildYear: 2008,
+      households: 1230,
+      buildings: 14,
+      hallwayType: '계단식',
+      heatingType: '개별난방',
+      parkingSpaces: 1380,
+      builder: '한빛건설',
+      matchStatus: 'matched_jibun',
+      ...over.complex,
+    },
+    area: {
+      id: 11,
+      exclusiveArea: 84.8,
+      supplyArea: 111.52,
+      latestPrice: 85000,
+      latestDate: '2026-11-20',
+      peakPrice: 100000,
+      peakDate: '2021-10-15',
+      earlyPeakPrice: 120000,
+      earlyPeakDate: '2009-03-02',
+      rent: { jeonsePrice: 61500, jeonseCount: 14, jeonseRatio: 61, jeonseGap: 38500, rentYieldTenths: 34, rentCount: 8 },
+      ...over.area,
+    },
+    trades: over.trades ?? [t('2026-11-20', 85000), t('2026-11-20', 90000, true), t('2026-06-04', 80000), t('2026-06-03', 70000)],
+  }
+}
+
+const ctx = (over: Partial<RowContext> = {}): RowContext => ({
+  today: TODAY,
+  todayYear: 2026,
+  basis: 'supply',
+  policy,
+  profile: profile(),
+  regulation: null,
+  ...over,
+})
+
+function cell(rowId: string, col: ColumnData, c: RowContext = ctx()) {
+  for (const g of COMPARE_GROUPS) {
+    const r = g.rows.find((x) => x.id === rowId)
+    if (r) return r.cell(col, c)
+  }
+  throw new Error(`no row ${rowId}`)
+}
+
+describe('행 정의 한곳(구조)', () => {
+  it('묶음 순서 = 가격 → 살 각 → 단지 → 전세', () => {
+    expect(COMPARE_GROUPS.map((g) => g.title)).toEqual(['가격', '살 각', '단지', '전세'])
+  })
+  it('행 id 는 겹치지 않는다', () => {
+    const ids = COMPARE_GROUPS.flatMap((g) => g.rows.map((r) => r.id))
+    expect(new Set(ids).size).toBe(ids.length)
+  })
+})
+
+describe('가격 묶음 (CT-01~07)', () => {
+  it('CT-01 최근 실거래 = 평형 요약 최근 1건(상세 머리와 같은 값)', () => {
+    expect(cell('latest', column())).toEqual({ value: '8억 5,000만', sub: '2026.11.20' })
+  })
+
+  it('CT-02 6개월 범위 = 상세 가격 요약 1칸과 같은 값(경계일 06-03 제외, 06-04 포함, 해제 제외)', () => {
+    const col = column()
+    const [six] = priceSummary(col.trades, col.area, TODAY)
+    expect(cell('range6m', col).value).toBe(six.value)
+    expect(six.value).toBe('8억 ~ 8억 5,000만')
+  })
+
+  it('6개월 거래가 없으면 —', () => {
+    expect(cell('range6m', column({ trades: [t('2025-01-01', 80000)] })).value).toBeNull()
+  })
+
+  it('CT-03 전고점 대비 −15.0% (U+2212)', () => {
+    const c = cell('peak', column())
+    expect(c.value).toBe('−15.0%')
+    expect(c.tone).toBe('down')
+    expect(c.sub).toBe('10억 · 21.10')
+  })
+
+  it('CT-04 전전고점 대비 −29.2%', () => expect(cell('earlyPeak', column()).value).toBe('−29.2%'))
+
+  it('CT-05 대비 반올림 경계 −0.05% → −0.1%', () => {
+    expect(cell('peak', column({ area: { latestPrice: 99950 } })).value).toBe('−0.1%')
+  })
+
+  it('CT-06 전전고점 없음 → —', () => {
+    expect(cell('earlyPeak', column({ area: { earlyPeakPrice: null, earlyPeakDate: null } })).value).toBeNull()
+  })
+
+  it('CT-07 거래 없는 평형은 가격 묶음 모두 —', () => {
+    const col = column({ area: { latestPrice: null, latestDate: null, peakPrice: null, peakDate: null, earlyPeakPrice: null, earlyPeakDate: null }, trades: [] })
+    for (const id of ['latest', 'range6m', 'peak', 'earlyPeak', 'perPyeong']) expect(cell(id, col).value).toBeNull()
+  })
+
+  it('CP-07 표 평당가 = 최근 1건 ÷ 기준평(만원 미만 내림), 전용 기준이면 항목명 알약', () => {
+    // 85,000 ÷ (111.52 ÷ 3.3058) = 2,519.6 → 2,519
+    expect(cell('perPyeong', column())).toEqual({ value: '2,519만', sub: '공급 34평' })
+    // 전용 기준: 85,000 ÷ (84.80 ÷ 3.3058) = 3,313.5 → 3,313
+    expect(cell('perPyeong', column(), ctx({ basis: 'exclusive' }))).toEqual({ value: '3,313만', sub: '전용 26평' })
+    const row = COMPARE_GROUPS[0].rows.find((r) => r.id === 'perPyeong')!
+    expect(row.note!(ctx({ basis: 'exclusive' }))).toBe('전용면적 기준')
+    expect(row.note!(ctx())).toBeNull()
+  })
+})
+
+describe('살 각 묶음 (CT-08~10)', () => {
+  it('CT-08 필요 자금·부족/여유가 상세 머리 알약(headBalance)과 같은 값', () => {
+    const col = column()
+    const hb = headBalance({
+      latestPrice: col.area.latestPrice,
+      exclusiveArea: col.area.exclusiveArea,
+      policy,
+      region: regionOf(policy, col.complex.sigunguCode, col.complex.isCapitalArea),
+      profile: profile(),
+    })
+    expect(hb.kind).toBe('balance')
+    if (hb.kind !== 'balance') return
+    const b = cell('balance', col)
+    expect(b.value).toBe(balanceText(hb.balance))
+    expect(b.tone).toBe(hb.balance.kind)
+    expect(cell('need', col).value).toMatch(/만$|억$/)
+  })
+
+  it('CT-09 내 자금 없음 → 묶음 대신 한 줄(profileState missing)', () => {
+    expect(profileState(null)).toBe('missing')
+    expect(profileState(profile({ seedMoney: null }))).toBe('missing')
+    expect(profileState(undefined)).toBe('loading')
+    expect(profileState(profile())).toBe('ready')
+    expect(COMPARE_GROUPS.find((g) => g.id === 'buy')!.needsProfile).toBe(true)
+  })
+
+  it('CT-10 거래 없는 평형·정책 오류 → 그 열만 —', () => {
+    expect(cell('need', column({ area: { latestPrice: null, latestDate: null } })).value).toBeNull()
+    expect(cell('balance', column(), ctx({ policy: null })).value).toBeNull()
+  })
+})
+
+describe('단지 묶음 (CT-12~14)', () => {
+  it('CT-12 상세 단지 정보와 같은 표기(세대당 주차 내림)', () => {
+    const col = column()
+    expect(cell('households', col).value).toBe('1,230세대')
+    expect(cell('age', col)).toEqual({ value: '19년차', sub: '2008.11' })
+    expect(cell('buildings', col).value).toBe('14개 동')
+    expect(cell('parking', col).value).toBe('1.12대') // 1380 ÷ 1230 = 1.1219… → 1.12
+    expect(cell('area', col).value).toBe('111.52/84.80㎡')
+  })
+
+  it('CT-12 K-apt 미연결 단지는 K-apt 칸 모두 —', () => {
+    const col = column({ complex: { matchStatus: 'unmatched' } })
+    for (const id of ['households', 'buildings', 'hallway', 'heating', 'parking', 'builder']) expect(cell(id, col).value).toBeNull()
+  })
+
+  it('CT-13 공급 없음 → 공급 자리 — + 공급 미확인', () => {
+    expect(cell('area', column({ area: { supplyArea: null } }))).toEqual({ value: '—/84.80㎡', sub: '공급 미확인' })
+  })
+
+  it('CT-14 규제 판정 데이터 없으면 배지 없음(—)', () => {
+    expect(cell('regulation', column()).badges).toEqual([])
+  })
+})
+
+describe('전세 묶음 (CT-15)', () => {
+  it('BANB-98 저장값 그대로 61%', () => expect(cell('jeonseRatio', column())).toEqual({ value: '61%', sub: '최근 6개월 14건' }))
+  it('전세 거래 없음 → —', () => {
+    const rent = { jeonsePrice: null, jeonseCount: 0, jeonseRatio: null, jeonseGap: null, rentYieldTenths: null, rentCount: 0 }
+    expect(cell('jeonseRatio', column({ area: { rent } })).value).toBeNull()
+  })
+  it('6개월 매매 없음 → 미확인(상세와 같음)', () => {
+    const rent = { jeonsePrice: 50000, jeonseCount: 3, jeonseRatio: null, jeonseGap: null, rentYieldTenths: null, rentCount: 0 }
+    expect(cell('jeonseRatio', column({ area: { rent } }))).toEqual({ value: '미확인', sub: '6개월 매매 없음' })
+  })
+})

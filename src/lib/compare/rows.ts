@@ -1,0 +1,253 @@
+/**
+ * 비교 표 행 정의(BANB-112) — 순수 함수. **행은 여기 한곳에만 정의한다.**
+ * 다음 이슈가 행을 더할 때(A1 입지 → `location` 묶음, BANB-107 용적률·건폐율 → `complex` 묶음 끝 또는 새 묶음)
+ * COMPARE_GROUPS 에 묶음·행만 넣으면 화면은 그대로 그린다. 값 계산은 상세와 같은 함수를 부른다.
+ *
+ * 묶음 순서: 가격 → 살 각 → 단지 → 전세 → (입지, A1) → (용적률, BANB-107). 승자 표시는 하지 않는다(값만 나란히).
+ * 값이 없으면 value = null → 화면이 `—`(U+2014).
+ */
+import { computeNeed, displayBalance, displayNeed, isProfileReady, type BuyerProfile } from '../calc/engine'
+import { regionOf, type Policy } from '../calc/policy'
+import type { AreaUnit } from '../areaUnit'
+import { m2 } from '../detail/area'
+import type { RentStats } from '../detail/rent'
+import { changeTenths, formatChange, recentRange, type Trade } from '../detail/stats'
+import { dot, isKaptMatched } from '../detail/view'
+import { parkingPerHouseholdLabel } from '../map/filter'
+import { ageYears, pyeongOf } from '../map/summary'
+import { formatManwon } from '../money'
+import { regulationBadges, type Regulation, type RegulationBadge } from '../regulation'
+import { basisM2, perPyeong, type Basis } from './chart'
+
+export const DASH = '—'
+
+/** 열 하나에 필요한 값(repo.ComplexDetail·DetailArea 에서 필요한 칸만) */
+export interface ColumnComplex {
+  id: number
+  name: string
+  sigunguCode: string
+  isCapitalArea: boolean
+  approvedOn: string | null
+  buildYear: number | null
+  households: number | null
+  buildings: number | null
+  hallwayType: string | null
+  heatingType: string | null
+  parkingSpaces: number | null
+  builder: string | null
+  matchStatus: string
+}
+
+export interface ColumnArea {
+  id: number
+  exclusiveArea: number
+  supplyArea: number | null
+  latestPrice: number | null
+  latestDate: string | null
+  peakPrice: number | null
+  peakDate: string | null
+  earlyPeakPrice: number | null
+  earlyPeakDate: string | null
+  rent: RentStats
+}
+
+export interface ColumnData {
+  complex: ColumnComplex
+  area: ColumnArea
+  trades: readonly Trade[]
+}
+
+export interface RowContext {
+  today: string
+  todayYear: number
+  basis: Basis
+  /** undefined = 불러오는 중, null = 설정값 오류 */
+  policy: Policy | null | undefined
+  /** undefined = 불러오는 중 */
+  profile: BuyerProfile | null | undefined
+  regulation: Regulation | null
+}
+
+export interface Cell {
+  /** null = `—` */
+  value: string | null
+  sub?: string | null
+  /** 대비 % 색(상세와 같음) / 부족·여유 색(상세와 같음) */
+  tone?: 'up' | 'down' | 'short' | 'enough' | null
+  /** 규제 배지(규제 행만). 비어 있으면 `—` */
+  badges?: RegulationBadge[]
+}
+
+export interface RowDef {
+  id: string
+  label: string
+  /** 항목명 아래 알약(평당가 `전용면적 기준`) */
+  note?: (ctx: RowContext) => string | null
+  cell: (col: ColumnData, ctx: RowContext) => Cell
+}
+
+export interface GroupDef {
+  id: string
+  title: string
+  /** 내 자금이 있어야 보이는 묶음(없으면 화면이 `내 자금 입력` 한 줄로 바꾼다) */
+  needsProfile?: boolean
+  rows: RowDef[]
+}
+
+const none: Cell = { value: null }
+
+/** 전고점·전전고점 대비: `−6.7%` + `10억 5,000만 · 21.10` */
+function changeCell(latest: number | null, peak: number | null, peakDate: string | null): Cell {
+  const tenths = changeTenths(latest, peak)
+  if (tenths === null || peak === null || peakDate === null) return none
+  return {
+    value: formatChange(tenths),
+    sub: `${formatManwon(peak)} · ${peakDate.slice(2, 4)}.${peakDate.slice(5, 7)}`,
+    tone: tenths === 0 ? null : tenths < 0 ? 'down' : 'up',
+  }
+}
+
+/** 살 각 계산 — 상세 머리 알약(headBalance)·살 각 탭과 같은 입력: 최근 1건 가격·전용면적·지역·정책·내 자금 */
+function needOf(col: ColumnData, ctx: RowContext) {
+  const { policy, profile } = ctx
+  if (col.area.latestPrice === null || !policy || !isProfileReady(profile ?? null)) return null
+  try {
+    return computeNeed(policy, profile!, regionOf(policy, col.complex.sigunguCode, col.complex.isCapitalArea), col.area.latestPrice, col.area.exclusiveArea)
+  } catch {
+    return null
+  }
+}
+
+const kapt = (col: ColumnData, v: string | null): Cell => (isKaptMatched(col.complex.matchStatus) && v !== null ? { value: v } : none)
+
+export const COMPARE_GROUPS: readonly GroupDef[] = [
+  {
+    id: 'price',
+    title: '가격',
+    rows: [
+      {
+        id: 'latest',
+        label: '최근 실거래',
+        cell: ({ area }) => (area.latestPrice !== null && area.latestDate !== null ? { value: formatManwon(area.latestPrice), sub: dot(area.latestDate) } : none),
+      },
+      {
+        id: 'range6m',
+        label: '6개월 범위',
+        cell: ({ trades }, { today }) => {
+          // 상세 가격 요약 1칸과 같은 recentRange(경계일 제외). 6개월 거래가 없으면 `—`
+          const r = recentRange(trades, today)
+          if (!r) return none
+          return { value: r.min === r.max ? formatManwon(r.min) : `${formatManwon(r.min)} ~ ${formatManwon(r.max)}` }
+        },
+      },
+      { id: 'peak', label: '전고점 대비', cell: ({ area }) => changeCell(area.latestPrice, area.peakPrice, area.peakDate) },
+      { id: 'earlyPeak', label: '전전고점 대비', cell: ({ area }) => changeCell(area.latestPrice, area.earlyPeakPrice, area.earlyPeakDate) },
+      {
+        id: 'perPyeong',
+        label: '평당가',
+        note: ({ basis }) => (basis === 'exclusive' ? '전용면적 기준' : null),
+        cell: ({ area }, { basis }) => {
+          // 최근 실거래 1건 ÷ 기준평(명세 보충 Q2). 부제는 나눈 평(정수 표기)
+          if (area.latestPrice === null) return none
+          const m = basisM2(area, basis)
+          return { value: formatManwon(perPyeong(area.latestPrice, m)), sub: `${basis === 'supply' ? '공급' : '전용'} ${pyeongOf(m)}평` }
+        },
+      },
+    ],
+  },
+  {
+    id: 'buy',
+    title: '살 각',
+    needsProfile: true,
+    rows: [
+      {
+        id: 'need',
+        label: '필요 자금',
+        cell: (col, ctx) => {
+          const n = needOf(col, ctx)
+          return n ? { value: formatManwon(displayNeed(n.needWon)) } : none
+        },
+      },
+      {
+        id: 'balance',
+        label: '부족/여유',
+        cell: (col, ctx) => {
+          const n = needOf(col, ctx)
+          if (!n || n.balanceWon === null) return none
+          const b = displayBalance(n.balanceWon)
+          return { value: `${formatManwon(b.manwon)} ${b.kind === 'short' ? '부족' : '여유'}`, tone: b.kind }
+        },
+      },
+    ],
+  },
+  {
+    id: 'complex',
+    title: '단지',
+    rows: [
+      {
+        id: 'area',
+        label: '공급/전용',
+        cell: ({ area }) => ({ value: `${area.supplyArea !== null ? area.supplyArea.toFixed(2) : DASH}/${m2(area.exclusiveArea)}`, sub: area.supplyArea === null ? '공급 미확인' : null }),
+      },
+      {
+        id: 'households',
+        label: '세대수',
+        cell: (col) => kapt(col, col.complex.households !== null ? `${col.complex.households.toLocaleString('ko-KR')}세대` : null),
+      },
+      {
+        id: 'age',
+        label: '연차',
+        cell: ({ complex }, { todayYear }) => {
+          // 상세 머리와 같은 ageYears(사용승인일, 없으면 실거래 건축년도)
+          const age = ageYears(complex.approvedOn, complex.buildYear, todayYear)
+          if (age === null) return none
+          return { value: `${age}년차`, sub: complex.approvedOn ? dot(complex.approvedOn.slice(0, 7)) : complex.buildYear ? `${complex.buildYear}년 준공` : null }
+        },
+      },
+      { id: 'buildings', label: '동수', cell: (col) => kapt(col, col.complex.buildings !== null ? `${col.complex.buildings.toLocaleString('ko-KR')}개 동` : null) },
+      { id: 'hallway', label: '복도유형', cell: (col) => kapt(col, col.complex.hallwayType) },
+      { id: 'heating', label: '난방', cell: (col) => kapt(col, col.complex.heatingType) },
+      { id: 'parking', label: '세대당 주차', cell: (col) => kapt(col, parkingPerHouseholdLabel(col.complex.parkingSpaces, col.complex.households)) },
+      { id: 'builder', label: '시공사', cell: (col) => kapt(col, col.complex.builder) },
+      {
+        id: 'regulation',
+        label: '규제',
+        cell: ({ complex }, { regulation, today }) => {
+          const badges = regulationBadges(regulation, complex.sigunguCode, today)
+          return { value: null, badges }
+        },
+      },
+    ],
+  },
+  {
+    id: 'rent',
+    title: '전세',
+    rows: [
+      {
+        id: 'jeonseRatio',
+        label: '전세가율',
+        cell: ({ area }) => {
+          // BANB-98 저장값·표시 규칙 그대로(상세 전월세 카드): 전세 거래 없음 / 6개월 매매 없으면 미확인
+          const r = area.rent
+          if (r.jeonsePrice === null) return { value: null, sub: '전세 거래 없음' }
+          if (r.jeonseRatio === null) return { value: '미확인', sub: '6개월 매매 없음' }
+          return { value: `${r.jeonseRatio}%`, sub: `최근 6개월 ${(r.jeonseCount ?? 0).toLocaleString('ko-KR')}건` }
+        },
+      },
+    ],
+  },
+]
+
+/** 내 자금이 계산에 쓸 만큼 있는지(없으면 살 각 묶음 대신 한 줄 안내). undefined = 불러오는 중 */
+export function profileState(profile: BuyerProfile | null | undefined): 'loading' | 'ready' | 'missing' {
+  if (profile === undefined) return 'loading'
+  return isProfileReady(profile) ? 'ready' : 'missing'
+}
+
+/** 열 머리 평형 표기: 평 모드 `34평` + 작게 `84.97㎡`, ㎡ 모드 `84.97㎡` + 작게 `공급 34평` */
+export function headArea(a: { exclusiveArea: number; supplyArea: number | null }, unit: AreaUnit): { title: string; small: string } {
+  if (unit === 'm2') return { title: m2(a.exclusiveArea), small: a.supplyArea !== null ? `공급 ${pyeongOf(a.supplyArea)}평` : '공급 미확인' }
+  return a.supplyArea !== null
+    ? { title: `${pyeongOf(a.supplyArea)}평`, small: m2(a.exclusiveArea) }
+    : { title: `전용 ${pyeongOf(a.exclusiveArea)}평`, small: m2(a.exclusiveArea) }
+}

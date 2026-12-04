@@ -579,6 +579,19 @@ export async function fetchHalfSeries(areaTypeId: number, signal?: AbortSignal):
   }))
 }
 
+/**
+ * 비교함의 평형이 아직 있는지(BANB-112). 있는 평형 id → 그 평형의 단지 id. 없어진 평형은 Map 에 없다.
+ * 조회 실패는 예외로 던진다(호출하는 쪽이 "없어짐"으로 보지 않게, QA CR-04).
+ */
+export async function fetchAreaComplexIds(areaTypeIds: readonly number[]): Promise<Map<number, number>> {
+  const out = new Map<number, number>()
+  if (areaTypeIds.length === 0) return out
+  const { data, error } = await db().from('area_types').select('id, complex_id').in('id', [...areaTypeIds])
+  if (error) throw new RepoError(error.message)
+  for (const r of data) out.set(r.id, r.complex_id)
+  return out
+}
+
 /** 마지막 일일 수집 시각(명세 6절 "마지막 수집일"). 로그인 사용자만 읽을 수 있다. */
 export async function fetchLastCollectedAt(): Promise<string | null> {
   const { data, error } = await db()
