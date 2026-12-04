@@ -305,8 +305,21 @@ describe('입지 행 (BANB-113 A1a, QA LN-06·LU-04)', () => {
   const group = COMPARE_GROUPS.find((g) => g.id === 'location')!
   const cells = (col: ColumnData) => Object.fromEntries(group.rows.map((r) => [r.id, r.cell(col, ctx())]))
 
-  it('행 순서: 역 · 1km 안 역 · 초등학교 · 중학교 · 공원 (A1b 줄 없음)', () => {
-    expect(group.rows.map((r) => r.label)).toEqual(['역', '1km 안 역', '초등학교', '중학교', '공원'])
+  it('행 순서: 역 · 1km 안 역 · 초등학교 · 중학교 · 공원 · 학원 · 병원·의원 · 대형마트', () => {
+    expect(group.rows.map((r) => r.label)).toEqual(['역', '1km 안 역', '초등학교', '중학교', '공원', '학원 1km 안', '병원·의원 1km 안', '대형마트'])
+  })
+  it('A1b 묶음 계산 전(store·mart 키 없음)이면 학원·병원·마트 칸 `—`, 모든 열이 그러면 줄이 숨음 (QA LN-03)', () => {
+    const c = cells(column({ complex: { location: loc } }))
+    expect([c.academies, c.hospitals, c.mart]).toEqual([{ value: null }, { value: null }, { value: null }])
+    expect(visibleRows(group, [column({ complex: { location: loc } })], ctx()).map((r) => r.id)).not.toContain('academies')
+  })
+  it('A1b 계산 뒤: 학원 0곳은 `0곳`, 병원 수, 마트 이름·거리, 3km 안에 없음 (QA LN-05·LN-06)', () => {
+    const a1b = { ...loc, academies1km: 0, hospitals1km: 18, martName: '홈플러스 월곡점', martDistanceM: 1250, sourceDates: { ...loc.sourceDates, store: '2026-09-30', mart: '2026-12-03' } }
+    const c = cells(column({ complex: { location: a1b } }))
+    expect(c.academies).toEqual({ value: '0곳', sub: null })
+    expect(c.hospitals).toEqual({ value: '18곳', sub: null })
+    expect(c.mart).toEqual({ value: '홈플러스 월곡점', sub: '1.3km' })
+    expect(cells(column({ complex: { location: { ...a1b, martName: null, martDistanceM: null } } })).mart).toEqual({ value: '3km 안에 없음' })
   })
   it('상세와 같은 값·표기, 3km 안에 없으면 `3km 안에 없음`', () => {
     const c = cells(column({ complex: { location: loc } }))

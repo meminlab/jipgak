@@ -3,9 +3,9 @@
  * 다음 이슈가 행을 더할 때(A1 입지 → `location` 묶음, BANB-107 용적률·건폐율 → `complex` 묶음 끝 또는 새 묶음)
  * COMPARE_GROUPS 에 묶음·행만 넣으면 화면은 그대로 그린다. 값 계산은 상세와 같은 함수를 부른다.
  *
- * 묶음 순서: 가격 → 살 각 → 단지(끝에 용적률·건폐율, BANB-107) → 전세 → 입지(BANB-113 A1a). 승자 표시는 하지 않는다(값만 나란히).
+ * 묶음 순서: 가격 → 살 각 → 단지(끝에 용적률·건폐율, BANB-107) → 전세 → 입지(BANB-113 A1a · BANB-114 A1b). 승자 표시는 하지 않는다(값만 나란히).
  * 입지 칸은 상세 입지 카드와 같은 lib/location/view 값. 계산 전·좌표 없음·묶음 계산 전은 `—`, 계산했는데 3km 안에 없으면 `3km 안에 없음`.
- * A1b(BANB-114)는 LOCATION_ROW_IDS 에 academies·hospitals·mart 를 더하면 된다.
+ * 학원·병원·마트 줄은 그 묶음(store·mart)이 계산 전인 열만 있으면 모든 열이 `—`라 숨는다(기획 결정 12-03, A1b 적재 전).
  * 값이 없으면 value = null → 화면이 `—`(U+2014). 비교 중인 모든 열이 빈 행은 숨기고, 묶음의 행이 모두 숨으면 묶음 제목도 숨긴다(BANB-123).
  * 세대수·세대당 주차는 K-apt 가 없으면 건축물대장 값(BANB-123, K-apt 연결과 상관없이). 동수 행은 없다(BANB-123, 상세에는 있음).
  */
@@ -151,6 +151,9 @@ const LOCATION_ROW_IDS: readonly { id: LocationRow['id']; label: string }[] = [
   { id: 'elementary', label: '초등학교' },
   { id: 'middle', label: '중학교' },
   { id: 'park', label: '공원' },
+  { id: 'academies', label: '학원 1km 안' },
+  { id: 'hospitals', label: '병원·의원 1km 안' },
+  { id: 'mart', label: '대형마트' },
 ]
 
 export const COMPARE_GROUPS: readonly GroupDef[] = [
