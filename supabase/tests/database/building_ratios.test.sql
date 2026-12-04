@@ -38,14 +38,16 @@ select (select id from public.complexes where apt_seq = 'R-1') as c1,
        (select id from public.complexes where apt_seq = 'R-2') as c2,
        (select id from public.complexes where apt_seq = 'R-3') as c3;
 -- 테스트 대상 3곳만 보이게(다른 단지가 있어도 결과가 같도록) 나머지는 확인함 처리
-update public.complexes set floor_area_ratio_source = 'no_value', building_coverage_ratio_source = 'no_value', ratio_checked_at = now()
+update public.complexes set floor_area_ratio_source = 'no_value', building_coverage_ratio_source = 'no_value', ratio_checked_at = now(),
+  ledger_households_source = 'no_value', ledger_parking_source = 'no_value', ledger_counts_checked_at = now()
 where apt_seq not in ('R-1', 'R-2', 'R-3');
 
 select is((public.ratio_targets('2026-12-03', 10)->>'pending')::int, 3, '조회 전 3곳');
 select is(jsonb_array_length(public.ratio_targets('2026-12-03', 2)->'targets'), 2, 'limit 만큼만');
 select is(
   public.ratio_targets('2026-12-03', 1)->'targets'->0,
-  (select jsonb_build_object('id', c1, 'sigungu_code', '11710', 'umd_code', '10100', 'jibun', '19', 'bonbun', 19, 'bubun', 0) from ids),
+  (select jsonb_build_object('id', c1, 'sigungu_code', '11710', 'umd_code', '10100', 'jibun', '19', 'bonbun', 19, 'bubun', 0,
+     'ratio_done', false, 'shared_lot', false) from ids),
   'id 순 + 주소');
 
 -- ---------------------------------------------------------------------------
@@ -53,14 +55,14 @@ select is(
 -- ---------------------------------------------------------------------------
 select is(
   (select public.save_ratios(jsonb_build_array(
-     jsonb_build_object('id', c1, 'far', '245.37', 'bcr', '18.9', 'far_source', 'recap', 'bcr_source', 'recap'),
-     jsonb_build_object('id', c2, 'far', null, 'bcr', null, 'far_source', 'block_jibun', 'bcr_source', 'block_jibun'))) from ids),
+     jsonb_build_object('id', c1, 'far', '245.37', 'bcr', '18.9', 'far_source', 'recap', 'bcr_source', 'recap', 'hh', 732, 'pk', 1222, 'hh_source', 'recap', 'pk_source', 'recap'),
+     jsonb_build_object('id', c2, 'far', null, 'bcr', null, 'far_source', 'block_jibun', 'bcr_source', 'block_jibun', 'hh', null, 'pk', null, 'hh_source', 'block_jibun', 'pk_source', 'block_jibun'))) from ids),
   2, '2곳 저장');
 select is((select floor_area_ratio::text from public.complexes where id = (select c1 from ids)), '245.37', '원값 그대로(V-01)');
 select is((select building_coverage_ratio_source from public.complexes where id = (select c2 from ids)), 'block_jibun', '미확인 사유 저장');
 select is(
   (select public.save_ratios(jsonb_build_array(
-     jsonb_build_object('id', c1, 'far', '300', 'bcr', '20', 'far_source', 'title', 'bcr_source', 'title'))) from ids),
+     jsonb_build_object('id', c1, 'far', '300', 'bcr', '20', 'far_source', 'title', 'bcr_source', 'title', 'hh', 1, 'pk', 1, 'hh_source', 'title', 'pk_source', 'title'))) from ids),
   0, '확인한 단지는 덮어쓰지 않음');
 select is((public.ratio_targets('2026-12-03', 10)->>'pending')::int, 1, '남은 1곳');
 

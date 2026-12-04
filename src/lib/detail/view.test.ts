@@ -60,6 +60,8 @@ const X: InfoInput = {
   floorAreaRatio: null,
   buildingCoverageRatio: null,
   ratioCheckedAt: null,
+  householdsFrom: 'kapt',
+  parkingFrom: 'kapt',
 }
 
 const t = (date: string, price: number, over: Partial<Trade> = {}): Trade => ({

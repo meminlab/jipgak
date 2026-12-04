@@ -3,10 +3,12 @@
  *   머리: `시군구 동 · N년차 · N세대` / 현재가(최근 1건, 해제 제외) / 부족·여유 알약
  *   시세 탭: 가격 요약 2칸(6개월 거래 · 전고점 대비), 실거래 표 최근 5건 + 더보기
  *   단지 정보 탭: 주소·사용승인·세대·동·복도·주차·시공사(K-apt), 미연결이면 카드 전체 "단지 정보 없음"
+ *     (BANB-123: 미연결이어도 건축물대장 세대수·주차가 있으면 표를 보이고 없는 줄은 "정보 없음")
  * 결정 기록(기획 2026-12-02, BANB-83 Q1~Q5)을 그대로 따른다.
  */
 import { computeNeed, displayBalance, isProfileReady, type Balance, type BuyerProfile } from '../calc/engine'
 import type { Policy, Region } from '../calc/policy'
+import { ledgerSourceLabel, type CountOrigins } from '../counts'
 import { parkingPerHouseholdLabel } from '../map/filter'
 import { ageYears } from '../map/summary'
 import { formatManwon } from '../money'
@@ -169,7 +171,7 @@ export function tradeRows<T>(trades: readonly T[], expanded: boolean): { rows: r
 // 단지 정보 탭
 // ---------------------------------------------------------------------------
 
-export interface InfoInput extends HeadInput, RatioInput {
+export interface InfoInput extends HeadInput, RatioInput, CountOrigins {
   sidoName: string | null
   jibun: string | null
   buildings: number | null
@@ -209,10 +211,19 @@ export function parkingPerHousehold(parkingSpaces: number | null, households: nu
 
 /**
  * 단지 정보 표. K-apt 미연결이면 null(카드 전체 "단지 정보 없음", I-02).
+ * BANB-123: 미연결이어도 건축물대장 세대수가 있으면 `세대·동`·`주차` 두 줄만 보인다(주차 없으면 "정보 없음").
+ *   대장 주차만 있고 세대수가 없으면 세대당 주차를 낼 수 없어 "단지 정보 없음" 그대로(QA I-01~I-03, 기획 Q5).
+ * 세대수·주차는 repo 가 K-apt 우선·없으면 대장으로 합친 값이다(lib/counts).
  * 사용승인일이 없으면 실거래 건축년도로 연차를 낸다(Q12 보완, I-06).
  */
 export function infoRows(c: InfoInput, todayYear: number): InfoRow[] | null {
-  if (!isKaptMatched(c.matchStatus)) return null
+  if (!isKaptMatched(c.matchStatus)) {
+    if (c.householdsFrom !== 'ledger' || c.households === null) return null
+    return [
+      { label: '세대·동', value: householdsAndBuildings(c.households, c.buildings) },
+      { label: '주차', value: parkingPerHousehold(c.parkingSpaces, c.households) },
+    ]
+  }
   const addr = [shortSido(c.sidoName), c.sigunguName, c.umdName, c.jibun].filter(Boolean).join(' ')
   const age = ageYears(c.approvedOn, c.buildYear, todayYear)
   const ageText = age !== null ? ` (${age}년차)` : ''
@@ -226,4 +237,20 @@ export function infoRows(c: InfoInput, todayYear: number): InfoRow[] | null {
     { label: '주차', value: parkingPerHousehold(c.parkingSpaces, c.households) },
     { label: '시공사', value: c.builder },
   ]
+}
+
+/**
+ * 단지 정보 카드 아래 출처 줄 항목(BANB-123, QA I-05~I-09). 값 옆에는 출처를 붙이지 않고 여기 항목별로 적는다.
+ *   K-apt: 연결 단지, 또는 카드 전체 "단지 정보 없음"일 때(지금처럼). 미연결 + 대장 표면 뺀다.
+ *   대장 세대수·주차: 표에 실제로 보인 항목만(세대당 주차는 세대수도 있어야 보임).
+ *   용적률·건폐율: 줄이 보일 때(조회 전이면 줄과 함께 숨김).
+ */
+export function infoSources(c: InfoInput, rows: InfoRow[] | null, ratioShown: boolean): string[] {
+  const shown = (label: string) => rows?.some((r) => r.label === label && r.value !== null) ?? false
+  const ledger = ledgerSourceLabel({
+    householdsFrom: shown('세대·동') ? c.householdsFrom : null,
+    parkingFrom: shown('주차') ? c.parkingFrom : null,
+  })
+  const kapt = isKaptMatched(c.matchStatus) || rows === null
+  return [kapt ? '공동주택 단지정보(K-apt)' : null, ledger, ratioShown ? '용적률·건폐율 건축물대장' : null].filter((x): x is string => x !== null)
 }

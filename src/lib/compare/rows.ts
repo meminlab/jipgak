@@ -4,7 +4,8 @@
  * COMPARE_GROUPS 에 묶음·행만 넣으면 화면은 그대로 그린다. 값 계산은 상세와 같은 함수를 부른다.
  *
  * 묶음 순서: 가격 → 살 각 → 단지(끝에 용적률·건폐율, BANB-107) → 전세 → (입지, A1). 승자 표시는 하지 않는다(값만 나란히).
- * 값이 없으면 value = null → 화면이 `—`(U+2014).
+ * 값이 없으면 value = null → 화면이 `—`(U+2014). 비교 중인 모든 열이 빈 행은 숨기고, 묶음의 행이 모두 숨으면 묶음 제목도 숨긴다(BANB-123).
+ * 세대수·세대당 주차는 K-apt 가 없으면 건축물대장 값(BANB-123, K-apt 연결과 상관없이). 동수 행은 없다(BANB-123, 상세에는 있음).
  */
 import { computeNeed, displayBalance, displayNeed, isProfileReady, type BuyerProfile } from '../calc/engine'
 import { regionOf, type Policy } from '../calc/policy'
@@ -12,6 +13,7 @@ import type { AreaUnit } from '../areaUnit'
 import { m2 } from '../detail/area'
 import type { RentStats } from '../detail/rent'
 import { changeTenths, formatChange, recentRange, type Trade } from '../detail/stats'
+import type { CountOrigins } from '../counts'
 import { dot, isKaptMatched } from '../detail/view'
 import { parkingPerHouseholdLabel } from '../map/filter'
 import { ageYears, pyeongOf } from '../map/summary'
@@ -23,15 +25,15 @@ import { basisM2, perPyeong, type Basis } from './chart'
 export const DASH = '—'
 
 /** 열 하나에 필요한 값(repo.ComplexDetail·DetailArea 에서 필요한 칸만) */
-export interface ColumnComplex {
+export interface ColumnComplex extends CountOrigins {
   id: number
   name: string
   sigunguCode: string
   isCapitalArea: boolean
   approvedOn: string | null
   buildYear: number | null
+  /** 세대수·총주차대수: K-apt 우선, 없으면 건축물대장(repo 가 합친 값, 가져온 곳은 *From) */
   households: number | null
-  buildings: number | null
   hallwayType: string | null
   heatingType: string | null
   parkingSpaces: number | null
@@ -123,6 +125,9 @@ function needOf(col: ColumnData, ctx: RowContext) {
 }
 
 const kapt = (col: ColumnData, v: string | null): Cell => (isKaptMatched(col.complex.matchStatus) && v !== null ? { value: v } : none)
+const text = (v: string | null): Cell => (v !== null ? { value: v } : none)
+const householdsText = (c: ColumnComplex) => (c.households !== null ? `${c.households.toLocaleString('ko-KR')}세대` : null)
+const parkingText = (c: ColumnComplex) => parkingPerHouseholdLabel(c.parkingSpaces, c.households)
 /** 정수 % 한 칸(BANB-107 용적률·건폐율). 없으면 `—` */
 const pct = (n: number | null): Cell => (n !== null ? { value: `${n}%` } : none)
 
@@ -195,11 +200,8 @@ export const COMPARE_GROUPS: readonly GroupDef[] = [
         label: '공급/전용',
         cell: ({ area }) => ({ value: `${area.supplyArea !== null ? area.supplyArea.toFixed(2) : DASH}/${m2(area.exclusiveArea)}`, sub: area.supplyArea === null ? '공급 미확인' : null }),
       },
-      {
-        id: 'households',
-        label: '세대수',
-        cell: (col) => kapt(col, col.complex.households !== null ? `${col.complex.households.toLocaleString('ko-KR')}세대` : null),
-      },
+      // BANB-123: 세대수·세대당 주차는 K-apt 가 없으면 건축물대장 값이라 K-apt 연결과 상관없이 보인다
+      { id: 'households', label: '세대수', cell: ({ complex }) => text(householdsText(complex)) },
       {
         id: 'age',
         label: '연차',
@@ -210,10 +212,9 @@ export const COMPARE_GROUPS: readonly GroupDef[] = [
           return { value: `${age}년차`, sub: complex.approvedOn ? dot(complex.approvedOn.slice(0, 7)) : complex.buildYear ? `${complex.buildYear}년 준공` : null }
         },
       },
-      { id: 'buildings', label: '동수', cell: (col) => kapt(col, col.complex.buildings !== null ? `${col.complex.buildings.toLocaleString('ko-KR')}개 동` : null) },
       { id: 'hallway', label: '복도유형', cell: (col) => kapt(col, col.complex.hallwayType) },
       { id: 'heating', label: '난방', cell: (col) => kapt(col, col.complex.heatingType) },
-      { id: 'parking', label: '세대당 주차', cell: (col) => kapt(col, parkingPerHouseholdLabel(col.complex.parkingSpaces, col.complex.households)) },
+      { id: 'parking', label: '세대당 주차', cell: ({ complex }) => text(parkingText(complex)) },
       { id: 'builder', label: '시공사', cell: (col) => kapt(col, col.complex.builder) },
       // BANB-107: 건축물대장 값이라 K-apt 연결과 상관없이 보인다. 조회 전·미확인은 `—`
       { id: 'far', label: '용적률', cell: ({ complex }) => pct(ratioPercent(complex.floorAreaRatio)) },
@@ -246,6 +247,31 @@ export const COMPARE_GROUPS: readonly GroupDef[] = [
     ],
   },
 ]
+
+/**
+ * 빈 칸인지: 값 없음(`—`)이고 빈 이유 부제도 없음. 빈 이유 부제(전세가율 `6개월 매매 없음` 등)가 있으면 빈 칸으로 보지 않는다(QA C-10).
+ * 규제 행은 배지가 0개면 빈 칸(QA C-09, 기획 Q8).
+ */
+export function isEmptyCell(c: Cell): boolean {
+  if (c.badges !== undefined) return c.badges.length === 0
+  return c.value === null && !c.sub
+}
+
+/**
+ * 보일 행(BANB-123): 비교 중인 모든 열이 빈 칸인 행은 숨긴다. 아직 불러오는 중·오류인 열(null)이 있거나 정책·내 자금을 불러오는 중이면 모두 보인다(줄이 들썩이지 않게).
+ * 빈 배열이면 묶음 제목도 숨긴다.
+ */
+export function visibleRows(group: GroupDef, cols: readonly (ColumnData | null)[], ctx: RowContext): RowDef[] {
+  // 정책·내 자금을 불러오는 중이면 살 각·규제 칸이 잠깐 비어 있으므로 숨기지 않는다
+  if (cols.length === 0 || cols.some((c) => c === null) || ctx.policy === undefined || ctx.profile === undefined) return group.rows
+  return group.rows.filter((row) => cols.some((col) => !isEmptyCell(row.cell(col!, ctx))))
+}
+
+/** 이 열이 표에 건축물대장 세대수·주차를 실제로 보여 주는지(세대당 주차는 세대수도 있어야 보임) → 표 아래 안내 한 줄 */
+export function showsLedgerCounts(c: ColumnComplex): boolean {
+  return (c.householdsFrom === 'ledger' && householdsText(c) !== null) || (c.parkingFrom === 'ledger' && parkingText(c) !== null)
+}
+export const LEDGER_NOTE = '세대수·주차 일부는 건축물대장 기준이에요.'
 
 /** 내 자금이 계산에 쓸 만큼 있는지(없으면 살 각 묶음 대신 한 줄 안내). undefined = 불러오는 중 */
 export function profileState(profile: BuyerProfile | null | undefined): 'loading' | 'ready' | 'missing' {

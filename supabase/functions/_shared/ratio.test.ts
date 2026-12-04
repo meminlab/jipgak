@@ -120,15 +120,15 @@ describe('응답 해석', () => {
     const env = parseLedgerEnvelope(RECAP_XML)
     expect(env.ok && env.total).toBe(1)
     if (!env.ok) return
-    expect(env.items.map((i) => ratioRowFromItem(i, xmlTag, false))).toEqual([{ far: '245.37', bcr: '18.9' }])
+    expect(env.items.map((i) => ratioRowFromItem(i, xmlTag, false))).toEqual([{ far: '245.37', bcr: '18.9', households: 0, parking: 0 }])
   })
   it('표제부 item → 행(주건축물 여부)', () => {
     const env = parseLedgerEnvelope(TITLE_XML)
     if (!env.ok) throw new Error('parse')
     const rows = env.items.map((i) => ratioRowFromItem(i, xmlTag, true))
     expect(rows).toEqual([
-      { far: '199.9', bcr: '15', main: true },
-      { far: '0', bcr: '0', main: false },
+      { far: '199.9', bcr: '15', main: true, households: 0, parking: 0, purpose: null },
+      { far: '0', bcr: '0', main: false, households: 0, parking: 0, purpose: null },
     ])
     expect(pickOf(decideRatios([], rows, env.total))).toEqual(['199.9', '15', 'title', 'title'])
   })

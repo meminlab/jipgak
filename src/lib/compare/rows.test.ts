@@ -5,7 +5,7 @@ import type { BuyerProfile } from '../calc/engine'
 import { regionOf } from '../calc/policy'
 import type { Trade } from '../detail/stats'
 import { balanceText, headBalance, priceSummary } from '../detail/view'
-import { COMPARE_GROUPS, profileState, type ColumnData, type RowContext } from './rows'
+import { COMPARE_GROUPS, isEmptyCell, LEDGER_NOTE, profileState, showsLedgerCounts, visibleRows, type ColumnData, type RowContext } from './rows'
 
 const TODAY = '2026-12-03'
 const policy = seedPolicy()
@@ -38,7 +38,6 @@ function column(over: { area?: Partial<ColumnData['area']>; complex?: Partial<Co
       approvedOn: '2008-11-20',
       buildYear: 2008,
       households: 1230,
-      buildings: 14,
       hallwayType: '계단식',
       heatingType: '개별난방',
       parkingSpaces: 1380,
@@ -46,6 +45,8 @@ function column(over: { area?: Partial<ColumnData['area']>; complex?: Partial<Co
       matchStatus: 'matched_jibun',
       floorAreaRatio: null,
       buildingCoverageRatio: null,
+      householdsFrom: 'kapt',
+      parkingFrom: 'kapt',
       ...over.complex,
     },
     area: {
@@ -179,14 +180,35 @@ describe('단지 묶음 (CT-12~14)', () => {
     const col = column()
     expect(cell('households', col).value).toBe('1,230세대')
     expect(cell('age', col)).toEqual({ value: '19년차', sub: '2008.11' })
-    expect(cell('buildings', col).value).toBe('14개 동')
     expect(cell('parking', col).value).toBe('1.12대') // 1380 ÷ 1230 = 1.1219… → 1.12
     expect(cell('area', col).value).toBe('111.52/84.80㎡')
   })
 
-  it('CT-12 K-apt 미연결 단지는 K-apt 칸 모두 —', () => {
+  it('CT-12 K-apt 미연결 단지는 K-apt 칸(복도·난방·시공사) —', () => {
     const col = column({ complex: { matchStatus: 'unmatched' } })
-    for (const id of ['households', 'buildings', 'hallway', 'heating', 'parking', 'builder']) expect(cell(id, col).value).toBeNull()
+    for (const id of ['hallway', 'heating', 'builder']) expect(cell(id, col).value).toBeNull()
+  })
+
+  it('BANB-123 동수 행 없음(비교에서만 뺌)', () => {
+    expect(COMPARE_GROUPS.flatMap((g) => g.rows.map((r) => r.id))).not.toContain('buildings')
+    expect(COMPARE_GROUPS.flatMap((g) => g.rows.map((r) => r.label))).not.toContain('동수')
+  })
+
+  it('BANB-123 세대수·세대당 주차는 K-apt 미연결이어도 합친 값(건축물대장)을 보임', () => {
+    const col = column({ complex: { matchStatus: 'unmatched', households: 90, parkingSpaces: 38, householdsFrom: 'ledger', parkingFrom: 'ledger' } })
+    expect([cell('households', col).value, cell('parking', col).value]).toEqual(['90세대', '0.42대'])
+    const none = column({ complex: { matchStatus: 'unmatched', households: null, parkingSpaces: null, householdsFrom: null, parkingFrom: null } })
+    expect([cell('households', none).value, cell('parking', none).value]).toEqual([null, null])
+  })
+
+  it('BANB-123 대장 안내 한 줄: 대장 값이 표에 실제로 보일 때만', () => {
+    const c = (o: Partial<ColumnData['complex']>) => column({ complex: o }).complex
+    expect(showsLedgerCounts(c({}))).toBe(false)
+    expect(showsLedgerCounts(c({ householdsFrom: 'ledger' }))).toBe(true)
+    expect(showsLedgerCounts(c({ parkingFrom: 'ledger' }))).toBe(true)
+    // 주차만 대장인데 세대수가 없어 세대당 주차가 `—` 이면 안내 없음
+    expect(showsLedgerCounts(c({ households: null, householdsFrom: null, parkingFrom: 'ledger' }))).toBe(false)
+    expect(LEDGER_NOTE).toBe('세대수·주차 일부는 건축물대장 기준이에요.')
   })
 
   it('CT-13 공급 없음 → 공급 자리 — + 공급 미확인', () => {
@@ -203,6 +225,48 @@ describe('단지 묶음 (CT-12~14)', () => {
 
   it('CT-14 규제 판정 데이터 없으면 배지 없음(—)', () => {
     expect(cell('regulation', column()).badges).toEqual([])
+  })
+})
+
+describe('BANB-123 빈 행 숨김', () => {
+  const group = (id: string) => COMPARE_GROUPS.find((g) => g.id === id)!
+  const ids = (id: string, cols: (ColumnData | null)[], c: RowContext = ctx()) => visibleRows(group(id), cols, c).map((r) => r.id)
+  const unmatched = (o: Partial<ColumnData['complex']> = {}) =>
+    column({
+      complex: { matchStatus: 'unmatched', households: null, parkingSpaces: null, householdsFrom: null, parkingFrom: null, hallwayType: null, heatingType: null, builder: null, ...o },
+    })
+
+  it('모든 열이 빈 행은 숨김(복도·난방·시공사·용적률·건폐율), 한 열이라도 값이 있으면 보임', () => {
+    expect(ids('complex', [unmatched(), unmatched()])).toEqual(['area', 'age'])
+    expect(ids('complex', [unmatched(), column()])).toEqual(['area', 'households', 'age', 'hallway', 'heating', 'parking', 'builder'])
+  })
+  it('대장으로 채운 세대수는 보임', () => {
+    expect(ids('complex', [unmatched({ households: 90, householdsFrom: 'ledger' }), unmatched()])).toContain('households')
+  })
+  it('빈 이유 부제가 있는 칸은 빈 칸이 아님(전세 거래 없음 → 행 유지)', () => {
+    const rent = { jeonsePrice: null, jeonseCount: 0, jeonseRatio: null, jeonseGap: null, rentYieldTenths: null, rentCount: 0 }
+    expect(ids('rent', [column({ area: { rent } }), column({ area: { rent } })])).toEqual(['jeonseRatio'])
+    expect(isEmptyCell({ value: null, sub: '6개월 매매 없음' })).toBe(false)
+    expect(isEmptyCell({ value: null })).toBe(true)
+  })
+  it('C-09 규제 행: 배지가 있으면 빈 행 아님, 모든 열 배지 0개면 숨김', () => {
+    expect(ids('complex', [unmatched()])).not.toContain('regulation')
+    expect(isEmptyCell({ value: null, badges: [] })).toBe(true)
+    expect(isEmptyCell({ value: null, badges: [{ kind: 'regulated', label: '투기과열·조정' }] })).toBe(false)
+  })
+  it('C-12 열이 1개여도 같은 규칙', () => {
+    expect(ids('complex', [unmatched()])).toEqual(['area', 'age'])
+  })
+  it('정책·내 자금을 불러오는 중이면 숨기지 않음', () => {
+    expect(ids('complex', [unmatched()], ctx({ policy: undefined }))).toEqual(group('complex').rows.map((r) => r.id))
+  })
+  it('묶음의 행이 모두 빈 칸이면 빈 배열(화면이 묶음 제목도 숨김) — 거래 없는 평형만 비교하면 가격 묶음 없음', () => {
+    const noTrade = column({ area: { latestPrice: null, latestDate: null, peakPrice: null, peakDate: null, earlyPeakPrice: null, earlyPeakDate: null }, trades: [] })
+    expect(ids('price', [noTrade, noTrade])).toEqual([])
+    expect(ids('buy', [noTrade, noTrade])).toEqual([])
+  })
+  it('불러오는 중·오류 열이 있으면 숨기지 않음', () => {
+    expect(ids('complex', [unmatched(), null])).toEqual(group('complex').rows.map((r) => r.id))
   })
 })
 
