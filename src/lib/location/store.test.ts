@@ -1,7 +1,7 @@
 /** 상가정보·대규모점포 규칙 (BANB-114, QA LF-04~07) */
 import { describe, expect, it } from 'vitest'
 import { countWithin, distanceM } from './geo'
-import { isOpenMart, martDisplayName, medianOf, roadAddressKey, storeDedupKey, storeKind } from './store'
+import { dropStaleNearCurrent, isOpenMart, isStaleMart, martDisplayName, medianOf, roadAddressKey, storeDedupKey, storeKind } from './store'
 
 describe('storeKind 학원·병원 업종 (QA LF-04·05)', () => {
   it('학원 = 입시·교과학원(P10501) + 외국어학원(P10615)', () => {
@@ -63,6 +63,32 @@ describe('isOpenMart 대형마트 (QA LF-07)', () => {
     expect(isOpenMart({ ...base, 사업장명: '해동시장' })).toBe(false)
     expect(isOpenMart({ ...base, 사업장명: '현대상가' })).toBe(false)
   })
+  it('철수한 브랜드(월마트·까르푸)는 영업/정상이어도 제외 (QA 결함 1)', () => {
+    expect(isOpenMart({ ...base, 사업장명: '월마트슈퍼센타 중동점', 상세영업상태명: '' })).toBe(false)
+    expect(isOpenMart({ ...base, 사업장명: '까르푸일산점', 상세영업상태명: '' })).toBe(false)
+  })
+  it('상세영업상태가 빈 행은 옛 행', () => {
+    expect(isStaleMart({ ...base, 상세영업상태명: '' })).toBe(true)
+    expect(isStaleMart(base)).toBe(false)
+  })
+})
+
+describe('dropStaleNearCurrent 옛 행 정리 (QA 결함 1)', () => {
+  const at = (name: string, dLat: number, stale: boolean) => ({ name, lat: 37.5 + dLat, lng: 127, stale })
+  const run = (xs: ReturnType<typeof at>[]) => dropStaleNearCurrent(xs, distanceM).map((m) => m.name)
+  it('같은 자리(0m)에 지금 행이 있으면 옛 행을 빼서 지금 이름이 나온다', () => {
+    expect(run([at('옛 금천점', 0, true), at('홈플러스 금천점', 0, false)])).toEqual(['홈플러스 금천점'])
+  })
+  it('100m 경계 포함, 100m 넘으면 남김', () => {
+    expect(run([at('옛', 0.00089, true), at('지금', 0, false)])).toEqual(['지금']) // 약 99m
+    expect(run([at('옛', 0.00091, true), at('지금', 0, false)])).toEqual(['옛', '지금']) // 약 101m
+  })
+  it('주변에 지금 행이 없는 옛 행(이마트 명일점·여수점)은 남김', () => {
+    expect(run([at('이마트 명일점', 0, true), at('다른 마트', 0.05, false)])).toEqual(['이마트 명일점', '다른 마트'])
+  })
+  it('옛 행끼리는 서로 빼지 않음', () => {
+    expect(run([at('옛1', 0, true), at('옛2', 0, true)])).toEqual(['옛1', '옛2'])
+  })
 })
 
 describe('martDisplayName', () => {
@@ -74,6 +100,10 @@ describe('martDisplayName', () => {
     ['홈플러스(주)월드컵점', '홈플러스 월드컵점'],
     ['홈플러스 주식회사(계룡점)', '홈플러스 계룡점'],
     ['코스트코홀세일 상봉점', '코스트코홀세일 상봉점'],
+    ['주)이마트평택점', '이마트 평택점'],
+    ['(주)이마트천호점', '이마트 천호점'],
+    ['롯데쇼핑(주)롯데마트화명점', '롯데마트 화명점'],
+    ['롯데쇼핑(주) 롯데마트맥스 금천점', '롯데마트맥스 금천점'],
   ])('%s → %s', (raw, want) => {
     expect(martDisplayName(raw)).toBe(want)
   })

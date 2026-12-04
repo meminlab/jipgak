@@ -14,8 +14,8 @@ import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, wri
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { readFirstSheet } from './xlsx.mjs'
-import { countWithin, groupStations, nearestWithin, stationMetrics, validPoint } from '../../src/lib/location/geo.ts'
-import { isOpenMart, martDisplayName, medianOf, roadAddressKey, storeDedupKey, storeKind } from '../../src/lib/location/store.ts'
+import { countWithin, distanceM, groupStations, nearestWithin, stationMetrics, validPoint } from '../../src/lib/location/geo.ts'
+import { dropStaleNearCurrent, isOpenMart, isStaleMart, martDisplayName, medianOf, roadAddressKey, storeDedupKey, storeKind } from '../../src/lib/location/store.ts'
 import { epsg5174ToWgs84 } from '../../src/lib/location/tm.ts'
 
 const args = process.argv.slice(2)
@@ -351,11 +351,12 @@ async function loadMartsRaw(path) {
     if (!isOpenMart(r)) continue
     stats.open++
     const name = martDisplayName(r['사업장명'])
+    const stale = isStaleMart(r)
     const x = r['좌표정보(X)'].trim()
     const y = r['좌표정보(Y)'].trim()
     if (x === '' || y === '') {
       stats.noCoord++
-      missing.push({ name, addrKey: roadAddressKey(r['도로명주소']) })
+      missing.push({ name, stale, addrKey: roadAddressKey(r['도로명주소']) })
       continue
     }
     const w = epsg5174ToWgs84(Number(x), Number(y))
@@ -365,7 +366,7 @@ async function loadMartsRaw(path) {
       continue
     }
     stats.converted++
-    items.push({ name, ...p })
+    items.push({ name, stale, ...p })
   }
   return { items, missing, date: maxDate(dates), stats }
 }
@@ -378,10 +379,16 @@ function fillMarts(raw, addrCoords) {
     if (!c) continue
     const p = validPoint(medianOf(c.lats), medianOf(c.lngs))
     if (!p) continue
-    raw.items.push({ name: m.name, ...p })
+    raw.items.push({ name: m.name, stale: m.stale, ...p })
     filled++
   }
-  return { items: raw.items, date: raw.date, stats: { ...raw.stats, filledByAddress: filled, skippedNoCoord: raw.missing.length - filled, used: raw.items.length } }
+  const items = dropStaleNearCurrent(raw.items, distanceM)
+  const stale = items.filter((m) => m.stale).map((m) => m.name)
+  return {
+    items,
+    date: raw.date,
+    stats: { ...raw.stats, filledByAddress: filled, skippedNoCoord: raw.missing.length - filled, staleDropped: raw.items.length - items.length, staleKept: stale, used: items.length },
+  }
 }
 
 // ---------------------------------------------------------------------------

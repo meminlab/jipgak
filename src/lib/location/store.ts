@@ -11,6 +11,10 @@
  *   준대규모점포는 기업형 슈퍼마켓(SSM: 노브랜드·이마트에브리데이·홈플러스익스프레스 등)이라 법상 대형마트가 아니다.
  *   업태가 `대형마트`로 잘못 등록된 옛 시장·상가(1976~1999 인허가, `해동시장`·`현대상가`·`영풍문고`·`○○휴게소` 등 25곳)는
  *   이름 끝(NOT_MART_NAME)으로 뺀다 — 화면에 `대형마트 해동시장`으로 보이지 않게.
+ * 옛 행(QA BANB-114 결함 1): `영업/정상`인데 상세영업상태가 빈 행(2026-12 파일 19행)은 모두 최종수정 2007년으로 그 뒤 갱신되지 않았다.
+ *   - 철수한 브랜드(월마트·까르푸, 2006 철수)는 이름으로 뺀다(WITHDRAWN_BRAND).
+ *   - 100m 안에 상세 `정상영업` 대형마트 행이 있으면 같은 점포의 옛 행으로 보고 뺀다(dropStaleNearCurrent) — 이름이 바뀐 점포(월마트 중동점 → 이마트 중동점)가 지금 이름으로 나온다.
+ *   - 그 밖의 옛 행(이마트 명일점·여수점 등)은 남긴다. 상세 `정상영업` 행이 없어서 빼면 실제 영업 중인 점포가 사라진다.
  */
 
 export type StoreKind = 'academy' | 'hospital'
@@ -41,10 +45,14 @@ export interface MartRow {
 /** 업태가 `대형마트`로 잘못 등록된 시장·상가 등(이름 끝) */
 export const NOT_MART_NAME = /(시장|상가|프라자|문고|가구|휴게소)$/
 
-/** 영업 중인 대형마트인지(준대규모점포·영업개시전·폐업·휴업·백화점·쇼핑센터·시장·상가 등 제외) */
+/** 한국에서 철수한 대형마트 브랜드(월마트·까르푸 2006) */
+export const WITHDRAWN_BRAND = /월마트|까르푸/
+
+/** 영업 중인 대형마트인지(준대규모점포·영업개시전·폐업·휴업·백화점·쇼핑센터·시장·상가·철수 브랜드 제외) */
 export function isOpenMart(r: MartRow): boolean {
   return (
     !NOT_MART_NAME.test(r.사업장명.trim()) &&
+    !WITHDRAWN_BRAND.test(r.사업장명) &&
     r.업태구분명.trim() === '대형마트' &&
     r.영업상태명.trim() === '영업/정상' &&
     r.상세영업상태명.trim() !== '영업개시전' &&
@@ -52,19 +60,41 @@ export function isOpenMart(r: MartRow): boolean {
   )
 }
 
+/** 상세영업상태가 빈 옛 행인지(isOpenMart 를 통과한 행 중) */
+export function isStaleMart(r: MartRow): boolean {
+  return r.상세영업상태명.trim() === ''
+}
+
+export const STALE_SAME_STORE_M = 100
+
+/**
+ * 옛 행 중 STALE_SAME_STORE_M(경계 포함) 안에 지금 행(옛 행 아님)이 있는 것을 뺀다. 지금 행·나머지 옛 행은 순서대로 남긴다.
+ * dist 는 거리 함수(geo.distanceM) — 이 파일은 import 없이 둔다.
+ */
+export function dropStaleNearCurrent<T extends { lat: number; lng: number; stale: boolean }>(
+  items: readonly T[],
+  dist: (a: T, b: T) => number,
+): T[] {
+  const current = items.filter((m) => !m.stale)
+  return items.filter((m) => !m.stale || !current.some((c) => dist(m, c) <= STALE_SAME_STORE_M))
+}
+
 /** 법인 표기(화면에 필요 없는 부분) */
-const CORP_TOKENS = [/롯데쇼핑\s*(\(주\)|㈜|주식회사)?/g, /신세계(?=\s*이마트)/g, /\(\s*주\s*\)|㈜|주식회사|\(\s*유\s*\)/g]
+const CORP_TOKENS = [/롯데쇼핑\s*(\(주\)|㈜|주식회사)?/g, /신세계(?=\s*이마트)/g, /\(\s*주\s*\)|㈜|주식회사|\(\s*유\s*\)/g, /^\s*주\s*\)/]
+/** 브랜드와 지점명이 붙은 이름(`이마트평택점`) → `이마트 평택점` */
+const BRAND_BRANCH = /^(이마트|홈플러스|롯데마트|메가마트|킴스클럽)([가-힣0-9]+점)$/
 
 /**
  * 화면용 마트 이름: 법인 표기를 떼고 `(○○점)`은 ` ○○점`으로.
  * `롯데쇼핑(주)롯데마트 제타플렉스 서울역점` → `롯데마트 제타플렉스 서울역점`, `홈플러스 주식회사(계룡점)` → `홈플러스 계룡점`,
- * `(주)이마트 마포점` → `이마트 마포점`, `신세계 이마트 창원점` → `이마트 창원점`. 다 지워지면 원래 이름.
+ * `(주)이마트 마포점` → `이마트 마포점`, `신세계 이마트 창원점` → `이마트 창원점`, `주)이마트평택점` → `이마트 평택점`. 다 지워지면 원래 이름.
  */
 export function martDisplayName(raw: string): string {
   let s = raw
   for (const re of CORP_TOKENS) s = s.replace(re, ' ')
   s = s.replace(/\(\s*([^()]*점)\s*\)\s*$/, ' $1')
   s = s.replace(/\s+/g, ' ').trim()
+  s = s.replace(BRAND_BRANCH, '$1 $2')
   return s || raw.trim()
 }
 
