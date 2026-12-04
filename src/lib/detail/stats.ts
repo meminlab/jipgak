@@ -7,6 +7,7 @@
  *   - 해제 거래는 표에만 보이고(취소선) 구간·차트·고점에서는 뺀다.
  *   - 대비 % = (현재가 ÷ 고점 − 1) × 100, 정수 연산, 절댓값 기준 소수 첫째 자리 반올림(−0.05 → −0.1). 0 이면 "0.0%".
  *   - 중앙값: 짝수 건이면 가운데 두 값의 평균, 만원 미만 내림.
+ *   - 평균(월별 차트, BANB-117 R3): 유효 거래 가격의 산술 평균, 만원 미만 반올림(.5 올림).
  * 월별·반기 값 맞춤: 반기 요약(DB)과 같은 거래 집합(해제 제외)·같은 정의(최고·최저·건수·중앙값)를 쓴다.
  */
 
@@ -78,6 +79,15 @@ export function median(prices: readonly number[]): number {
   return s.length % 2 === 1 ? s[mid] : Math.floor((s[mid - 1] + s[mid]) / 2)
 }
 
+/** 평균(BANB-117 R3): 산술 평균, 만원 미만 반올림(.5 올림). 정수 연산이라 부동소수 오차가 없다. 빈 배열이면 null. */
+export function mean(prices: readonly number[]): number | null {
+  if (prices.length === 0) return null
+  let sum = 0
+  for (const p of prices) sum += p
+  const n = prices.length
+  return Math.floor((2 * sum + n) / (2 * n))
+}
+
 export function priceStats(prices: readonly number[]): PriceStats | null {
   if (prices.length === 0) return null
   let min = Infinity
@@ -139,9 +149,14 @@ export function formatChange(tenths: number | null): string {
 // 월별·반기 집계
 // ---------------------------------------------------------------------------
 
+/** 월별 값: 구간 값 + 평균(월별 차트의 선·말풍선 값, BANB-117) */
+export interface MonthStats extends PriceStats {
+  mean: number
+}
+
 export interface MonthPoint {
   ym: string // YYYY-MM
-  stats: PriceStats | null // 거래 없으면 null
+  stats: MonthStats | null // 거래 없으면 null
   /** 신고 기한 안 날짜가 섞인 달(그달 말일이 오늘로부터 30일 안) */
   reporting: boolean
 }
@@ -160,7 +175,9 @@ export function monthlySeries(trades: readonly Trade[], fromYm: string, toYm: st
   for (let ym = fromYm; ym <= toYm; ym = addMonths(`${ym}-01`, 1).slice(0, 7)) {
     const { y, m } = parseIso(`${ym}-01`)
     const monthEnd = `${ym}-${pad(daysInMonth(y, m))}`
-    out.push({ ym, stats: priceStats(byMonth.get(ym) ?? []), reporting: daysBetween(monthEnd, today) <= 30 })
+    const prices = byMonth.get(ym) ?? []
+    const st = priceStats(prices)
+    out.push({ ym, stats: st && { ...st, mean: mean(prices)! }, reporting: daysBetween(monthEnd, today) <= 30 })
   }
   return out
 }

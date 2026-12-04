@@ -420,28 +420,38 @@ p.usage-note:only-child, .screen > .usage-note { padding: var(--s4) 0 var(--s6);
 .pchart svg:focus-visible { box-shadow: 0 0 0 3px var(--brand-50); border-radius: 6px; }
 .pc-grid { stroke: var(--ink-100); }
 .pc-axis { font-size: 10px; fill: var(--ink-400); font-variant-numeric: tabular-nums; }
-.pc-sel { fill: var(--ink-100); }
-.pc-band { fill: var(--brand-100); opacity: 0.8; }
-.pc-band-line { stroke: var(--brand-100); stroke-linecap: round; }
-.pc-line { fill: none; stroke: var(--brand-600); stroke-width: 2; stroke-linejoin: round; }
+.pc-line { fill: none; stroke: var(--brand-600); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .pc-line.partial { stroke-dasharray: 3 3; }
 .pc-dot { fill: var(--brand-600); }
+.pc-dot.partial { fill: #fff; stroke: var(--brand-600); stroke-width: 1.5; }
+.pc-dot-sel { fill: var(--brand-600); stroke: #fff; stroke-width: 2; }
+.pc-value { font-size: 11px; font-weight: 700; fill: var(--ink-700); font-variant-numeric: tabular-nums; }
+.pc-guide { stroke: var(--ink-400); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .pc-bar { fill: var(--ink-200); }
+.pc-bar.sel { fill: var(--brand-600); }
 .pc-bar.partial { fill: var(--warn-50); stroke: var(--warn); stroke-width: 1; vector-effect: non-scaling-stroke; }
-.pc-mark circle { stroke: #fff; stroke-width: 1.5; }
-.pc-mark.up circle { fill: var(--up); }
-.pc-mark.ink circle { fill: var(--ink-700); }
+.pc-bar.partial.sel { fill: var(--warn-50); stroke-width: 2; }
+.pc-mark circle { fill: none; stroke-width: 1.5; }
+.pc-mark.up circle { stroke: var(--up); }
+.pc-mark.ink circle { stroke: var(--ink-700); }
 .pc-partial { font-size: 9px; font-weight: 700; fill: var(--warn); }
-.pc-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11px; color: var(--ink-500); font-weight: 500; margin-top: 4px; }
+/* 말풍선 영역(BANB-117): 늘 비워 둔 고정 높이 — 구간을 바꿔도 카드 높이가 그대로 */
+.pc-plot { position: relative; }
+.pc-tipzone { position: relative; height: 46px; }
+.pc-hint { position: absolute; left: 0; top: 6px; font-size: 11px; font-weight: 500; color: var(--ink-400); }
+.pc-tip { position: absolute; bottom: 5px; left: 0; box-sizing: border-box; max-width: 100%; height: 26px; padding: 0 10px; border-radius: 8px; background: var(--ink-900); color: #fff; display: flex; flex-direction: column; justify-content: center; white-space: nowrap; font-variant-numeric: tabular-nums; pointer-events: none; }
+.pc-tip.two { height: 40px; }
+.pc-tip-main { font-size: 12px; font-weight: 700; line-height: 16px; }
+.pc-tip-partial { color: var(--warn-50); }
+.pc-tip-range { font-size: 11px; font-weight: 500; line-height: 15px; color: var(--ink-300); }
+.pc-tip-tail { position: absolute; bottom: -5px; left: 50%; width: 0; height: 0; margin-left: -5px; border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 5px solid var(--ink-900); }
+.pc-legend { display: flex; flex-wrap: nowrap; gap: 12px; height: 16px; line-height: 16px; overflow: hidden; white-space: nowrap; font-size: 11px; color: var(--ink-500); font-weight: 500; margin: 6px 0 8px; }
 .pc-legend i { display: inline-block; vertical-align: middle; margin-right: 4px; }
 .lg-line { width: 14px; height: 2px; background: var(--brand-600); }
-.lg-band { width: 12px; height: 10px; background: var(--brand-100); border-radius: 2px; }
 .lg-bar { width: 6px; height: 10px; background: var(--ink-200); }
-.lg-dot { width: 8px; height: 8px; border-radius: 50%; }
-.lg-dot.up { background: var(--up); }
-.lg-dot.ink { background: var(--ink-700); }
-.pc-readout { margin: 8px 0 6px; font-size: 13px; color: var(--ink-700); min-height: 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.pc-readout .badge { height: 20px; }
+.lg-ring { width: 10px; height: 10px; box-sizing: border-box; border-radius: 50%; border: 1.5px solid; }
+.lg-ring.up { border-color: var(--up); }
+.lg-ring.ink { border-color: var(--ink-700); }
 table.tr { width: 100%; border-collapse: collapse; font-size: 13px; }
 table.tr th { font-size: 11px; color: var(--ink-500); font-weight: 600; text-align: left; padding: 6px 0; border-bottom: 1px solid var(--ink-200); }
 table.tr td { padding: 9px 0; border-bottom: 1px solid var(--ink-100); vertical-align: middle; }
