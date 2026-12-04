@@ -2,7 +2,7 @@
  * 추천 결과 조각(시안 BANB-125 ⑥·⑦·⑦b): 우선순위 칩 줄, 카드(근거 칩 → 기여 막대), 순서 시트, 뺀 단지 시트, 설정 지우기 확인.
  */
 import { Briefcase, ChartColumn, ChevronDown, ChevronUp, CircleMinus, EyeOff, GripVertical, ListOrdered, MapPin, School, TrainFront, Undo2, X } from 'lucide-react'
-import { useEffect, useId, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { AreaUnit } from '../../lib/areaUnit'
 import { areaTexts } from '../../lib/list/rows'
@@ -14,10 +14,10 @@ import {
   marketBars,
   marketChipText,
   marketExplain,
-  marketFact,
   prefBars,
   prefExplain,
   prefFact,
+  weakFact,
   type BarRow,
   type CardChip,
   type RecommendItem,
@@ -48,9 +48,31 @@ export function PriorityChips({
   const chips = prefChips(s)
   const onCount = s.order.length
   const { handlers: dragHandlers, setContainer: setDragBox } = useReorder(onCount, onMove, 'x', true)
+  // 줄이 넘치면(390 폭에 선호 3개 이상) 오른쪽 끝을 흐리게 해 밀어서 더 볼 수 있음을 알린다(디자인 제안 A, BANB-131)
+  const [box, setBox] = useState<HTMLDivElement | null>(null)
+  const [more, setMore] = useState(false)
+  const setRow = useCallback(
+    (el: HTMLDivElement | null) => {
+      setDragBox(el)
+      setBox(el)
+    },
+    [setDragBox],
+  )
+  useEffect(() => {
+    if (!box) return
+    const check = () => setMore(box.scrollLeft + box.clientWidth < box.scrollWidth - 1)
+    check()
+    box.addEventListener('scroll', check, { passive: true })
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(check)
+    ro?.observe(box)
+    return () => {
+      box.removeEventListener('scroll', check)
+      ro?.disconnect()
+    }
+  }, [box, chips.length, onCount])
   return (
     <>
-      <div className="chiprow rc-chips" ref={setDragBox} role="group" aria-label="중요한 순서">
+      <div className={more ? 'chiprow rc-chips more' : 'chiprow rc-chips'} ref={setRow} role="group" aria-label="중요한 순서">
         {chips.map((c, i) => (
           <button
             key={c.key}
@@ -88,7 +110,8 @@ interface CardProps {
   it: RecommendItem
   prefs: PrefKey[]
   commuters: { who: Who; place: string }[]
-  candidates: number
+  /** 시장 점수 있는 후보 수(`후보 N개 중`) */
+  marketCandidates: number
   scoring: ScoringView
   unit: AreaUnit
   todayYear: number
@@ -97,7 +120,7 @@ interface CardProps {
   onExclude: () => void
 }
 
-export function ResultCard({ it, prefs, commuters, candidates, scoring, unit, todayYear, place, onOpenDetail, onExclude }: CardProps) {
+export function ResultCard({ it, prefs, commuters, marketCandidates, scoring, unit, todayYear, place, onOpenDetail, onExclude }: CardProps) {
   const [open, setOpen] = useState<PrefKey | 'market' | null>(null)
   const chips = cardChips(it, prefs)
   const who = commuters.map((c) => c.who)
@@ -115,7 +138,7 @@ export function ResultCard({ it, prefs, commuters, candidates, scoring, unit, to
       return (
         <button key="market" type="button" className={isOpen ? 'rc-ev open' : 'rc-ev'} aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : 'market')}>
           <ChartColumn aria-hidden size={16} strokeWidth={1.75} />
-          <span className="num">{marketChipText(it, candidates)}</span>
+          <span className="num">{marketChipText(it, marketCandidates)}</span>
           {thin && <span className="rc-warn">거래 적음</span>}
           {isOpen ? <ChevronUp aria-hidden size={14} /> : <ChevronDown aria-hidden size={14} />}
         </button>
@@ -158,7 +181,7 @@ export function ResultCard({ it, prefs, commuters, candidates, scoring, unit, to
           <span className="rc-weak">
             <CircleMinus aria-hidden size={16} strokeWidth={1.75} />
             <span className="sr-only">아쉬운 점: </span>
-            {chips.weak.kind === 'pref' ? prefFact(it, chips.weak.key, who) : marketFact(it, chips.weak.part)}
+            {weakFact(it, chips.weak, who)}
           </span>
         )}
       </div>

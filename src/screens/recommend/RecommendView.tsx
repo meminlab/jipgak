@@ -427,7 +427,7 @@ export default function RecommendView({ userId, unit, onOpenDetail, onOpenCondit
                     it={it}
                     prefs={prefs}
                     commuters={commuterGu}
-                    candidates={data!.candidates}
+                    marketCandidates={data!.marketCandidates}
                     scoring={scoring}
                     unit={unit}
                     todayYear={todayYear}
@@ -455,6 +455,9 @@ export default function RecommendView({ userId, unit, onOpenDetail, onOpenCondit
             <ChartColumn aria-hidden size={18} strokeWidth={1.75} /> 시장 지표란?
           </h3>
           <p className="caption">후보 단지 안에서 세 가지를 비교한 백분위예요. 점수가 높다고 오른다는 뜻은 아니에요.</p>
+          <p className="caption">
+            세 항목 중 2개 이상 값이 있는 단지만 점수를 매겨요. {scoring.turnoverMinHouseholds.toLocaleString('ko-KR')}세대 미만 단지는 회전율을 빼요.
+          </p>
           <dl>
             <dt>가격 방어 · 지금 가격 ÷ 전고점</dt>
             <dd>

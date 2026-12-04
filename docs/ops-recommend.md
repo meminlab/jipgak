@@ -7,6 +7,7 @@
 | 구분 | 위치 | 내용 |
 |---|---|---|
 | DB | `supabase/migrations/20261217000000_recommend.sql` | `policy_rules` `recommend.scoring` 1행, `area_market_metrics`(공개 읽기·service_role 쓰기), `refresh_area_market_metrics(오늘)`(service_role), `user_preferences`(본인만), `recommend_complexes(…)`(로그인 사용자) |
+| DB(R1b) | `supabase/migrations/20261218000000_recommend_r1b.sql` | `recommend.scoring` 에 `turnover_min_households` 추가, `recommend_complexes` 교체(2개 이상만 시장 점수·100세대 미만 회전율 제외·응답 `marketCandidates`) |
 | 갱신 cron | `supabase/scripts/schedule_market_metrics.sql` | 매일 08:00 KST, 결과는 `ops_metrics` job `market_metrics` |
 | 정적 파일 | `public/geo/sigungu-adjacency-20261001.json`, `public/geo/stations-20260625.json` | 인접 구 표·근무지 역 목록. `scripts/recommend/build-geo.mjs` 로 한 번 만들어 커밋(API 호출 0건) |
 | 계산 규칙(앱) | `src/lib/recommend/` | `settings.ts`(저장 형태·RPC 인자), `budget.ts`(시군구별 최대 매수가), `card.ts`(칩·문구·기여 막대), `geo.ts`(인접 구 계산) |
@@ -22,10 +23,13 @@
 | `market.outlier` | months 12, min_samples 3, pct 20 | 계약일 앞 12개월(그날 제외) 유효 거래 3건 이상일 때 중앙값 ±20% 밖이면 이상치 |
 | `market.peak_from` / `peak_half_cap_pct` | 2013-01-01 / 130 | 전고점 = 7년 원본(이상치 제외) 최고가와 그 앞 반기 요약 최고가(중앙값의 130% 넘으면 중앙값) 중 큰 값 |
 | `turnover_min_group` | 10 | 회전율 백분위는 같은 평형 구간 후보끼리, 값 있는 후보가 10개 미만이면 전체 후보 기준 |
+| `turnover_min_households` | 100 | 세대수(없으면 대장 세대수)가 이보다 적은 단지는 추천에서 회전율을 뺀다(R1b, 추정 기준). `area_market_metrics` 값은 그대로 두고 RPC 가 거른다. 키가 없으면 RPC 오류 |
 | `facility` | 초등 300m 100 · 500m 60 / 마트 1km 100 · 2km 50 / 공원 500m 100 · 1km 50 | 그 밖 0. 병원은 1km 안 개수 백분위 |
 | `station` | 도보 5분 100 · 10분 70 · 15분 40, 우회 1.3, 분당 67m | 도보 = max(1, ceil(직선거리 × 1.3 ÷ 67)) |
 | `commute` / `region` | 같은 구 100 · 옆 구 60 / 고른 구 안 100 | 두 사람이면 낮은 쪽 |
 | `weights` / `band` / `limit` | [4,3,2,1] / 10 / 100 | 선호 가중 평균 → 10점 구간 → 같은 구간 안 시장 지표 순, 100개 |
+
+시장 점수는 세 항목 중 2개 이상 값이 있을 때만 매긴다(R1b, 코드 규칙). 상위 %·`후보 N개 중` 의 N 은 시장 점수 있는 후보 수다.
 
 ## 한계 (화면 "시장 지표란?"·PR 에 적음)
 
@@ -33,6 +37,12 @@
 - 세대수가 없는 단지(`households`·`ledger_households` 모두 없음)는 회전율이 빠진다. 운영 2026-12-04 기준 평형 60,896개 중 회전율 있는 평형 약 32,400개.
 - 거리는 모두 직선거리 추정이다(경로 API 호출 없음).
 - 역이 속한 구는 역 주소 기준(주소가 개편 전 이름이면 경계 파일 기준). 원본 주소가 틀린 역은 `build-geo.mjs` `SIGUNGU_FIXES` 로 고친다(미금역).
+
+## 운영 적용 기록
+
+| 일시(KST) | 이슈 | 내용 |
+|---|---|---|
+| 2026-12-04 16:28 | BANB-128 | `20261217000000_recommend.sql` 적용, 첫 갱신 142초, 60,896행, 5,376 kB, cron jobid 14 |
 
 ## 등록·확인
 
