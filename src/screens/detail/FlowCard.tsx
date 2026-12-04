@@ -1,7 +1,8 @@
 /**
  * 실거래가 흐름 카드(BANB-82 4절): 기간 탭 `1년 | 3년 | 7년 | 전체`(기본 7년).
- *   1·3·7년 = 월별 차트(월 중앙값 + 최저~최고 띠, 최근 1개월 점선 + "집계 중", 전고점 점)
- *   전체 = 장기 흐름(2006~ 반기 중앙값 + 최저~최고, 전고점·전전고점 점)
+ *   1·3·7년 = 월별 차트(월 평균 선, 최근 1개월 점선 + "집계 중", 전고점 고리) — BANB-117 D4
+ *   전체 = 장기 흐름(2006~ 반기 중앙값 선, 진행 중, 전고점·전전고점 고리). 7년 지난 원본은 반기 요약만 남아 평균을 못 낸다(D4).
+ *   기간·평형을 바꾸면 차트를 key 로 새로 그려 말풍선을 닫는다(D3).
  * 기간은 상위(DetailScreen)가 들고 있어 평형을 바꿔도 유지된다(Q2).
  */
 import { useMemo } from 'react'
@@ -54,7 +55,7 @@ function MonthlyChart({ trades, today, area, months }: { trades: Trade[]; today:
     count: m.stats?.count ?? 0,
     min: m.stats?.min ?? null,
     max: m.stats?.max ?? null,
-    median: m.stats?.median ?? null,
+    value: m.stats?.mean ?? null,
     partial: m.reporting,
   }))
   const marks: ChartMark[] = []
@@ -63,12 +64,19 @@ function MonthlyChart({ trades, today, area, months }: { trades: Trade[]; today:
     if (idx >= 0) marks.push({ index: idx, price: area.peakPrice, label: '전고점', tone: 'up' })
   }
   const ticks = monthTicks(series.map((m) => m.ym), months)
-  const hasAny = points.some((p) => p.median !== null)
+  const hasAny = points.some((p) => p.value !== null)
 
   return (
     <>
       {hasAny ? (
-        <PriceChart key={months} points={points} marks={marks} ticks={ticks} partialText="집계 중" ariaLabel={`월별 실거래 ${months / 12}년 차트`} />
+        <PriceChart
+          key={`${area.id}-${months}`}
+          points={points}
+          marks={marks}
+          ticks={ticks}
+          partialText="집계 중"
+          valueKind="mean"
+          ariaLabel={`월별 실거래 ${months / 12}년 차트`} />
       ) : (
         <p className="caption chart-empty">이 기간에 거래가 없어요.</p>
       )}
@@ -78,7 +86,7 @@ function MonthlyChart({ trades, today, area, months }: { trades: Trade[]; today:
 }
 
 function LongChart({ halves, area }: { halves: Load<HalfPoint[]>; area: DetailArea }) {
-  // 앞쪽 빈 반기는 빼고 첫 거래 반기부터 그린다(디자인 리뷰). 중간 빈 반기는 선을 끊어 비운다.
+  // 앞쪽 빈 반기는 빼고 첫 거래 반기부터 그린다(디자인 리뷰). 중간 빈 반기는 선이 건너간다(BANB-117 D1).
   const data = halves.state === 'ready' ? trimLeadingEmpty(halves.data) : []
   const startYear = data.length > 0 ? 2006 + (data[0].half >> 1) : 2006
   const body = () => {
@@ -90,7 +98,7 @@ function LongChart({ halves, area }: { halves: Load<HalfPoint[]>; area: DetailAr
       count: h.count,
       min: h.minPrice,
       max: h.maxPrice,
-      median: h.medianPrice,
+      value: h.medianPrice,
       partial: h.inProgress,
     }))
     const at = (iso: string | null) => (iso ? data.findIndex((h) => h.half === halfOf(iso.slice(0, 7))) : -1)
@@ -99,7 +107,17 @@ function LongChart({ halves, area }: { halves: Load<HalfPoint[]>; area: DetailAr
     if (area.peakPrice !== null && pi >= 0) marks.push({ index: pi, price: area.peakPrice, label: '전고점', tone: 'up' })
     const ei = at(area.earlyPeakDate)
     if (area.earlyPeakPrice !== null && ei >= 0) marks.push({ index: ei, price: area.earlyPeakPrice, label: '전전고점', tone: 'ink' })
-    return <PriceChart points={points} marks={marks} ticks={halfTicks(data.map((h) => h.half))} partialText="진행 중" ariaLabel="장기 흐름 반기 차트" />
+    return (
+      <PriceChart
+        key={area.id}
+        points={points}
+        marks={marks}
+        ticks={halfTicks(data.map((h) => h.half))}
+        partialText="진행 중"
+        valueKind="median"
+        ariaLabel="장기 흐름 반기 차트"
+      />
+    )
   }
   return (
     <>

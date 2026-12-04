@@ -1,31 +1,101 @@
 /**
- * 차트 좌표 계산(순수 함수). 월별 차트와 장기 흐름 차트가 같은 모양을 쓴다(BANB-69, 명세 v0.4 5절).
- *   중앙값 선 + 최저~최고 띠 + 거래 건수 막대 + 고점 점. 거래 없는 구간은 비운다(선을 0으로 떨어뜨리지 않음, QA D-55).
+ * 차트 계산(순수 함수). 월별 차트와 장기 흐름 차트가 같은 모양을 쓴다(BANB-69, BANB-117 명세 v1).
+ *   값 선(월별 = 평균, 장기 = 반기 중앙값) + 거래량 막대 + 고점 고리 + 누르면 말풍선.
+ *   거래 있는 점끼리 실선 하나로 잇고 빈 구간도 건넌다(D1). 집계·진행 중으로 가는 마지막 마디만 점선.
  */
+import { formatManwon } from '../money'
 
 export interface ChartPoint {
   label: string // 읽기 표시(예: "2024.03", "2013 상반기")
   count: number
   min: number | null
   max: number | null
-  median: number | null
+  /** 선·말풍선에 쓰는 값(월별 평균 / 장기 중앙값). 거래 없으면 null */
+  value: number | null
   /** 아직 다 안 모인 구간(월별: 집계 중 / 장기: 진행 중) */
   partial: boolean
 }
 
-/** 값이 있는 점끼리 이어진 구간들(빈 점에서 끊는다) */
-export function runs(points: readonly ChartPoint[]): number[][] {
-  const out: number[][] = []
-  let cur: number[] = []
-  points.forEach((p, i) => {
-    if (p.median !== null && p.min !== null && p.max !== null) cur.push(i)
-    else if (cur.length > 0) {
-      out.push(cur)
-      cur = []
-    }
-  })
-  if (cur.length > 0) out.push(cur)
-  return out
+export type ValueKind = 'mean' | 'median'
+export const VALUE_WORD: Record<ValueKind, string> = { mean: '평균', median: '중앙값' }
+
+export interface LinePlan {
+  /** 완료 구간 거래 점들(실선으로 이음, 빈 구간 건넘). 2개 이상일 때만 선이 된다 */
+  solid: number[]
+  /** 마지막 완료 점 → 집계·진행 중 점들(점선). 2개 이상일 때만 선이 된다 */
+  dashed: number[]
+  /** 거래 있는 점 전부(작은 점 마커) */
+  dots: number[]
+  /** 거래 있는 점이 하나뿐이면 그 index(점 + 값 라벨을 늘 보임, R1-3), 아니면 null */
+  single: number | null
+}
+
+/** 선 그리기 계획(D1·R1-1~3). 빈 점에서 끊지 않는다. */
+export function linePlan(points: readonly ChartPoint[]): LinePlan {
+  const dots = points.flatMap((p, i) => (p.value !== null ? [i] : []))
+  const solid = dots.filter((i) => !points[i].partial)
+  const tail = dots.filter((i) => points[i].partial)
+  const dashed = tail.length === 0 ? [] : solid.length > 0 ? [solid[solid.length - 1], ...tail] : tail
+  return { solid, dashed, dots, single: dots.length === 1 ? dots[0] : null }
+}
+
+export interface Bubble {
+  /** 1줄: `2026.05 평균 5억 2,300만 (4건)` / `2025.03 거래 없음` (끝의 집계 중 표시는 partial로 따로) */
+  main: string
+  /** 집계·진행 중이면 그 글(` · 집계 중`으로 붙임), 아니면 null */
+  partial: string | null
+  /** 2줄: 2건 이상이고 최저≠최고일 때 `4억 9,000만 ~ 5억 5,000만`, 아니면 null(D6 Q4) */
+  range: string | null
+}
+
+/** 말풍선 문구(R2-3~5, D4, D6 Q1·Q4) */
+export function bubbleText(p: ChartPoint, kind: ValueKind, partialText: string): Bubble {
+  const partial = p.partial ? partialText : null
+  if (p.value === null) return { main: `${p.label} 거래 없음`, partial, range: null }
+  const range = p.count >= 2 && p.min !== null && p.max !== null && p.min !== p.max ? `${formatManwon(p.min)} ~ ${formatManwon(p.max)}` : null
+  return { main: `${p.label} ${VALUE_WORD[kind]} ${formatManwon(p.value)} (${p.count}건)`, partial, range }
+}
+
+/** 말풍선 글을 한 문장으로(숨긴 aria-live 영역용, 화면 말풍선과 같은 글) */
+export function bubbleSpeech(b: Bubble): string {
+  return `${b.main}${b.partial ? ` · ${b.partial}` : ''}${b.range ? `, ${b.range}` : ''}`
+}
+
+/**
+ * 키보드 이동(R2-8, D6 Q5): ←/→ 한 칸, Home/End 첫 칸·마지막 칸. 선택이 없을 때 첫 ←/→ 는 마지막 거래 칸.
+ * 처리하지 않는 키면 undefined.
+ */
+export function keyMove(key: string, current: number | null, points: readonly ChartPoint[]): number | undefined {
+  const n = points.length
+  if (n === 0) return undefined
+  if (key === 'Home') return 0
+  if (key === 'End') return n - 1
+  if (key !== 'ArrowLeft' && key !== 'ArrowRight') return undefined
+  if (current === null) {
+    let last = -1
+    points.forEach((p, i) => p.value !== null && (last = i))
+    return last >= 0 ? last : n - 1
+  }
+  return key === 'ArrowLeft' ? Math.max(current - 1, 0) : Math.min(current + 1, n - 1)
+}
+
+/**
+ * 말풍선 가로 위치(R2-2): 가이드선 가운데, 양 끝에서는 [0, width] 안에 붙인다. 꼬리는 가이드선을 따라가되
+ * 말풍선 모서리 inset 안쪽까지만. 반환 = { left: 말풍선 왼쪽, tail: 말풍선 왼쪽 기준 꼬리 x }.
+ */
+export function bubblePlace(guideX: number, bubbleW: number, width: number, inset = 10): { left: number; tail: number } {
+  const left = Math.max(0, Math.min(width - bubbleW, guideX - bubbleW / 2))
+  const tail = Math.max(inset, Math.min(bubbleW - inset, guideX - left))
+  return { left, tail }
+}
+
+/** 손가락 판정(D6 Q2): 이만큼(px) 넘게 움직여야 끌기로 본다 */
+export const DRAG_SLOP = 8
+
+/** 끌기 방향: 아직 8px 안이면 null, 넘으면 가로/세로 중 큰 쪽 */
+export function dragAxis(dx: number, dy: number, slop = DRAG_SLOP): 'x' | 'y' | null {
+  if (Math.hypot(dx, dy) <= slop) return null
+  return Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'
 }
 
 /** 세로축 눈금(만원): 1·2·2.5·5 × 10^n 간격으로 3~5개 */
@@ -45,13 +115,14 @@ export function priceTicks(min: number, max: number): number[] {
   return ticks
 }
 
-/** 세로축 범위: 데이터(+고점 점)를 담고 위아래 여유 8% */
+/** 세로축 범위: 선 값(평균·중앙값)과 고점 점을 담고 위아래 여유 8%(R3 — 최저·최고는 범위에 넣지 않는다) */
 export function priceDomain(points: readonly ChartPoint[], extra: readonly number[] = []): [number, number] | null {
   let lo = Infinity
   let hi = -Infinity
   for (const p of points) {
-    if (p.min !== null) lo = Math.min(lo, p.min)
-    if (p.max !== null) hi = Math.max(hi, p.max)
+    if (p.value === null) continue
+    lo = Math.min(lo, p.value)
+    hi = Math.max(hi, p.value)
   }
   for (const v of extra) {
     lo = Math.min(lo, v)
@@ -64,7 +135,7 @@ export function priceDomain(points: readonly ChartPoint[], extra: readonly numbe
 
 /**
  * 장기 차트 시작점: 앞쪽 빈 반기(거래 0)는 빼고 첫 거래 반기부터 그린다(디자인 리뷰 2026-12-01).
- * 중간의 빈 반기는 남긴다(선을 끊어 비움). 거래가 하나도 없으면 빈 배열.
+ * 중간의 빈 반기는 남긴다(선은 건너 잇고, 그 칸은 거래 없음). 거래가 하나도 없으면 빈 배열.
  */
 export function trimLeadingEmpty<T extends { count: number }>(items: readonly T[]): T[] {
   const first = items.findIndex((h) => h.count > 0)
