@@ -1,14 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildRtmsUrl,
-  completedHalves,
   halfOfYm,
   HISTORY_TOTAL_CALL_CAP,
   historyMonths,
-  monthsOfHalf,
   normalizeTrade,
   seoulDayStartIso,
-  taskKey,
   toHistoryRow,
 } from './rtms.ts'
 
@@ -30,21 +27,6 @@ describe('백필 월·반기 (BANB-71)', () => {
     expect(halfOfYm('201306')).toBe(14)
     expect(halfOfYm('201307')).toBe(15)
     expect(halfOfYm('201912')).toBe(27)
-    expect(monthsOfHalf(27)).toEqual(['201907', '201908', '201909', '201910', '201911', '201912'])
-    expect(monthsOfHalf(0)[0]).toBe('200601')
-  })
-
-  it('모든 시군구 × 6개월이 끝난 반기만 마감 대상, 이미 마감한 반기는 제외', () => {
-    const codes = ['11680', '11650']
-    const done = new Set<string>()
-    for (const ym of monthsOfHalf(27)) for (const c of codes) done.add(taskKey(c, ym))
-    for (const ym of monthsOfHalf(26).slice(0, 5)) for (const c of codes) done.add(taskKey(c, ym))
-    expect(completedHalves(codes, done, new Set())).toEqual([27])
-    expect(completedHalves(codes, done, new Set([27]))).toEqual([])
-    done.add(taskKey('11680', '201906'))
-    expect(completedHalves(codes, done, new Set([27]))).toEqual([])
-    done.add(taskKey('11650', '201906'))
-    expect(completedHalves(codes, done, new Set([27]))).toEqual([26])
   })
 })
 
