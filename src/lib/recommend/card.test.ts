@@ -12,6 +12,7 @@ import {
   prefBars,
   prefExplain,
   prefFact,
+  weakFact,
   DEFAULT_SCORING,
   type RecommendItem,
 } from './card'
@@ -99,15 +100,65 @@ describe('cardChips', () => {
     expect(cardChips(thin, []).evidence).toEqual([{ kind: 'market' }])
   })
 
-  it('시장 지표 항목 모두 100이거나 없으면 숨김', () => {
-    const none = item({
-      defense: { ratio: null, pct: null, current: null, peak: null, trades12: 0 },
-      turnover: { value: null, pct: null, trades12: 0 },
-      facility: { ...item().facility, pct: null },
-    })
-    expect(cardChips(none, []).weak).toBeNull()
+  it('시장 지표 항목 모두 100이면 숨김', () => {
     const top = item({ defense: { ...item().defense, pct: 100 }, turnover: { ...item().turnover, pct: 100 }, facility: { ...item().facility, pct: 100 } })
     expect(cardChips(top, []).weak).toBeNull()
+  })
+
+  it('RB-02 시장 점수 없음(항목 1개 이하): 시장 지표 칩 없음, 선호 1개 이하면 아쉬운 점 = 거래 정보 부족', () => {
+    const one = item({
+      market: null,
+      topPct: null,
+      defense: { ratio: null, pct: null, current: null, peak: null, trades12: 0 },
+      turnover: { value: null, pct: null, trades12: 0 },
+    })
+    const c1 = cardChips(one, ['station'])
+    expect(c1.evidence).toEqual([{ kind: 'pref', key: 'station', score: 70 }])
+    expect(c1.weak).toEqual({ kind: 'market-none' })
+    expect(weakFact(one, c1.weak!, ['me'])).toBe('거래 정보 부족')
+    // 선호 없음: 근거 칩 0개, 아쉬운 점만
+    expect(cardChips(one, [])).toEqual({ evidence: [], weak: { kind: 'market-none' } })
+    // 세 항목 모두 빠짐도 같음
+    const none = item({ ...one, facility: { ...item().facility, pct: null } })
+    expect(cardChips(none, []).weak).toEqual({ kind: 'market-none' })
+  })
+
+  it('RB-12 아쉬운 점이 학군이면 낮은 하위 항목 사실값(동점이면 학원), 근거 칩은 그대로', () => {
+    const school = (elementaryScore: number | null, academyPct: number | null, elementaryDistance: number | null = 111, academies = 3) =>
+      item({ school: { score: 0, elementaryScore, academyPct, academies, elementary: '방배초', elementaryDistance } })
+    const w = { kind: 'pref', key: 'school', score: 0 } as const
+    // 초등 111m 100점 · 학원 3곳 10 → 학원
+    expect(weakFact(school(100, 10), w, [])).toBe('학원 1km 안 3곳')
+    expect(prefFact(school(100, 10), 'school', [])).toBe('초등학교 111m')
+    // 초등 450m 60점 · 학원 80 → 초등학교
+    expect(weakFact(school(60, 80, 450), w, [])).toBe('초등학교 450m')
+    // 동점 → 학원
+    expect(weakFact(school(60, 60, 450, 12), w, [])).toBe('학원 1km 안 12곳')
+    // 하나만 있음 / 3km 안에 없음 / 둘 다 없음
+    expect(weakFact(school(null, 40), w, [])).toBe('학원 1km 안 3곳')
+    expect(weakFact(school(0, null, null), w, [])).toBe('초등학교 3km 안에 없음')
+    expect(weakFact(school(null, null, null), w, [])).toBe('학군 정보 없음')
+  })
+
+  it('RB-12 QA 재현: 선호 역세권·학군, 역 100 · 학군 60(초등 111m 100 · 학원 3곳 20) → 아쉬운 점 학원 1km 안 3곳', () => {
+    const it2 = item({
+      station: { ...item().station, score: 100 },
+      school: { score: 60, elementaryScore: 100, academyPct: 20, academies: 3, elementary: '방배초', elementaryDistance: 111 },
+    })
+    const c = cardChips(it2, ['station', 'school'])
+    expect(c.weak).toEqual({ kind: 'pref', key: 'school', score: 60 })
+    expect(weakFact(it2, c.weak!, ['me'])).toBe('학원 1km 안 3곳')
+    // 근거 칩(좋은 면)은 그대로
+    expect(prefFact(it2, 'station', ['me'])).toBe('역 도보 약 6분')
+    expect(prefFact(it2, 'school', ['me'])).toBe('초등학교 111m')
+  })
+
+  it('RB-02 시장 점수 없어도 선호 2개 이상이면 선호 쪽 아쉬운 점 규칙 그대로', () => {
+    const one = item({ market: null, topPct: null })
+    const c = cardChips(one, ['commute', 'station'])
+    expect(c.weak).toEqual({ kind: 'pref', key: 'commute', score: 60 })
+    expect(c.evidence).toEqual([{ kind: 'pref', key: 'station', score: 70 }])
+    expect(weakFact(one, c.weak!, ['me'])).toBe('출퇴근 나 근무지 옆 구')
   })
 })
 
@@ -150,7 +201,7 @@ describe('문구', () => {
     expect(marketFact(item({ facility: { ...item().facility, mart: 0, martDistance: null } }), 'facility')).toBe('대형마트 3km 안에 없음')
   })
 
-  it('시장 지표 칩: 상위 %(후보 N개 중)', () => {
+  it('시장 지표 칩: 상위 %(후보 N개 중, N = 시장 점수 있는 후보 수)', () => {
     expect(marketChipText(item(), 85)).toBe('시장 지표 상위 18%(후보 85개 중)')
     expect(marketChipText(item(), 1234)).toBe('시장 지표 상위 18%(후보 1,234개 중)')
   })
@@ -191,10 +242,14 @@ describe('기여 막대·설명', () => {
 
   it('점수 설정 읽기(없으면 기본값)', () => {
     expect(parseScoring(null)).toEqual(DEFAULT_SCORING)
-    expect(parseScoring({ weights: [5, 3], station: { walk: [{ max_min: 7, score: 90 }] }, market: { thin_min_trades: 3 } })).toEqual({
+    expect(
+      parseScoring({ weights: [5, 3], station: { walk: [{ max_min: 7, score: 90 }] }, market: { thin_min_trades: 3 }, turnover_min_households: 150 }),
+    ).toEqual({
       weights: [5, 3],
       walk: [{ maxMin: 7, score: 90 }],
       thinMinTrades: 3,
+      turnoverMinHouseholds: 150,
     })
+    expect(parseScoring({}).turnoverMinHouseholds).toBe(100)
   })
 })

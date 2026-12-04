@@ -1,4 +1,4 @@
--- 추천 R1 테스트 (BANB-128, QA docs/qa/tc-recommend-v1.md RF·RM·RP·RS). 실행: npm run db:test (로컬 Supabase 필요)
+-- 추천 R1·R1b 테스트 (BANB-128·BANB-131, QA docs/qa/tc-recommend-v1.md RF·RM·RP·RS·RB). 실행: npm run db:test (로컬 Supabase 필요)
 -- 오늘 = 2026-12-04(KST). 시장 지표는 refresh_area_market_metrics(오늘) 로 계산하고, 추천 RPC 묶음은 area_market_metrics 를 직접 넣어
 -- 계산 규칙(백분위·가중치·구간·정렬)만 본다.
 begin;
@@ -66,6 +66,8 @@ select ok(has_function_privilege('authenticated', 'public.recommend_complexes(te
   '로그인 사용자 추천 RPC');
 select is((select count(*)::int from public.policy_rules where key = 'recommend.scoring'), 1, 'RM-X8 recommend.scoring 1행');
 select is((select checked_on from public.policy_rules where key = 'recommend.scoring'), null, '규제 기준일(checked_on 최댓값)에 영향 없음');
+select is((select (value ->> 'turnover_min_households')::int from public.policy_rules where key = 'recommend.scoring'), 100,
+  'RB-08 turnover_min_households 기본값 100(R1b 마이그레이션)');
 
 -- ---------------------------------------------------------------------------
 -- RM. 시장 지표 계산 (refresh_area_market_metrics, 오늘 2026-12-04)
@@ -235,12 +237,14 @@ select is((res.j ->> 'candidates')::int, 4, 'RM-X 후보 4개') from res where c
 select is((pg_temp.item(j, 'a') ->> 'market')::numeric, 88.8889, 'RM-X1 A 시장 지표 88.89') from res where case_id = 'x';
 select is((pg_temp.item(j, 'b') ->> 'market')::numeric, 58.3333, 'RM-X1 B 58.33') from res where case_id = 'x';
 select is((pg_temp.item(j, 'c') ->> 'market')::numeric, 69.4444, 'RM-X1 C 69.44') from res where case_id = 'x';
-select is((pg_temp.item(j, 'd') ->> 'market')::numeric, 25.0000, 'RM-X1 D 25(가격 방어만)') from res where case_id = 'x';
+select is(pg_temp.item(j, 'd') ->> 'market', null, 'RB-01 D 가격 방어만(1개) → 시장 점수 없음') from res where case_id = 'x';
+select is((res.j ->> 'marketCandidates')::int, 3, 'RB-03 시장 점수 있는 후보 3개(D 제외)') from res where case_id = 'x';
 select is(pg_temp.names(j), array['a', 'c', 'b', 'd'], 'RM-X1·RP-W6 선호 없음 → 시장 지표 순 A > C > B > D') from res where case_id = 'x';
 select is(array[(pg_temp.item(j, 'a') ->> 'topPct')::int, (pg_temp.item(j, 'c') ->> 'topPct')::int,
                 (pg_temp.item(j, 'b') ->> 'topPct')::int, (pg_temp.item(j, 'd') ->> 'topPct')::int],
-          array[25, 50, 75, 100], 'RM-X2 상위 % = ceil(순위 ÷ 4 × 100)') from res where case_id = 'x';
-select is((pg_temp.item(j, 'b') -> 'defense' ->> 'pct')::numeric, 75.0000, 'RM-X5 동점(0.90) 같은 백분위 75') from res where case_id = 'x';
+          array[34, 67, 100, null], 'RM-X2·RB-03 상위 % = ceil(순위 ÷ 3 × 100), N = 시장 점수 있는 후보') from res where case_id = 'x';
+-- 항목 백분위 모집단은 그대로(시장 점수 없는 D 의 가격 방어 0.80 도 셈, RB-04)
+select is((pg_temp.item(j, 'b') -> 'defense' ->> 'pct')::numeric, 75.0000, 'RM-X5·RB-04 동점(0.90) 같은 백분위 75(모집단 4개)') from res where case_id = 'x';
 select is((pg_temp.item(j, 'c') -> 'defense' ->> 'pct')::numeric, 75.0000, 'RM-X5 동점 C 도 75') from res where case_id = 'x';
 select is((pg_temp.item(j, 'a') -> 'turnover' ->> 'pct')::numeric, 66.6667, 'RM-R5 회전율 0.10 → 66.67') from res where case_id = 'x';
 select is((pg_temp.item(j, 'c') -> 'turnover' ->> 'pct')::numeric, 100.0000, 'RM-R5 0.20 → 100') from res where case_id = 'x';
@@ -260,7 +264,7 @@ set local role authenticated;
 insert into res values ('x_ex', public.recommend_complexes(p_excluded => array[(select id from k where name = 'A')]));
 reset role;
 select is(pg_temp.names(j), array['c', 'b', 'd'], 'RU-12 뺀 단지 평형이 목록에서 빠짐') from res where case_id = 'x_ex';
-select is((pg_temp.item(j, 'c') ->> 'topPct')::int, 50, 'RU-15 다른 후보 상위 % 안 바뀜') from res where case_id = 'x_ex';
+select is((pg_temp.item(j, 'c') ->> 'topPct')::int, 67, 'RU-15 다른 후보 상위 % 안 바뀜') from res where case_id = 'x_ex';
 select is((j ->> 'candidates')::int, 4, 'RU-15 후보 수 그대로') from res where case_id = 'x_ex';
 
 -- RP-C 출퇴근 지역 기준: A 강남(11680), C 서초(11650), D 노원(11350)
@@ -359,6 +363,55 @@ select is((j ->> 'candidates')::int, 0, 'RF-04 최대 매수가 − 1 → 빠짐
 select is((j ->> 'candidates')::int, 0, '예산 표에 없는 시군구는 뺌') from res where case_id = 'b4';
 select is((j ->> 'candidates')::int, 6, 'RF-12 예산 끄면 거래 없는 평형도 포함') from res where case_id = 'b5';
 select is(j -> 'items', '[]'::jsonb, 'RF-13 후보 0개 → 빈 목록(오류 아님)') from res where case_id = 'b3';
+
+-- ---------------------------------------------------------------------------
+-- RB. 시장 지표 정보 부족(R1b, BANB-131): 2개 이상만 점수 + 세대수 100 미만 회전율 제외
+--   모두 30평대·입지 없음(주변 시설 빠짐) → 가격 방어·회전율 2항목만 본다
+--   g99 99세대 0.90·0.10 / g100 100세대 0.80·0.10 / gl 세대수 없음·대장 150세대 0.70·0.30 / g1·g1b 1,000세대 가격 방어만
+--   가격 방어 백분위(5개): 0.95 100 · 0.90 80 · 0.80 60 · 0.70 40 · 0.60 20
+--   회전율(값 있는 후보 2개: g100·gl, 구간 후보 10개 미만 → 전체): 0.10 50 · 0.30 100
+-- ---------------------------------------------------------------------------
+truncate public.complexes cascade;
+delete from k;
+select pg_temp.cx('G99', '11680', 99); select pg_temp.at('g99', 'G99', 84.0, 100000); select pg_temp.mm('g99', 0.90, 0.10);
+select pg_temp.cx('G100', '11680', 100); select pg_temp.at('g100', 'G100', 84.0, 100000); select pg_temp.mm('g100', 0.80, 0.10);
+select pg_temp.cx('GL', '11680', null); select pg_temp.at('gl', 'GL', 84.0, 100000); select pg_temp.mm('gl', 0.70, 0.30);
+update public.complexes set floor_area_ratio_source = 'no_value', building_coverage_ratio_source = 'no_value', ratio_checked_at = now(),
+  ledger_counts_checked_at = now(), ledger_households = 150, ledger_households_source = 'recap', ledger_parking_source = 'no_value' where id = (select id from k where name = 'GL');
+select pg_temp.cx('G1', '11680', 1000); select pg_temp.at('g1', 'G1', 84.0, 100000); select pg_temp.mm('g1', 0.95, null);
+select pg_temp.cx('G1b', '11680', 1000); select pg_temp.at('g1b', 'G1b', 84.0, 100000); select pg_temp.mm('g1b', 0.60, null);
+set local role authenticated;
+insert into res values ('rb', public.recommend_complexes());
+reset role;
+select is(pg_temp.item(j, 'g99') -> 'turnover' ->> 'pct', null, 'RB-05 99세대 → 회전율 빠짐') from res where case_id = 'rb';
+select is(pg_temp.item(j, 'g99') -> 'turnover' ->> 'value', null, 'RB-05 99세대 → 회전율 값도 안 보냄') from res where case_id = 'rb';
+select is(pg_temp.item(j, 'g99') ->> 'market', null, 'RB-05·RB-02 회전율 빠져 가격 방어만(1개) → 시장 점수 없음') from res where case_id = 'rb';
+select is((pg_temp.item(j, 'g100') -> 'turnover' ->> 'pct')::numeric, 50.0000, 'RB-06 100세대 → 회전율 포함(모집단 2개)') from res where case_id = 'rb';
+select is((pg_temp.item(j, 'g100') ->> 'market')::numeric, 55.0000, 'RB-01 2항목 → 시장 점수 (60 + 50) ÷ 2') from res where case_id = 'rb';
+select is((pg_temp.item(j, 'gl') -> 'turnover' ->> 'pct')::numeric, 100.0000, 'RB-07 세대수 없으면 대장 세대수(150)로 판단') from res where case_id = 'rb';
+select is((pg_temp.item(j, 'gl') ->> 'market')::numeric, 70.0000, 'RB-01 gl (40 + 100) ÷ 2') from res where case_id = 'rb';
+select is((pg_temp.item(j, 'g1') -> 'defense' ->> 'pct')::numeric, 100.0000, 'RB-04 점수 없는 후보도 항목 백분위 모집단에 셈') from res where case_id = 'rb';
+select is(pg_temp.names(j), array['gl', 'g100', 'g99', 'g1', 'g1b'], 'RB-02 1개 이하는 맨 뒤, 그 안에서는 평형 id 오름차순')
+  from res where case_id = 'rb';
+select is(array[(pg_temp.item(j, 'gl') ->> 'topPct')::int, (pg_temp.item(j, 'g100') ->> 'topPct')::int, (pg_temp.item(j, 'g1') ->> 'topPct')::int],
+          array[50, 100, null], 'RB-03 상위 % 는 점수 있는 2개 기준, 점수 없으면 null(칩 없음)') from res where case_id = 'rb';
+select is(array[(j ->> 'candidates')::int, (j ->> 'marketCandidates')::int], array[5, 2], 'RB-03 후보 5개 중 시장 점수 있는 후보 2개')
+  from res where case_id = 'rb';
+
+-- RB-08 기준값은 설정에서 읽음(100 → 99: 99세대도 회전율 포함 → 2항목 → 점수)
+update public.policy_rules set value = jsonb_set(value, '{turnover_min_households}', '99') where key = 'recommend.scoring';
+set local role authenticated;
+insert into res values ('rb99', public.recommend_complexes());
+reset role;
+select is((pg_temp.item(j, 'g99') -> 'turnover' ->> 'pct')::numeric, 66.6667, 'RB-08 기준 99 → 99세대 회전율 포함') from res where case_id = 'rb99';
+select is((pg_temp.item(j, 'g99') ->> 'market')::numeric, 73.3333, 'RB-08 99세대 (80 + 66.67) ÷ 2') from res where case_id = 'rb99';
+select is((j ->> 'marketCandidates')::int, 3, 'RB-08 점수 있는 후보 3개') from res where case_id = 'rb99';
+-- 기준값이 없으면 조용히 넘어가지 않는다
+update public.policy_rules set value = value - 'turnover_min_households' where key = 'recommend.scoring';
+set local role authenticated;
+select throws_ok($$select public.recommend_complexes()$$, '22023', null, 'RB-08 turnover_min_households 없으면 오류');
+reset role;
+update public.policy_rules set value = value || '{"turnover_min_households": 100}' where key = 'recommend.scoring';
 
 -- 인자 검사
 set local role authenticated;

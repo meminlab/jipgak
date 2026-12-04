@@ -931,7 +931,12 @@ table.tr tr.cancel s { text-decoration: line-through; }
 .rc-again { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; font-size: 14px; flex: none; }
 .rc-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; margin-bottom: 8px; border-radius: var(--r-md); background: var(--ink-100); font-size: 13px; color: var(--ink-700); }
 .rc-banner .linkbtn { flex: none; min-height: 44px; font-size: 14px; }
-.rc-chips { margin-top: 4px; }
+.rc-chips { margin-top: 0; padding-top: 6px; }
+/* 넘치면 오른쪽 끝을 흐리게(밀어서 더 보기) */
+.rc-chips.more { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent); }
+/* 칩 높이 36 + 위아래 4 = 터치 영역 44(QA RU-19). 위 여백 6px 안이라 스크롤 줄에 잘리지 않는다 */
+.rc-pchip, .rc-order { position: relative; }
+.rc-pchip::after, .rc-order::after { content: ''; position: absolute; inset: -4px 0; }
 .rc-pchip { gap: 6px; padding: 0 14px 0 6px; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .rc-pchip .rc-n { width: 24px; height: 24px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--ink-100); color: var(--ink-500); }
 .rc-pchip.on { background: var(--ink-900); border-color: var(--ink-900); color: #fff; }
@@ -1083,7 +1088,7 @@ table.tr tr.cancel s { text-decoration: line-through; }
   .screen.rc-screen:has(.rc-results) { max-width: 960px; }
   .rc-results { display: grid; grid-template-columns: 320px 1fr; gap: 24px; align-items: start; }
   .rc-side { position: sticky; top: 8px; }
-  .rc-side .rc-chips { flex-wrap: wrap; overflow: visible; margin: 4px 0 0; padding: 0; max-width: none; }
+  .rc-side .rc-chips { flex-wrap: wrap; overflow: visible; margin: 4px 0 0; padding: 0; max-width: none; -webkit-mask-image: none; mask-image: none; }
   .rc-summary { flex-direction: column; align-items: flex-start; }
   .rq-sheet.modal-sheet { max-width: 480px; }
 }

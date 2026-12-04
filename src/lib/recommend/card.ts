@@ -1,9 +1,11 @@
 /**
  * 추천 결과 카드(시안 BANB-125 ⑥, 기획 확정 12-04) — 순수 함수.
  *
- *   - 근거 칩: 켜진 선호 중 아쉬운 점을 뺀 나머지에서 점수 높은 2개(같으면 앞 순위) + 시장 지표 칩
+ *   - 근거 칩: 켜진 선호 중 아쉬운 점을 뺀 나머지에서 점수 높은 2개(같으면 앞 순위) + 시장 지표 칩(시장 점수가 있을 때만)
  *   - 아쉬운 점 칩: 켜진 선호가 2개 이상이면 그중 가장 낮은 것, 아니면 시장 지표 세 항목(값 있는 것) 중 가장 낮은 것.
  *     같으면 뒤 순위. 그 점수가 100이거나 고를 것이 없으면 숨긴다.
+ *     시장 점수가 없으면(세 항목 중 값 있는 것이 1개 이하, R1b) 시장 지표 쪽 아쉬운 점은 `거래 정보 부족`.
+ *     아쉬운 점이 학군이면 두 하위 항목 중 점수가 낮은 쪽 사실값(동점이면 학원, BANB-131 범위 6).
  *   - 값 없는 선호 항목은 계산에서 0점(서버와 같음), 칩에는 "역 정보 없음"처럼 쓴다.
  */
 import type { PrefKey, Who } from './settings'
@@ -41,7 +43,9 @@ export interface RecommendItem {
   }
   region: number
   commute: { score: number | null; each: (number | null)[] }
+  /** 시장 점수: 세 항목 중 2개 이상 값이 있을 때만(R1b). null = 구간 맨 뒤·칩 없음 */
   market: number | null
+  /** 시장 점수 있는 후보(marketCandidates) 안 상위 % */
   topPct: number | null
   defense: { ratio: number | null; pct: number | null; current: number | null; peak: number | null; trades12: number }
   turnover: { value: number | null; pct: number | null; trades12: number }
@@ -60,7 +64,10 @@ export interface RecommendItem {
 }
 
 export interface RecommendResult {
+  /** 거르기 뒤 후보 수(평형) */
   candidates: number
+  /** 그중 시장 점수가 있는 후보 수 — `시장 지표 상위 N%(후보 M개 중)`의 M */
+  marketCandidates: number
   metricsAt: string | null
   items: RecommendItem[]
 }
@@ -73,6 +80,8 @@ export interface ScoringView {
   weights: number[]
   walk: { maxMin: number; score: number }[]
   thinMinTrades: number
+  /** 세대수가 이보다 적은 단지는 회전율을 뺀다(R1b) */
+  turnoverMinHouseholds: number
 }
 
 export const DEFAULT_SCORING: ScoringView = {
@@ -83,10 +92,16 @@ export const DEFAULT_SCORING: ScoringView = {
     { maxMin: 15, score: 40 },
   ],
   thinMinTrades: 2,
+  turnoverMinHouseholds: 100,
 }
 
 export function parseScoring(value: unknown): ScoringView {
-  const v = value as { weights?: unknown; station?: { walk?: unknown }; market?: { thin_min_trades?: unknown } } | null
+  const v = value as {
+    weights?: unknown
+    station?: { walk?: unknown }
+    market?: { thin_min_trades?: unknown }
+    turnover_min_households?: unknown
+  } | null
   const weights = Array.isArray(v?.weights) && v.weights.every((w) => typeof w === 'number') ? (v.weights as number[]) : DEFAULT_SCORING.weights
   const walkRaw = v?.station?.walk
   const walk = Array.isArray(walkRaw)
@@ -95,7 +110,13 @@ export function parseScoring(value: unknown): ScoringView {
         .map((b) => ({ maxMin: b.max_min, score: b.score }))
     : DEFAULT_SCORING.walk
   const thin = v?.market?.thin_min_trades
-  return { weights, walk: walk.length ? walk : DEFAULT_SCORING.walk, thinMinTrades: typeof thin === 'number' ? thin : DEFAULT_SCORING.thinMinTrades }
+  const hh = v?.turnover_min_households
+  return {
+    weights,
+    walk: walk.length ? walk : DEFAULT_SCORING.walk,
+    thinMinTrades: typeof thin === 'number' ? thin : DEFAULT_SCORING.thinMinTrades,
+    turnoverMinHouseholds: typeof hh === 'number' ? hh : DEFAULT_SCORING.turnoverMinHouseholds,
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -129,7 +150,11 @@ export function isThin(it: RecommendItem, thinMinTrades = DEFAULT_SCORING.thinMi
 }
 
 export type CardChip = { kind: 'pref'; key: PrefKey; score: number | null } | { kind: 'market' }
-export type WeakChip = { kind: 'pref'; key: PrefKey; score: number | null } | { kind: 'market'; part: MarketPart; score: number }
+export type WeakChip =
+  | { kind: 'pref'; key: PrefKey; score: number | null }
+  | { kind: 'market'; part: MarketPart; score: number }
+  /** 시장 점수 없음(R1b) → `거래 정보 부족` */
+  | { kind: 'market-none' }
 
 export interface CardChips {
   evidence: CardChip[]
@@ -152,6 +177,8 @@ export function cardChips(it: RecommendItem, prefs: readonly PrefKey[]): CardChi
       weak = { kind: 'pref', key: k, score: sc }
       rest = prefs.filter((_, i) => i !== at)
     }
+  } else if (it.market === null) {
+    weak = { kind: 'market-none' }
   } else {
     let best: { part: MarketPart; score: number } | null = null
     for (const part of ['defense', 'turnover', 'facility'] as const) {
@@ -167,7 +194,7 @@ export function cardChips(it: RecommendItem, prefs: readonly PrefKey[]): CardChi
     .sort((a, b) => (b.score ?? 0) - (a.score ?? 0) || a.i - b.i)
     .slice(0, 2)
     .map(({ key, score }) => ({ kind: 'pref' as const, key, score }))
-  return { evidence: [...top, { kind: 'market' }], weak }
+  return { evidence: it.market === null ? top : [...top, { kind: 'market' }], weak }
 }
 
 // ---------------------------------------------------------------------------
@@ -232,10 +259,29 @@ export function marketFact(it: RecommendItem, part: MarketPart): string {
   return low?.text ?? '주변 시설 정보 없음'
 }
 
-/** "시장 지표 상위 18%(후보 85개 중)" */
-export function marketChipText(it: RecommendItem, candidates: number): string {
+export const MARKET_NONE_TEXT = '거래 정보 부족'
+
+/** 아쉬운 점(학군): 초등학교 거리 점수와 학원 수 백분위 중 낮은 쪽(동점이면 학원). 근거 칩(prefFact)은 좋은 면 그대로 */
+export function schoolWeakFact(it: RecommendItem): string {
+  const e = it.school.elementaryScore
+  const a = it.school.academyPct
+  if (e === null && a === null) return '학군 정보 없음'
+  if (a !== null && (e === null || a <= e)) return `학원 1km 안 ${(it.school.academies ?? 0).toLocaleString('ko-KR')}곳`
+  const d = it.school.elementaryDistance
+  return d !== null ? `초등학교 ${km(d)}` : `초등학교 ${FAR}`
+}
+
+/** 아쉬운 점 칩 문구 */
+export function weakFact(it: RecommendItem, weak: WeakChip, commuters: readonly Who[]): string {
+  if (weak.kind === 'pref') return weak.key === 'school' ? schoolWeakFact(it) : prefFact(it, weak.key, commuters)
+  if (weak.kind === 'market') return marketFact(it, weak.part)
+  return MARKET_NONE_TEXT
+}
+
+/** "시장 지표 상위 18%(후보 85개 중)". marketCandidates = 시장 점수 있는 후보 수(R1b). 칩은 시장 점수가 있을 때만 붙는다 */
+export function marketChipText(it: RecommendItem, marketCandidates: number): string {
   if (it.topPct === null) return '시장 지표 정보 없음'
-  return `시장 지표 상위 ${it.topPct}%(후보 ${candidates.toLocaleString('ko-KR')}개 중)`
+  return `시장 지표 상위 ${it.topPct}%(후보 ${marketCandidates.toLocaleString('ko-KR')}개 중)`
 }
 
 // ---------------------------------------------------------------------------
