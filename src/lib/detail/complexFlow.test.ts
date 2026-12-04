@@ -45,6 +45,16 @@ describe('기본 평형 = 최근 7년 거래 최다 (BANB-124 1)', () => {
     expect(defaultAreaId(areas, new Map([[1, 9]]), null)).toBe(1)
   })
 
+  it('D-06 7년 탭 시작 달 이전 거래는 세지 않는다(아카이브 연 단위 잔여분)', () => {
+    // 오늘 2027-01-15 → 7년 탭 시작 2020-02. 2020-01 거래 3건은 빼고 센다
+    const trades = [tr(1, '2020-01-10', 1), tr(1, '2020-01-20', 1), tr(1, '2020-01-25', 1), tr(2, '2020-02-01', 1), tr(2, '2024-05-01', 1)]
+    const counts = areaTradeCounts(trades, '2020-02')
+    expect(counts.get(1)).toBeUndefined()
+    expect(counts.get(2)).toBe(2)
+    expect(defaultAreaId(areas, counts)).toBe(2)
+    expect(areaTradeCounts(trades).get(1)).toBe(3)
+  })
+
   it('D-05 건수는 해제 거래를 뺀다', () => {
     const counts = areaTradeCounts([tr(1, '2026-01-01', 1), tr(1, '2026-01-02', 1, true), tr(1, '2026-01-03', 1, true), tr(2, '2026-01-01', 1), tr(2, '2026-02-01', 1)])
     expect(counts.get(1)).toBe(1)

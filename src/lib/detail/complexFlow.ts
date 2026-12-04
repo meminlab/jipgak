@@ -36,10 +36,16 @@ export const DEFAULT_FLOW_VIEW: FlowView = 'area'
 // 1) 기본 평형
 // ---------------------------------------------------------------------------
 
-/** 평형별 유효 거래 수 */
-export function areaTradeCounts(trades: readonly ComplexTrade[]): Map<number, number> {
+/**
+ * 평형별 유효 거래 수. fromYm 을 주면 그 달(포함) 이후만 센다 — 기본 평형은 7년 탭과 같은 범위(QA Q10, D-06).
+ * (`trades_7y` 아카이브는 연 단위로 남아 7년 탭 시작 달보다 이른 거래가 섞일 수 있다)
+ */
+export function areaTradeCounts(trades: readonly ComplexTrade[], fromYm?: string): Map<number, number> {
   const out = new Map<number, number>()
-  for (const t of validOnly(trades)) out.set(t.areaTypeId, (out.get(t.areaTypeId) ?? 0) + 1)
+  for (const t of validOnly(trades)) {
+    if (fromYm && t.date.slice(0, 7) < fromYm) continue
+    out.set(t.areaTypeId, (out.get(t.areaTypeId) ?? 0) + 1)
+  }
   return out
 }
 

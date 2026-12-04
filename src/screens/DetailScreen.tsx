@@ -15,7 +15,7 @@ import type { BuyerProfile } from '../lib/calc/engine'
 import { buildPolicy, regionOf, type Policy, type Region } from '../lib/calc/policy'
 import { areaLabel } from '../lib/detail/area'
 import { areaTradeCounts, DEFAULT_FLOW_VIEW, defaultAreaId, type ComplexArea, type ComplexTrade, type FlowView } from '../lib/detail/complexFlow'
-import { recentRange, type Trade } from '../lib/detail/stats'
+import { rangeStartYm, recentRange, type Trade } from '../lib/detail/stats'
 import {
   balanceText,
   CONTENT_TABS,
@@ -146,8 +146,9 @@ export default function DetailScreen({ userId, complexId, initialAreaId, onBack,
     if (!loaded) return null
     if (initialAreaId && loaded.areas.some((a) => a.id === initialAreaId)) return initialAreaId
     if (complexTrades.state === 'loading') return null
-    return defaultAreaId(loaded.areas, complexTrades.state === 'ready' ? areaTradeCounts(complexTrades.data) : null)
-  }, [loaded, initialAreaId, complexTrades])
+    const counts = complexTrades.state === 'ready' ? areaTradeCounts(complexTrades.data, rangeStartYm(today, 84)) : null
+    return defaultAreaId(loaded.areas, counts)
+  }, [loaded, initialAreaId, complexTrades, today])
   const areaId = pickedArea ?? autoArea
 
   const complexAreas = useMemo<ComplexArea[]>(
