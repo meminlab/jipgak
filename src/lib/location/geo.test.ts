@@ -106,6 +106,21 @@ describe('역 이름·노선', () => {
     expect(lineDisplayName('수도권  도시철도 9호선')).toBe('9호선')
     expect(lineDisplayName('신분당선')).toBe('신분당선')
   })
+  it('경원선은 역마다 다름: 용산~왕십리 = 경의중앙선, 그 밖 = 1호선 (QA 결함 1)', () => {
+    for (const n of ['용산역', '이촌역', '서빙고역', '한남역', '옥수역', '응봉역', '왕십리역']) expect(lineDisplayName('경원선', n)).toBe('경의중앙선')
+    for (const n of ['청량리역', '회기역', '광운대역', '창동역', '소요산역', '연천역']) expect(lineDisplayName('경원선', n)).toBe('1호선')
+    expect(lineDisplayName('경원선')).toBe('1호선')
+    expect(lineDisplayName('경부선', '용산역')).toBe('1호선')
+  })
+  it('묶으면: 옥수 = 3호선·경의중앙선, 용산 = 1호선·경의중앙선, 청량리 = 1호선·경의중앙선', () => {
+    const at = (name: string, line: string, dLat: number): RawStation => ({ name, line, lat: 37.5 + dLat, lng: 127 })
+    expect(groupStations([at('옥수', '3호선', 0), at('옥수역', '경원선', 0.001)])[0].lines).toEqual(['3호선', '경의중앙선'])
+    expect(groupStations([at('용산역', '경부선', 0), at('용산역', '경원선', 0)])[0].lines).toEqual(['1호선', '경의중앙선'])
+    expect(groupStations([at('청량리(서울시립대입구)', '1호선', 0), at('청량리역', '경원선', 0.001), at('청량리역', '경의중앙선', 0.002)])[0].lines).toEqual([
+      '1호선',
+      '경의중앙선',
+    ])
+  })
   it('노선 정렬: 번호순 → 가나다순, 중복 제거', () => {
     expect(sortLines(['신분당선', '9호선', '2호선', '경의중앙선', '2호선'])).toEqual(['2호선', '9호선', '경의중앙선', '신분당선'])
   })
@@ -119,7 +134,7 @@ describe('groupStations 같은 역 다른 노선 (QA LS)', () => {
     expect(g[0].name).toBe('강남역')
     expect(g[0].lines).toEqual(['2호선', '신분당선'])
   })
-  it('묶기 거리 500m(기획 확인 대기): 같은 이름 450m 는 묶고 500.4m 는 2개 역', () => {
+  it('묶기 거리 500m(12-04 기획 확정): 같은 이름 450m 는 묶고 500.4m 는 2개 역', () => {
     expect(STATION_GROUP_M).toBe(500)
     expect(groupStations([st('잠실', '2호선', 0), st('잠실', '8호선', 0.00405)])).toHaveLength(1)
     expect(groupStations([st('신촌', '2호선', 0), st('신촌', '경의중앙선', 0.0045)])).toHaveLength(2)

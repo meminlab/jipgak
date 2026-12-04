@@ -7,7 +7,7 @@
  * - 도보 추정 = ceil(거리 × 1.3 ÷ 67)분, 최소 1분(QA Q10). 화면은 정수 m 로 저장된 거리로 계산한다.
  * - 역 묶기: 이름(끝 `역`·괄호 부역명 뗌)이 같고 서로 STATION_GROUP_M 이내면 1곳(QA Q11). 노선은 묶인 노선을 모두 보인다.
  *   명세는 100m 였지만 원본(노선별 승강장 좌표)에서 같은 이름 환승역이 대부분 100~400m 떨어져 있어(교대 114m·시청 253m·잠실 394m)
- *   500m 로 둔다 — 기획 확인 대기(BANB-113). 500m 안 같은 이름 쌍은 모두 실제 환승역이었고, 다른 역(신촌 2호선/경의중앙 701m)은 밖이다.
+ *   500m(경계 포함)로 둔다 — 2026-12-04 기획 확정(BANB-113). 500m 안 같은 이름 쌍은 모두 실제 환승역이었고, 다른 역(신촌 2호선/경의중앙 701m)은 밖이다.
  */
 
 export const EARTH_RADIUS_M = 6_371_008.8
@@ -116,9 +116,19 @@ const LINE_NAMES: Record<string, string> = {
   에버라인: '용인경전철',
 }
 
-export function lineDisplayName(raw: string): string {
+/**
+ * 역에 따라 이름이 다른 원본 노선(QA BANB-113 결함 1). 경원선은 용산~왕십리 구간이 경의중앙선이고 1호선은 서지 않는다.
+ * 용산(경부선 행 = 1호선)·청량리·회기·광운대(경의중앙선 행이 따로 있음)는 다른 행과 묶여 두 노선이 모두 보인다.
+ */
+const LINE_BY_STATION: Record<string, Record<string, string>> = {
+  경원선: { 용산: '경의중앙선', 이촌: '경의중앙선', 서빙고: '경의중앙선', 한남: '경의중앙선', 옥수: '경의중앙선', 응봉: '경의중앙선', 왕십리: '경의중앙선' },
+}
+
+/** 원본 노선명(+ 역 이름) → 화면 노선 이름. 표에 없으면 원본 그대로 */
+export function lineDisplayName(raw: string, stationName?: string): string {
   const s = raw.replace(/\s+/g, ' ').trim()
-  return LINE_NAMES[s] ?? s
+  const byStation = stationName !== undefined ? LINE_BY_STATION[s]?.[stationKey(stationName)] : undefined
+  return byStation ?? LINE_NAMES[s] ?? s
 }
 
 /** 노선 정렬: `N호선`(번호순) → 그 밖(가나다순) */
@@ -152,7 +162,7 @@ export interface Station extends Point {
 }
 
 /**
- * 같은 역 다른 노선 묶기: 이름 키가 같고 서로 100m 이내(경계 포함)면 같은 역. 이어진 것은 모두 한 역(단일 연결).
+ * 같은 역 다른 노선 묶기: 이름 키가 같고 서로 STATION_GROUP_M(500m) 이내(경계 포함)면 같은 역. 이어진 것은 모두 한 역(단일 연결).
  * 대표 좌표는 첫 원본 역. 거리 계산은 members 중 가장 가까운 곳을 쓴다(stationDistance).
  */
 export function groupStations(raw: readonly RawStation[], groupM = STATION_GROUP_M): Station[] {
@@ -180,7 +190,7 @@ export function groupStations(raw: readonly RawStation[], groupM = STATION_GROUP
       }
       out.push({
         name: stationDisplayName(group[0].name),
-        lines: sortLines(group.map((s) => lineDisplayName(s.line))),
+        lines: sortLines(group.map((s) => lineDisplayName(s.line, s.name))),
         lat: group[0].lat,
         lng: group[0].lng,
         members: group.map((s) => ({ lat: s.lat, lng: s.lng })),

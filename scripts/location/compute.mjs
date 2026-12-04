@@ -30,6 +30,11 @@ const UA = { 'User-Agent': 'Mozilla/5.0 (jipgak location metrics)' }
 const PARK_MIN_M2 = 10_000
 /** 운행하지 않는 노선(원본에 남아 있어도 뺀다) [확인 필요: 인천공항 자기부상철도 2022-09 운행 중단] */
 const EXCLUDED_LINES = new Set(['자기부상철도'])
+/**
+ * 원본 좌표 보정(알려진 오류만). 원본 좌표가 `from` 과 같을 때만 `to` 로 바꾼다 — 원본이 고쳐지면 건너뛰고 알린다.
+ * - 4호선 이촌: 신용산역 좌표(37.52919, 126.96798)가 복사돼 있음 → 같은 역인 경원선 이촌역 좌표(QA BANB-113 결함 3)
+ */
+const COORD_FIXES = [{ name: '이촌(국립중앙박물관)', line: '4호선', from: { lat: 37.52919, lng: 126.9679818 }, to: { lat: 37.522476, lng: 126.973816 } }]
 
 // ---------------------------------------------------------------------------
 // 1. 파일 받기
@@ -96,7 +101,8 @@ function loadStations(path) {
     return i
   }
   const [iName, iLine, iLat, iLng, iDate] = ['역사명', '노선명', '역위도', '역경도', '데이터기준일자'].map(idx)
-  const stats = { rows: rows.length - 1, badCoord: 0, excluded: 0 }
+  const stats = { rows: rows.length - 1, badCoord: 0, excluded: 0, coordFixed: 0 }
+  const pending = new Set(COORD_FIXES)
   const raw = []
   const dates = []
   for (const r of rows.slice(1)) {
@@ -106,14 +112,23 @@ function loadStations(path) {
       stats.excluded++
       continue
     }
-    const p = validPoint(r[iLat], r[iLng])
+    let p = validPoint(r[iLat], r[iLng])
     if (!p) {
       stats.badCoord++
       continue
     }
+    const fix = COORD_FIXES.find((f) => f.name === String(r[iName]).trim() && f.line === line)
+    if (fix) {
+      pending.delete(fix)
+      if (Math.abs(p.lat - fix.from.lat) < 1e-6 && Math.abs(p.lng - fix.from.lng) < 1e-6) {
+        p = { ...fix.to }
+        stats.coordFixed++
+      } else console.warn(`! 좌표 보정 건너뜀(원본이 바뀜): ${fix.name} ${fix.line} — COORD_FIXES 를 확인하세요`)
+    }
     raw.push({ name: String(r[iName]), line, ...p })
     dates.push(excelDate(r[iDate]))
   }
+  for (const f of pending) console.warn(`! 좌표 보정 대상이 원본에 없음: ${f.name} ${f.line} — COORD_FIXES 를 확인하세요`)
   const stations = groupStations(raw)
   return { items: stations, date: maxDate(dates), stats: { ...stats, used: raw.length, grouped: stations.length } }
 }
