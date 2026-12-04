@@ -1,7 +1,7 @@
 /** 상가정보·대규모점포 규칙 (BANB-114, QA LF-04~07) */
 import { describe, expect, it } from 'vitest'
 import { countWithin, distanceM } from './geo'
-import { dropStaleNearCurrent, isOpenMart, isStaleMart, martDisplayName, medianOf, roadAddressKey, storeDedupKey, storeKind } from './store'
+import { applyMartAlias, dropStaleNearCurrent, isBrandMart, isOpenMart, MART_ALIASES, isStaleMart, martDisplayName, medianOf, roadAddressKey, storeDedupKey, storeKind } from './store'
 
 describe('storeKind 학원·병원 업종 (QA LF-04·05)', () => {
   it('학원 = 입시·교과학원(P10501) + 외국어학원(P10615)', () => {
@@ -55,8 +55,33 @@ describe('isOpenMart 대형마트 (QA LF-07)', () => {
     expect(isOpenMart({ ...base, 영업상태명: '취소/말소/만료/정지/중지' })).toBe(false)
     expect(isOpenMart({ ...base, 상세영업상태명: '영업개시전' })).toBe(false)
   })
-  it('백화점·쇼핑센터·복합쇼핑몰 제외', () => {
-    for (const t of ['백화점', '쇼핑센터', '복합쇼핑몰', '그 밖의 대규모점포', '구분없음']) expect(isOpenMart({ ...base, 업태구분명: t })).toBe(false)
+  it('다른 업태라도 이름에 대형마트 브랜드가 있으면 넣는다 (BANB-129)', () => {
+    expect(isOpenMart({ ...base, 사업장명: '롯데쇼핑(주)롯데마트 청량리점', 업태구분명: '백화점' })).toBe(true)
+    expect(isOpenMart({ ...base, 사업장명: '홈플러스(주) 서울 상봉점', 업태구분명: '복합쇼핑몰' })).toBe(true)
+    expect(isOpenMart({ ...base, 사업장명: '이마트타운 월계점', 업태구분명: '쇼핑센터' })).toBe(true)
+    expect(isOpenMart({ ...base, 사업장명: '롯데쇼핑(주) 롯데마트맥스 영등포점', 업태구분명: '구분없음' })).toBe(true)
+    expect(isOpenMart({ ...base, 사업장명: '코스트코홀세일', 업태구분명: '그 밖의 대규모점포' })).toBe(true)
+    expect(isOpenMart({ ...base, 사업장명: '트레이더스 홀세일 클럽 비산점', 업태구분명: '복합쇼핑몰' })).toBe(true)
+    expect(isOpenMart({ ...base, 사업장명: '(주)농협유통 하나로클럽 부산점', 업태구분명: '복합쇼핑몰' })).toBe(true)
+  })
+  it('백화점 자체·아울렛·브랜드 없는 쇼핑센터는 다른 업태면 빠진다', () => {
+    for (const 사업장명 of ['뉴코아백화점', 'NC백화점 야탑점', '뉴코아아울렛 평촌점', '(주)이랜드리테일 강서점', '(주)지에스리테일 GS스퀘어 구리점', '롯데하이마트잠실점', '울산원예농업협동조합 하나로마트', '서원유통(탑마트)'])
+      for (const 업태구분명 of ['백화점', '복합쇼핑몰', '쇼핑센터', '그 밖의 대규모점포', '구분없음', '전문점'])
+        expect(isOpenMart({ ...base, 사업장명, 업태구분명 })).toBe(false)
+    // 원래 테스트 이름(브랜드 있음)이라도 백화점·아울렛 이름이면 빠짐
+    expect(isOpenMart({ ...base, 사업장명: '뉴코아순천아울렛킴스클럽', 업태구분명: '전문점' })).toBe(false)
+  })
+  it('다른 업태의 SSM 이름(익스프레스·에브리데이)·준대규모점포는 빠진다', () => {
+    expect(isOpenMart({ ...base, 사업장명: '주식회사 홈플러스익스프레스 광화문점', 업태구분명: '복합쇼핑몰', 점포구분명: '' })).toBe(false)
+    expect(isOpenMart({ ...base, 사업장명: '이마트에브리데이 이태원점', 업태구분명: '구분없음', 점포구분명: '' })).toBe(false)
+    expect(isOpenMart({ ...base, 사업장명: '롯데마트 어딘가점', 업태구분명: '복합쇼핑몰', 점포구분명: '준대규모점포' })).toBe(false)
+    expect(isBrandMart('홈플러스(주) 익프스레스 금호2점')).toBe(false)
+  })
+  it('다른 업태의 브랜드 점포도 폐업·영업개시전·옛 행 규칙은 같다', () => {
+    const b = { ...base, 사업장명: '롯데마트 청량리점', 업태구분명: '백화점' }
+    expect(isOpenMart({ ...b, 영업상태명: '폐업', 상세영업상태명: '폐업처리' })).toBe(false)
+    expect(isOpenMart({ ...b, 상세영업상태명: '영업개시전' })).toBe(false)
+    expect(isStaleMart({ ...b, 상세영업상태명: '' })).toBe(true)
   })
   it('준대규모점포(SSM)·이름이 시장·상가인 옛 등록 제외', () => {
     expect(isOpenMart({ ...base, 사업장명: '노브랜드 삼척중앙시장점', 점포구분명: '준대규모점포' })).toBe(false)
@@ -104,8 +129,37 @@ describe('martDisplayName', () => {
     ['(주)이마트천호점', '이마트 천호점'],
     ['롯데쇼핑(주)롯데마트화명점', '롯데마트 화명점'],
     ['롯데쇼핑(주) 롯데마트맥스 금천점', '롯데마트맥스 금천점'],
+    // BANB-129 옛 법인명
+    ['홈플러스테스코 일산점', '홈플러스 일산점'],
+    ['삼성테스코 홈플러스 금천점', '홈플러스 금천점'],
+    ['삼성테스코(주)홈플러스 광주하남점', '홈플러스 광주하남점'],
+    ['(주)농협유통하나로클럽 용인점', '하나로클럽 용인점'],
+    ['(주)농협유통 하나로클럽 부산점', '하나로클럽 부산점'],
+    ['신세계마트 이마트 마산점', '이마트 마산점'],
+    ['롯데쇼핑(주)롯데마트 청량리점', '롯데마트 청량리점'],
   ])('%s → %s', (raw, want) => {
     expect(martDisplayName(raw)).toBe(want)
+  })
+})
+
+describe('applyMartAlias 법인명 → 상호 (BANB-129)', () => {
+  it('이름과 도로명주소가 모두 맞을 때만 바꾼다', () => {
+    expect(applyMartAlias('이랜드리테일 강남점', '서울특별시서초구잠원로51')).toBe('킴스클럽 강남점')
+    expect(applyMartAlias('부방유통', '경기도안양시동안구관악대로104')).toBe('이마트 안양점')
+    expect(applyMartAlias('홈플러스', '서울특별시금천구시흥대로201')).toBe('홈플러스 시흥점')
+    expect(applyMartAlias('홈플러스', '경기도포천시소흘읍솔모루로9')).toBe('홈플러스 송우점')
+  })
+  it('주소가 다르거나 없으면 원본 그대로(추측하지 않음)', () => {
+    expect(applyMartAlias('부방유통', '경기도안양시동안구관악대로999')).toBe('부방유통')
+    expect(applyMartAlias('홈플러스', null)).toBe('홈플러스')
+    expect(applyMartAlias('엠에스리테일', '강원특별자치도춘천시건일길79')).toBe('엠에스리테일')
+  })
+  it('모든 별칭에 근거가 있고, 주소 키 형식이 roadAddressKey 와 같다', () => {
+    for (const a of MART_ALIASES) {
+      expect(a.evidence.length).toBeGreaterThan(10)
+      expect(roadAddressKey(a.addr)).toBe(a.addr)
+    }
+    expect(new Set(MART_ALIASES.map((a) => `${a.name}|${a.addr}`)).size).toBe(MART_ALIASES.length)
   })
 })
 
