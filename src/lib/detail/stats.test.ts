@@ -9,6 +9,7 @@ import {
   halfOf,
   isReporting,
   latestValid,
+  mean,
   median,
   monthlySeries,
   rangeStartYm,
@@ -129,7 +130,7 @@ describe('월별 집계·반기 값 맞춤', () => {
   it('빈 달은 stats null(0으로 그리지 않음), 해제 제외', () => {
     const s = monthlySeries(trades, '2024-01', '2024-07', '2026-12-01')
     expect(s.map((p) => p.ym)).toEqual(['2024-01', '2024-02', '2024-03', '2024-04', '2024-05', '2024-06', '2024-07'])
-    expect(s[0].stats).toEqual({ count: 2, min: 90000, max: 95000, median: 92500 })
+    expect(s[0].stats).toEqual({ count: 2, min: 90000, max: 95000, median: 92500, mean: 92500 })
     expect(s[1].stats).toBeNull()
     expect(s[5].stats).toBeNull() // 해제만 있던 달
   })
@@ -173,5 +174,39 @@ describe('평형 표기 (D-04~06)', () => {
   it('조회 전이고 조회 중이면 "확인 중"', () => {
     expect(areaLabel({ exclusiveArea: 59.9, supplyArea: null, supplySource: null }, true).source).toBe('확인 중')
     expect(areaLabel({ exclusiveArea: 59.9, supplyArea: null, supplySource: 'not_found' }, true).source).toBe('공급 미확인')
+  })
+})
+
+// BANB-117 R3: 월별 평균 = 해제 제외 유효 거래 가격의 산술 평균, 만원 미만 반올림(.5 올림). QA tc-price-chart-v1 A절 손계산
+describe('월별 평균 (BANB-117 A절)', () => {
+  it('A-01~A-07 손계산', () => {
+    expect(mean([52000, 51000, 53000, 53200])).toBe(52300) // 209200 ÷ 4
+    expect(mean([49000])).toBe(49000)
+    expect(mean([50000, 50001])).toBe(50001) // 50000.5 → 올림
+    expect(mean([50000, 50000, 50001])).toBe(50000) // .33 → 내림
+    expect(mean([50000, 50001, 50001])).toBe(50001) // .67 → 올림
+    expect(mean([30000, 50000, 52000])).toBe(44000) // 중앙값이면 50000
+    expect(mean([99999, 100000, 100002])).toBe(100000)
+  })
+  it('A-11 빈 배열은 null', () => {
+    expect(mean([])).toBeNull()
+  })
+  it('A-08·A-09·A-10·A-12 해제 제외, 해제만 있으면 거래 없음, 달마다 따로, 건수·최저·최고는 그대로', () => {
+    const s = monthlySeries(
+      [
+        t('2026-05-03', 52000),
+        t('2026-05-20', 52000),
+        t('2026-05-21', 90000, { isCancelled: true }),
+        t('2026-06-02', 30000, { isCancelled: true }),
+        t('2026-07-01', 40000),
+        t('2026-07-02', 41001),
+      ],
+      '2026-05',
+      '2026-07',
+      '2026-12-04',
+    )
+    expect(s[0].stats).toEqual({ count: 2, min: 52000, max: 52000, median: 52000, mean: 52000 })
+    expect(s[1].stats).toBeNull()
+    expect(s[2].stats).toEqual({ count: 2, min: 40000, max: 41001, median: 40500, mean: 40501 })
   })
 })
