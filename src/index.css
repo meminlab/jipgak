@@ -822,6 +822,8 @@ table.tr tr.cancel s { text-decoration: line-through; }
 .cc-line { fill: none !important; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .cc-line.partial { stroke-dasharray: 3 3; }
 .cc-dot { stroke: none; }
+/* 고른 구간 띠(상세 차트는 BANB-120에서 가이드선으로 바뀌어 .pc-sel 이 없어짐 — 비교 차트는 읽기 박스와 짝인 옅은 띠 유지) */
+.cc-sel { fill: var(--ink-100); }
 .cc-dot.partial { fill: #fff !important; stroke: inherit; stroke-width: 1.5; }
 .cc-no { font-size: 10px; font-weight: 800; fill: #fff; }
 .cc-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; font-weight: 600; color: var(--ink-700); margin-top: 6px; }

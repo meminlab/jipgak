@@ -102,7 +102,7 @@ export default function CompareChart({
             </text>
           </g>
         ))}
-        <rect x={x(selected) - step / 2} y={TOP - 6} width={step} height={plotBottom - TOP + 10} className="pc-sel" />
+        <rect x={x(selected) - step / 2} y={TOP - 6} width={step} height={plotBottom - TOP + 10} className="cc-sel" />
         {series.values.map((vals, ci) => {
           const color = cmpColor(ci + 1)
           const plan = valueLine(vals, series.partial)
