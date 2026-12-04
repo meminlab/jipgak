@@ -434,7 +434,7 @@ p.usage-note:only-child, .screen > .usage-note { padding: var(--s4) 0 var(--s6);
 .pc-mark circle { fill: none; stroke-width: 1.5; }
 .pc-mark.up circle { stroke: var(--up); }
 .pc-mark.ink circle { stroke: var(--ink-700); }
-.pc-partial { font-size: 9px; font-weight: 700; fill: var(--warn); }
+.pc-partial { font-size: 9px; font-weight: 700; fill: var(--warn); paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; }
 /* 말풍선 영역(BANB-117): 늘 비워 둔 고정 높이 — 구간을 바꿔도 카드 높이가 그대로 */
 .pc-plot { position: relative; }
 .pc-tipzone { position: relative; height: 46px; }
