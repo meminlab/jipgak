@@ -163,3 +163,17 @@ export function halfTicks(halves: readonly number[]): { index: number; text: str
   // 4년 간격으로도 5개를 넘는 긴 구간(현재 범위 2006~에서는 생기지 않음): 4년 간격 그대로
   return firstHalves.filter(({ h }) => (2006 + (h >> 1)) % 4 === 0).map(({ h, index }) => ({ index, text: `${yy(h)}년` }))
 }
+
+/**
+ * 월별 차트 가로축 라벨(상세 실거래가 흐름·비교 차트 공통). 1년 = 3개월 간격 "N월", 3년 = 매년 1월 "YY년", 7년 = 짝수 해 1월.
+ */
+export function monthTicks(yms: readonly string[], months: 12 | 36 | 84): { index: number; text: string }[] {
+  const yearTick = months <= 12 ? 3 : months <= 36 ? 12 : 24
+  return yms
+    .map((ym, i) => ({ ym, i }))
+    .filter(({ ym }) => {
+      const mo = Number(ym.slice(5))
+      return months <= 12 ? (mo - 1) % yearTick === 0 : mo === 1 && Number(ym.slice(0, 4)) % (yearTick / 12) === 0
+    })
+    .map(({ ym, i }) => ({ index: i, text: months <= 12 ? `${Number(ym.slice(5))}월` : `${ym.slice(2, 4)}년` }))
+}

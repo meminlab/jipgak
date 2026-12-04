@@ -34,6 +34,7 @@ import { formatManwon } from '../lib/money'
 import { buyerProfileOf, type FundsData } from '../lib/myFunds'
 import { kstToday } from '../lib/regulation'
 import { fetchFunds, fetchMyList, fetchPolicyRules, saveAreaNote, saveScraps } from '../lib/repo'
+import { CompareToggle } from './compare/CompareParts'
 import useAreaUnit from './useAreaUnit'
 
 interface Props {
@@ -407,10 +408,18 @@ function ListCard({ row: r, userId, editing, onEdit, onCloseEdit, onSaved, onRem
           {note.memo}
         </button>
       )}
-      {!editing && !note?.memo && (
-        <button type="button" className="linkbtn lmemo" onClick={onEdit}>
-          메모·수정
-        </button>
+      {!editing && (
+        // 카드 아래 줄: 왼쪽 메모·수정, 오른쪽 비교 담기(BANB-112, 30 높이 · 터치 영역 44)
+        <div className="lfoot">
+          {!note?.memo ? (
+            <button type="button" className="linkbtn lmemo" onClick={onEdit}>
+              메모·수정
+            </button>
+          ) : (
+            <span />
+          )}
+          <CompareToggle complexId={it.complexId} areaTypeId={it.areaTypeId} size="sm" label={`${it.complexName} ${r.title}`} />
+        </div>
       )}
       {editing && (
         <NoteEditor

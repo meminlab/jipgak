@@ -43,6 +43,7 @@ import { isGuardedMapClick } from '../lib/map/tap'
 import { loadMapFilter, loadMapLayers, saveMapFilter, saveMapLayers } from '../lib/prefs'
 import { kstToday, regulationOf } from '../lib/regulation'
 import { fetchComplexesInBounds, fetchFunds, fetchPolicyRules, fetchRegulationBoundaries, fetchSigunguCodes } from '../lib/repo'
+import { useCompareOptional } from './compare/compareCtx'
 import ComplexSheet from './map/ComplexSheet'
 import FilterSheet, { type FilterSection, type SheetEval } from './map/FilterSheet'
 import { clusterElement, lastOverlayTapAt, markerElement } from './map/overlays'
@@ -341,6 +342,19 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
   const filterOn = isFilterOn(applied)
   const budgetFiltered = applied.priceMax === 'budget'
   const selected = visible.find((v) => v.complex.id === selectedId) ?? null
+  // 비교함(BANB-112): 마커 왼쪽 위 번호 점(그 단지의 가장 앞 열 번호). 요약 시트가 열리면 비교 바를 숨기고 안내를 시트 위로
+  const cmp = useCompareOptional()
+  const cmpItems = cmp?.items
+  const cmpNoOf = useMemo(() => {
+    const m = new Map<number, number>()
+    cmpItems?.forEach((it, i) => !m.has(it.complexId) && m.set(it.complexId, i + 1))
+    return m
+  }, [cmpItems])
+  const setCmpSheetH = cmp?.setMapSheetH
+  const sheetOpenH = selected && sheetH !== null ? sheetH : null
+  useEffect(() => {
+    setCmpSheetH?.(sheetOpenH)
+  }, [setCmpSheetH, sheetOpenH])
 
   const setFilter = useCallback((next: MapFilter) => {
     setFilterState(next)
@@ -382,7 +396,7 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
 
     const addMarker = (v: ComplexView) => {
       const isSel = v.complex.id === selectedId
-      const content = markerElement(v, isSel, { level: viewport.level, unit }, () => setSelectedId(v.complex.id))
+      const content = markerElement(v, isSel, { level: viewport.level, unit, cmpNo: cmpNoOf.get(v.complex.id) ?? null }, () => setSelectedId(v.complex.id))
       const o = new maps.CustomOverlay({
         position: new maps.LatLng(v.complex.lat, v.complex.lng),
         content,
@@ -424,7 +438,7 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
     const sel = selectedId !== null ? byId.get(selectedId) : undefined
     if (sel) addMarker(sel)
     overlaysRef.current = next
-  }, [sdk, viewport, visible, selectedId, judged, budgetFiltered, unit])
+  }, [sdk, viewport, visible, selectedId, judged, budgetFiltered, unit, cmpNoOf])
 
   // 규제 면 그리기: 마커(CustomOverlay)보다 아래 층. 이벤트를 달지 않고 CSS 로 터치도 통과시킨다(.mapview 규칙).
   // 줌·이동과 무관하게 한 번 그리고, 모양이 바뀌거나 끄면 모두 지운다(QA L-P08·P09)

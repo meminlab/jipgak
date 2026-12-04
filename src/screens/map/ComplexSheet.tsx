@@ -10,6 +10,7 @@ import { parkingPerHouseholdLabel } from '../../lib/map/filter'
 import { ageYears, formatTradeDate, type ComplexView } from '../../lib/map/summary'
 import { formatManwon } from '../../lib/money'
 import type { Regulation } from '../../lib/regulation'
+import { CompareToggle } from '../compare/CompareParts'
 import RegulationSheet, { RegulationBadges } from '../RegulationSheet'
 import ScrapSheet, { StarButton, type ScrapArea } from '../ScrapSheet'
 import useScrapState from '../useScrapState'
@@ -164,9 +165,13 @@ export default function ComplexSheet({
       ) : (
         <p className="caption sheet-hint">7년간 거래가 없어 필요 자금을 계산하지 않아요.</p>
       )}
-      <button type="button" className="btn secondary sheet-detail" onClick={onOpenDetail}>
-        단지 상세 보기 <ChevronRight aria-hidden size={18} strokeWidth={1.75} />
-      </button>
+      {/* 비교 담기(BANB-112): 시트에 보이는 평형(rep)을 담는다. 상세 보기 왼쪽, 너비는 글자에 맞춤 */}
+      <div className="sheet-actions">
+        {rep && <CompareToggle complexId={complex.id} areaTypeId={rep.id} size="lg" label={`${complex.name} ${sheetAreaLabel(rep, unit)}`} />}
+        <button type="button" className="btn secondary sheet-detail" onClick={onOpenDetail}>
+          상세 보기 <ChevronRight aria-hidden size={18} strokeWidth={1.75} />
+        </button>
+      </div>
     </section>
   )
 }

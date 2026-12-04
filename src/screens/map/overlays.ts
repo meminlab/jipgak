@@ -68,7 +68,8 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, te
 export function markerElement(
   view: ComplexView,
   selected: boolean,
-  opts: { level: number; unit: AreaUnit },
+  /** cmpNo: 비교함 열 번호(1~4) — 왼쪽 위 번호 점(BANB-112). 없으면 null */
+  opts: { level: number; unit: AreaUnit; cmpNo?: number | null },
   onClick: () => void,
 ): HTMLElement {
   const { complex, rep, inBudget } = view
@@ -85,7 +86,13 @@ export function markerElement(
     body.append(el('span', 'p', '–'), el('span', 'a', '거래 없음'))
   }
   button.append(body)
-  button.setAttribute('aria-label', markerAriaLabel(view, opts.unit))
+  if (opts.cmpNo) {
+    const no = el('span', 'cmp-no mk-cmp', String(opts.cmpNo))
+    no.style.background = `var(--cmp-${opts.cmpNo})`
+    no.setAttribute('aria-hidden', 'true')
+    button.append(no)
+  }
+  button.setAttribute('aria-label', `${markerAriaLabel(view, opts.unit)}${opts.cmpNo ? `, 비교 ${opts.cmpNo}번` : ''}`)
   if (selected) button.setAttribute('aria-pressed', 'true')
   bindTap(button, onClick)
   return button
