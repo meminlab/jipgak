@@ -140,6 +140,19 @@ describe('cardChips', () => {
     expect(weakFact(school(null, null, null), w, [])).toBe('학군 정보 없음')
   })
 
+  it('RB-12 QA 재현: 선호 역세권·학군, 역 100 · 학군 60(초등 111m 100 · 학원 3곳 20) → 아쉬운 점 학원 1km 안 3곳', () => {
+    const it2 = item({
+      station: { ...item().station, score: 100 },
+      school: { score: 60, elementaryScore: 100, academyPct: 20, academies: 3, elementary: '방배초', elementaryDistance: 111 },
+    })
+    const c = cardChips(it2, ['station', 'school'])
+    expect(c.weak).toEqual({ kind: 'pref', key: 'school', score: 60 })
+    expect(weakFact(it2, c.weak!, ['me'])).toBe('학원 1km 안 3곳')
+    // 근거 칩(좋은 면)은 그대로
+    expect(prefFact(it2, 'station', ['me'])).toBe('역 도보 약 6분')
+    expect(prefFact(it2, 'school', ['me'])).toBe('초등학교 111m')
+  })
+
   it('RB-02 시장 점수 없어도 선호 2개 이상이면 선호 쪽 아쉬운 점 규칙 그대로', () => {
     const one = item({ market: null, topPct: null })
     const c = cardChips(one, ['commute', 'station'])
