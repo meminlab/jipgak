@@ -102,6 +102,7 @@ v0.4(2026-12-01, 클라이언트 범위 변경): 전고점을 전고점(2013~)·
 | 좌표 | 카카오 로컬 주소검색(REST, 서버 전용) | 새 단지가 생길 때 1회 |
 | 규제·세율 | 없음 → `policy_rules` 설정값 | 기획이 기준일·출처와 함께 갱신 |
 | 시군구 경계(지도 규제 레이어) | 없음 → 통계청 SGIS 행정동 경계 가공본(`vuski/admdongkor`, CC BY 4.0) | 정적 파일 1개(`public/geo`), 시군구가 바뀔 때만 개발이 다시 만듦(BANB-106) |
+| 입지 지표 — 역·학교·공원 (BANB-113 A1a) | 파일 다운로드(API 아님, 호출 한도 무관): 국가철도공단 도시광역철도 역사정보(15013205 → 철도산업정보센터 XLSX, 코레일 수도권 노선 포함), 전국초중등학교위치표준데이터(15021148), 전국도시공원정보표준데이터(15012890) | 분기 1회 로컬 스크립트(`scripts/location/compute.mjs`)가 파일을 받아 단지별 결과만 저장. 원본 시설 목록은 DB·레포에 두지 않음. 절차·규칙은 `docs/ops-location.md` |
 
 **단지 연결 규칙**
 - 실거래 `aptSeq`와 K-apt `kaptCode` 사이에 공통 키가 없습니다. 다음 순서로 맞춥니다.
@@ -140,6 +141,7 @@ v0.4(2026-12-01, 클라이언트 범위 변경): 전고점을 전고점(2013~)·
 | `rent_trades` (BANB-98) | 전월세 원본 최근 7개월(이번 달 1일 − 6개월부터). 컬럼: area_type_id, 계약일, 보증금(만원), 월세(만원, 0 = 전세), 계약구분(`contract_kind` 0 빈 값 / 1 신규 / 2 갱신 / 9 그 밖), 같은 값 건수(`trade_count`). 층을 두지 않으므로 같은 (평형, 계약일, 보증금, 월세, 계약구분)은 1행 + 건수. 중복 방지 유니크 인덱스 1개, 공개 읽기(매매 원본과 같은 범위). 7개월 지난 행은 매일 삭제. 실측 1개월 38,155행 4.5MB → 7개월 약 32MB |
 | `area_types` 전월세 요약 (BANB-98) | `jeonse_price`(전세가) · `jeonse_count` · `jeonse_ratio`(정수 %) · `jeonse_gap`(만원, 음수 가능) · `rent_yield_tenths`(월세수익률 0.1% 단위 정수) · `rent_count` · `rent_stats_on`(값이 마지막으로 바뀐 기준일). 0건·미확인은 null. 지도 필터(BANB-99)·상세는 이 값만 읽음 |
 | `area_type_halves` (가칭, 이름·구조는 개발) | 평형별 반기 요약(2006 상반기~현재): 최고가와 그 계약일, 최저가, 중앙값, 거래 건수. **평형 1개당 1행에 반기 배열로 저장**(행을 반기마다 만들면 약 140MB [추정]로 한도를 넘음). 목표 50MB 이하, 넘으면 연 단위로 줄임 |
+| `complex_location_metrics` (BANB-113·114) | 단지당 1행 입지 지표: 가장 가까운 역(`station_name`·`station_lines` text[]·`station_distance_m`)·`stations_1km`, 초·중학교 이름·거리, 공원(1만㎡ 이상) 이름·거리, (A1b) `academies_1km`·`hospitals_1km`·대형마트 이름·거리, `source_dates` jsonb(묶음 station·school·park·store·mart별 원본 기준일), `computed_at`. 거리는 직선거리 m 정수, 3km 안만. **행 없음 = 계산 전, `source_dates`에 묶음 키 있음 = 그 묶음 계산함(이름·거리 null = 3km 안에 없음)**. 공개 읽기(complexes와 같음), 쓰기는 `save_location_metrics`(service_role, 지정한 묶음 칸만 덮어씀). 실측 용량은 운영 계산 뒤 `docs/ops-location.md` |
 | `ops_metrics` | 일자별 DB 용량, 수집 결과(건수·오류) |
 - 화면 조회는 `trades_recent`와 `trades_archive`를 합친 뷰 또는 함수로 7년 전체를 보여줍니다. 사용자는 두 테이블이 나뉘어 있다는 것을 느끼지 못해야 합니다.
 - 월별 집계는 따로 저장하지 않고 조회할 때 계산합니다(7년 범위).

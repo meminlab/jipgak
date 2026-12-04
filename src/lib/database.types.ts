@@ -1,3 +1,4 @@
+
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
 
 export type Database = {
@@ -58,6 +59,26 @@ isOneToOne: true
       foreignKeyName: "area_types_complex_id_fkey"
       columns: ["complex_id"]
 isOneToOne: false
+      referencedRelation: "complexes"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"complex_location_metrics": {
+                  Row: {
+                    "academies_1km": number | null,"complex_id": number,"computed_at": string,"elementary_distance_m": number | null,"elementary_name": string | null,"hospitals_1km": number | null,"mart_distance_m": number | null,"mart_name": string | null,"middle_distance_m": number | null,"middle_name": string | null,"park_distance_m": number | null,"park_name": string | null,"source_dates": NonNullable<Json>,"station_distance_m": number | null,"station_lines": (string)[] | null,"station_name": string | null,"stations_1km": number | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "academies_1km"?: number | null,"complex_id": number,"computed_at"?: string,"elementary_distance_m"?: number | null,"elementary_name"?: string | null,"hospitals_1km"?: number | null,"mart_distance_m"?: number | null,"mart_name"?: string | null,"middle_distance_m"?: number | null,"middle_name"?: string | null,"park_distance_m"?: number | null,"park_name"?: string | null,"source_dates"?: NonNullable<Json>,"station_distance_m"?: number | null,"station_lines"?: (string)[] | null,"station_name"?: string | null,"stations_1km"?: number | null
+                  }
+                  Update: {
+                    "academies_1km"?: number | null,"complex_id"?: number,"computed_at"?: string,"elementary_distance_m"?: number | null,"elementary_name"?: string | null,"hospitals_1km"?: number | null,"mart_distance_m"?: number | null,"mart_name"?: string | null,"middle_distance_m"?: number | null,"middle_name"?: string | null,"park_distance_m"?: number | null,"park_name"?: string | null,"source_dates"?: NonNullable<Json>,"station_distance_m"?: number | null,"station_lines"?: (string)[] | null,"station_name"?: string | null,"stations_1km"?: number | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "complex_location_metrics_complex_id_fkey"
+      columns: ["complex_id"]
+isOneToOne: true
       referencedRelation: "complexes"
       referencedColumns: ["id"]
     }
@@ -471,6 +492,9 @@ isOneToOne: false
                            },
 "save_kapt_heating":
 { Args: { "p_rows": Json }; Returns: number
+                           },
+"save_location_metrics":
+{ Args: { "p_dates": Json,"p_groups": (string)[],"p_rows": Json }; Returns: number
                            },
 "save_ratios":
 { Args: { "p_rows": Json }; Returns: number

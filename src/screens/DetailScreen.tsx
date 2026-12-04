@@ -46,6 +46,7 @@ import {
 } from '../lib/repo'
 import FlowCard from './detail/FlowCard'
 import InfoCard from './detail/InfoCard'
+import LocationCard from './detail/LocationCard'
 import LoanCard from './detail/LoanCard'
 import RentCard from './detail/RentCard'
 import TabList from './detail/Tabs'
@@ -368,6 +369,7 @@ export default function DetailScreen({ userId, complexId, initialAreaId, onBack,
             이 단지는 실거래 평형이 아직 없어요.
           </EmptyState>
           <InfoCard complex={c} todayYear={todayYear} />
+          <LocationCard location={c.location} hasCoords={c.hasCoords} />
         </div>
       )}
     </>,
@@ -539,7 +541,13 @@ function AreaBody(props: BodyProps) {
           onOpenConditions={onOpenConditions}
         />,
       )}
-      {panel('info', <InfoCard complex={complex} todayYear={Number(today.slice(0, 4))} />)}
+      {panel(
+        'info',
+        <>
+          <InfoCard complex={complex} todayYear={Number(today.slice(0, 4))} />
+          <LocationCard location={complex.location} hasCoords={complex.hasCoords} />
+        </>,
+      )}
     </>
   )
 }

@@ -50,8 +50,8 @@ select tables_are('public', array[
   'sigungu_codes', 'sigungu_code_changes', 'complexes', 'area_types', 'trades_recent',
   'trades_archive', 'policy_rules', 'user_profile', 'user_complexes', 'user_area_notes', 'ops_metrics',
   'kapt_complexes', 'area_type_halves', 'trades_history_staging', 'user_saved_filters',
-  'user_assets', 'user_loans', 'rent_trades'
-], '명세 4절 테이블 + 시군구 매핑 + K-apt 원본(BANB-67) + 반기 요약·백필 임시 보관(BANB-71) + 저장 필터(BANB-89) + 내 자금(BANB-90) + 전월세 원본(BANB-98)이 모두 있다');
+  'user_assets', 'user_loans', 'rent_trades', 'complex_location_metrics'
+], '명세 4절 테이블 + 시군구 매핑 + K-apt 원본(BANB-67) + 반기 요약·백필 임시 보관(BANB-71) + 저장 필터(BANB-89) + 내 자금(BANB-90) + 전월세 원본(BANB-98) + 입지 지표(BANB-113)가 모두 있다');
 
 select is(
   (select count(*)::int from pg_indexes where schemaname = 'public' and tablename = 'trades_recent'),
