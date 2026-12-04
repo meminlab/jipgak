@@ -123,6 +123,23 @@ describe('cardChips', () => {
     expect(cardChips(none, []).weak).toEqual({ kind: 'market-none' })
   })
 
+  it('RB-12 아쉬운 점이 학군이면 낮은 하위 항목 사실값(동점이면 학원), 근거 칩은 그대로', () => {
+    const school = (elementaryScore: number | null, academyPct: number | null, elementaryDistance: number | null = 111, academies = 3) =>
+      item({ school: { score: 0, elementaryScore, academyPct, academies, elementary: '방배초', elementaryDistance } })
+    const w = { kind: 'pref', key: 'school', score: 0 } as const
+    // 초등 111m 100점 · 학원 3곳 10 → 학원
+    expect(weakFact(school(100, 10), w, [])).toBe('학원 1km 안 3곳')
+    expect(prefFact(school(100, 10), 'school', [])).toBe('초등학교 111m')
+    // 초등 450m 60점 · 학원 80 → 초등학교
+    expect(weakFact(school(60, 80, 450), w, [])).toBe('초등학교 450m')
+    // 동점 → 학원
+    expect(weakFact(school(60, 60, 450, 12), w, [])).toBe('학원 1km 안 12곳')
+    // 하나만 있음 / 3km 안에 없음 / 둘 다 없음
+    expect(weakFact(school(null, 40), w, [])).toBe('학원 1km 안 3곳')
+    expect(weakFact(school(0, null, null), w, [])).toBe('초등학교 3km 안에 없음')
+    expect(weakFact(school(null, null, null), w, [])).toBe('학군 정보 없음')
+  })
+
   it('RB-02 시장 점수 없어도 선호 2개 이상이면 선호 쪽 아쉬운 점 규칙 그대로', () => {
     const one = item({ market: null, topPct: null })
     const c = cardChips(one, ['commute', 'station'])
