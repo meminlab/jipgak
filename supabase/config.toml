@@ -414,6 +414,10 @@ verify_jwt = false
 [functions.supply-area]
 verify_jwt = true
 
+# 용적률·건폐율 수집 (BANB-107). collect-trades 와 같은 방식(pg_cron + x-cron-secret).
+[functions.collect-ratios]
+verify_jwt = false
+
 [analytics]
 enabled = true
 port = 55427

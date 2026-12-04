@@ -417,6 +417,11 @@ export interface ComplexDetail {
   buildings: number | null
   /** 시공사(K-apt) */
   builder: string | null
+  /** 용적률·건폐율 원값(건축물대장, BANB-107). 표시는 lib/ratio 의 내림 */
+  floorAreaRatio: number | null
+  buildingCoverageRatio: number | null
+  /** 용적률·건폐율 확인 시각. null = 아직 조회 전(줄 숨김) */
+  ratioCheckedAt: string | null
   matchStatus: string
   areas: DetailArea[]
 }
@@ -424,6 +429,7 @@ export interface ComplexDetail {
 /** 상세 조회 컬럼(동수·시공사는 BANB-82 단지 정보 탭) */
 export const DETAIL_COLUMNS =
   'id, name, sigungu_code, umd_name, jibun, approved_on, build_year, households, hallway_type, heating_type, parking_spaces, buildings, builder, match_status, ' +
+  'floor_area_ratio, building_coverage_ratio, ratio_checked_at, ' +
   'sigungu_codes(sido_name, sigungu_name, is_capital_area), ' +
   'area_types(id, exclusive_area, supply_area, supply_area_source, latest_price, latest_date, peak_price, peak_date, early_peak_price, early_peak_date, ' +
   'jeonse_price, jeonse_count, jeonse_ratio, jeonse_gap, rent_yield_tenths, rent_count)'
@@ -443,6 +449,9 @@ interface DetailRow {
   buildings: number | null
   builder: string | null
   match_status: string
+  floor_area_ratio: number | string | null
+  building_coverage_ratio: number | string | null
+  ratio_checked_at: string | null
   sigungu_codes: { sido_name: string; sigungu_name: string; is_capital_area: boolean } | null
   area_types: {
     id: number
@@ -486,6 +495,9 @@ export async function fetchComplexDetail(complexId: number): Promise<ComplexDeta
     parkingSpaces: r.parking_spaces,
     buildings: r.buildings,
     builder: r.builder,
+    floorAreaRatio: r.floor_area_ratio === null ? null : Number(r.floor_area_ratio),
+    buildingCoverageRatio: r.building_coverage_ratio === null ? null : Number(r.building_coverage_ratio),
+    ratioCheckedAt: r.ratio_checked_at,
     matchStatus: r.match_status,
     areas: r.area_types
       .map((a): DetailArea => ({

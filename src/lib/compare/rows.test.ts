@@ -44,6 +44,8 @@ function column(over: { area?: Partial<ColumnData['area']>; complex?: Partial<Co
       parkingSpaces: 1380,
       builder: '한빛건설',
       matchStatus: 'matched_jibun',
+      floorAreaRatio: null,
+      buildingCoverageRatio: null,
       ...over.complex,
     },
     area: {
@@ -189,6 +191,14 @@ describe('단지 묶음 (CT-12~14)', () => {
 
   it('CT-13 공급 없음 → 공급 자리 — + 공급 미확인', () => {
     expect(cell('area', column({ area: { supplyArea: null } }))).toEqual({ value: '—/84.80㎡', sub: '공급 미확인' })
+  })
+
+  it('BANB-107 용적률·건폐율: 상세와 같은 정수 % 내림, K-apt 미연결이어도 보임, 없으면 —', () => {
+    const col = column({ complex: { matchStatus: 'unmatched', floorAreaRatio: 199.99, buildingCoverageRatio: 18.9 } })
+    expect([cell('far', col).value, cell('bcr', col).value]).toEqual(['199%', '18%'])
+    expect([cell('far', column()).value, cell('bcr', column()).value]).toEqual([null, null])
+    const ids = COMPARE_GROUPS.find((g) => g.id === 'complex')!.rows.map((r) => r.id)
+    expect(ids.slice(ids.indexOf('builder'), ids.indexOf('builder') + 3)).toEqual(['builder', 'far', 'bcr'])
   })
 
   it('CT-14 규제 판정 데이터 없으면 배지 없음(—)', () => {

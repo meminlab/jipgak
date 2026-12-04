@@ -10,6 +10,7 @@ import type { Policy, Region } from '../calc/policy'
 import { parkingPerHouseholdLabel } from '../map/filter'
 import { ageYears } from '../map/summary'
 import { formatManwon } from '../money'
+import type { RatioInput } from '../ratio'
 import { changeTenths, formatChange, recentRange, type Trade } from './stats'
 
 export const dot = (iso: string) => iso.replaceAll('-', '.')
@@ -168,7 +169,7 @@ export function tradeRows<T>(trades: readonly T[], expanded: boolean): { rows: r
 // 단지 정보 탭
 // ---------------------------------------------------------------------------
 
-export interface InfoInput extends HeadInput {
+export interface InfoInput extends HeadInput, RatioInput {
   sidoName: string | null
   jibun: string | null
   buildings: number | null

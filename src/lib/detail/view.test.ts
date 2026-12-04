@@ -57,6 +57,9 @@ const X: InfoInput = {
   parkingSpaces: 1476,
   builder: '○○건설',
   matchStatus: 'matched_jibun',
+  floorAreaRatio: null,
+  buildingCoverageRatio: null,
+  ratioCheckedAt: null,
 }
 
 const t = (date: string, price: number, over: Partial<Trade> = {}): Trade => ({

@@ -137,6 +137,9 @@ describe('단지 정보 탭 InfoCard (I-01·I-02)', () => {
     parkingSpaces: 1476,
     builder: null,
     matchStatus: 'matched_jibun',
+    floorAreaRatio: null,
+    buildingCoverageRatio: null,
+    ratioCheckedAt: null,
   }
   it('I-01·I-03 항목 표 + 출처, 빈 칸만 `정보 없음`', () => {
     const html = renderToStaticMarkup(<InfoCard complex={base} todayYear={2026} />)
@@ -149,6 +152,41 @@ describe('단지 정보 탭 InfoCard (I-01·I-02)', () => {
     const html = renderToStaticMarkup(<InfoCard complex={{ ...base, matchStatus: 'unmatched' }} todayYear={2026} />)
     expect(html).toContain('단지 정보 없음')
     expect(html).not.toContain('<dl')
+  })
+  // BANB-107 용적률·건폐율 (QA F7-S)
+  const checked = { ...base, ratioCheckedAt: '2026-12-03T00:00:00Z' }
+  it('S7-01 둘 다 있음 → 한 줄 + 출처 건축물대장', () => {
+    const html = renderToStaticMarkup(
+      <InfoCard complex={{ ...checked, floorAreaRatio: 245.37, buildingCoverageRatio: 18.9 }} todayYear={2026} />,
+    )
+    expect(html).toContain('<dt>용적률·건폐율</dt><dd class="num ratio">용적률 245% · 건폐율 18%</dd>')
+    expect(html).toContain('출처: 공동주택 단지정보(K-apt) · 용적률·건폐율 건축물대장')
+  })
+  it('S7-03 하나만 있으면 그것만(빈 자리 표시 없음)', () => {
+    const html = renderToStaticMarkup(<InfoCard complex={{ ...checked, floorAreaRatio: 245 }} todayYear={2026} />)
+    expect(html).toContain('>용적률 245%</dd>')
+    expect(html).not.toContain('건폐율 0%')
+    expect(html).not.toContain('건폐율 —')
+  })
+  it('S7-05 확인했는데 둘 다 없음 → 미확인 문구(흐린 글자)', () => {
+    const html = renderToStaticMarkup(<InfoCard complex={checked} todayYear={2026} />)
+    expect(html).toContain('<dt>용적률·건폐율</dt><dd class="none ratio">미확인(건축물대장에 값 없음)</dd>')
+  })
+  it('S7-06 아직 조회 전 → 줄 숨김, 출처에도 없음', () => {
+    const html = renderToStaticMarkup(<InfoCard complex={{ ...base, floorAreaRatio: null }} todayYear={2026} />)
+    expect(html).not.toContain('용적률')
+    expect(html).toContain('출처: 공동주택 단지정보(K-apt)</p>')
+  })
+  it('K-apt 미연결이어도 대장 값은 빈 상태 아래에 보임', () => {
+    const html = renderToStaticMarkup(
+      <InfoCard
+        complex={{ ...checked, matchStatus: 'unmatched', floorAreaRatio: 199.99, buildingCoverageRatio: 15 }}
+        todayYear={2026}
+      />,
+    )
+    expect(html).toContain('단지 정보 없음')
+    expect(html).toContain('<dl class="kvlist info-extra">')
+    expect(html).toContain('용적률 199% · 건폐율 15%')
   })
 })
 

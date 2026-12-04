@@ -1,0 +1,77 @@
+## 용적률·건폐율 수집 운영 (BANB-107)
+
+명세 BANB-92 F7의 용적률·건폐율을 어떻게 받고 고르는지 정리한다. 값(키·비밀)은 이 문서·커밋·댓글에 쓰지 않는다.
+
+### 구성
+| 무엇 | 어디 | 하는 일 |
+|---|---|---|
+| `collect-ratios` Edge Function | `supabase/functions/collect-ratios` | cron 이 부른다(`x-cron-secret`, verify_jwt = false). 조회 전 단지를 id 순으로 받아 대장을 부르고 저장 |
+| 값 고르기(순수 함수) | `supabase/functions/_shared/ratio.ts` | 규칙 1~4, 조회 순서, 하루 남은 호출 수. 단위 테스트 `ratio.test.ts`(QA V1~V14) |
+| 응답 해석 | `supabase/functions/_shared/ledger.ts` | 공급면적과 같은 XML 해석·오류 분류·주소 키(`ledgerTarget`) |
+| DB | `supabase/migrations/20261214000000_building_ratios.sql` | 컬럼 + `ratio_targets` / `save_ratios` / `record_ratio_errors`(service_role 전용) |
+| cron | `supabase/scripts/schedule_ratios.sql` | 전체 1회 수집(10분마다, 끝나면 해제) + 새 단지(매일 09:00·09:30 KST) |
+| 화면 | `src/lib/ratio.ts`, `src/screens/detail/InfoCard.tsx` | 정수 % 내림(지도 필터 BANB-108도 같은 함수), 단지 정보 한 줄 |
+
+### 컬럼 (`complexes`)
+- `floor_area_ratio`·`building_coverage_ratio`: 원값 numeric(반올림 없음). 범위 밖 값은 DB 제약으로도 막는다(용적률 1~1,500, 건폐율 1~100).
+- `floor_area_ratio_source`·`building_coverage_ratio_source`: 값을 쓴 곳 또는 미확인 사유. 두 값은 따로 판정한다.
+
+| 값 | 뜻 |
+|---|---|
+| `recap` / `title` | 총괄표제부 / 표제부 주건축물 1동에서 씀 |
+| `no_address` / `block_jibun` | 주소 연결 실패(법정동·지번 없음 / 블록 지번). 호출하지 않음 |
+| `not_registered` | 총괄표제부·표제부 모두 0건 |
+| `no_value` | 값이 0·빈 값 |
+| `out_of_range` | 값은 있으나 범위 밖 |
+| `conflict` | 총괄표제부가 여러 개이고 값이 다름(표제부로 넘어가지 않음) |
+| `multi_main` | 총괄에서 못 구했고 주건축물이 2동 이상 |
+| `error` | 서로 다른 날 3번 연속 호출 오류 |
+
+- `ratio_checked_at`: null 이면 조회 전(수집 대상, 상세에서 줄 숨김). 값이 있으면 확인함(미확인 포함) → 다시 부르지 않는다.
+- `ratio_error_count`·`ratio_error_on`: 호출 오류(HTTP 오류·빈 본문·시간 초과·API 오류 코드, 재시도 3번 뒤)는 확인함으로 기록하지 않는다. 그날은 다시 부르지 않고, 다음 날 다시 부른다. 서로 다른 날 3번째면 `error`로 확인함.
+- 특정 사유만 다시 부르기(예: 주소 연결을 고친 뒤):
+```sql
+update complexes set floor_area_ratio = null, building_coverage_ratio = null,
+  floor_area_ratio_source = null, building_coverage_ratio_source = null, ratio_checked_at = null, ratio_error_count = 0, ratio_error_on = null
+where floor_area_ratio_source in ('no_address', 'block_jibun');
+-- daily cron 이 하루 약 50단지씩 이어 부른다. 수가 많으면 mode=daily 로 10분마다 부르는 임시 cron 을 걸고 끝나면 해제한다
+-- (backfill cron 은 complete 기록이 있으면 첫 실행에 스스로 해제되므로 다시 쓰지 않는다).
+```
+
+### 조회 순서와 호출 수
+1. 총괄표제부(`getBrRecapTitleInfo`) 1쪽.
+2. 두 값 중 하나라도 규칙 1에서 못 구했으면(0·빈 값·범위 밖·0건) 표제부(`getBrTitleInfo`) 1쪽. 표제부가 100동을 넘고 주건축물이 아직 2동 미만이면 최대 3쪽까지.
+   3쪽(300동)까지 받고도 끝까지 못 받았으면 주건축물 수를 다 세지 못한 것이라 `multi_main`(미확인)으로 둔다.
+- 호출 간격 0.7초, 실패하면 1·2·4초 뒤 다시(공급면적과 같음). 다시 보낸 호출도 센다.
+- 5단지가 잇달아 오류면 그 실행을 멈춘다(장애 때 한도를 덜 쓰게, `stopped = error_streak`).
+- 한도 초과(22·429)·인증 오류면 그날 멈춘다. 공급면적 지연 수집(`supply_area`)과 같은 키라 서로의 멈춤도 본다.
+
+### 하루 상한
+- 이 수집 6,000건, 공급면적 지연 수집과 합쳐 8,000건(실패·재시도 포함). 공급면적 함수도 두 기록을 합쳐 8,000건을 넘지 않는다.
+- 닿으면 API 를 부르지 않고 `deferred`로 끝나고, 다음 날(서울) 이어서 한다.
+
+### 기록 (`ops_metrics`, job = `ratio_collect`)
+호출이나 저장이 있었던 실행마다 1행. `detail = { mode, calls, complexes, saved, far: {출처별 수}, bcr: {출처별 수}, oor_recap, oor_title, title_calls_complexes, errors, error_final, remaining_before, pending, stopped?, error? }`. 전체 1회 수집이 끝나면 `{ complete: true }` 1행.
+```sql
+-- 날짜별 호출 수(두 수집 구분, QA E7-07)
+select (recorded_at at time zone 'Asia/Seoul')::date as day, job, sum((detail->>'calls')::int) as calls
+from ops_metrics where job in ('ratio_collect', 'supply_area') group by 1, 2 order by 1, 2;
+
+-- 채움률(전체·1990 이전)과 출처별 건수
+select count(*) filter (where ratio_checked_at is not null) as checked,
+       count(*) filter (where floor_area_ratio is not null or building_coverage_ratio is not null) as filled_any,
+       count(*) filter (where floor_area_ratio is not null and building_coverage_ratio is not null) as filled_both,
+       count(*) filter (where coalesce(extract(year from approved_on)::int, build_year) < 1990 and ratio_checked_at is not null) as old_checked,
+       count(*) filter (where coalesce(extract(year from approved_on)::int, build_year) < 1990 and floor_area_ratio is not null) as old_far
+from complexes;
+select floor_area_ratio_source, count(*) from complexes group by 1 order by 2 desc;
+
+-- 범위 밖 건수(총괄/표제부)
+select sum((detail->>'oor_recap')::int) as oor_recap, sum((detail->>'oor_title')::int) as oor_title from ops_metrics where job = 'ratio_collect';
+```
+
+### 처음 배포 (QA 통과 후, 머지 직전)
+1. 마이그레이션 적용: `supabase db push` (운영 DB, `20261214000000_building_ratios`)
+2. 함수 배포: `supabase functions deploy collect-ratios` 와 `supabase functions deploy supply-area`(합산 상한). `DATA_GO_KR_KEY`·`CRON_SECRET`은 이미 등록돼 있음.
+3. Vault 비밀 `collect_ratios_url` 추가 후 `supabase/scripts/schedule_ratios.sql` 실행.
+4. 다음 날 같은 시각쯤 확인: `net._http_response` 상태 코드·본문, `ops_metrics` 날짜별 호출 수(≤ 6,000), 확인한 단지 수가 늘었는지.

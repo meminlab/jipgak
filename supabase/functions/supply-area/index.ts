@@ -15,6 +15,7 @@
 // 실패
 //   - 1쪽을 끝내 못 받으면 저장하지 않는다(잠금이 풀리는 3분 뒤 다음 열기 때 다시).
 //   - 한도 초과(22)·인증 오류면 그날(서울) 다시 시도하지 않는다. 하루 상한 8,000건(실패 호출 포함, LEDGER_DAILY_CAP).
+//     용적률·건폐율 수집(ratio_collect, BANB-107)의 호출·멈춤도 같이 센다(같은 키).
 //
 // 필요한 secrets: DATA_GO_KR_KEY (SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY 는 기본 제공)
 
@@ -39,6 +40,8 @@ import { redactSecrets } from '../_shared/kapt.ts'
 import { seoulToday } from '../_shared/rtms.ts'
 
 const JOB = 'supply_area'
+// 용적률·건폐율 수집(BANB-107)과 같은 건축HUB 키라 하루 상한 8,000건을 합쳐 센다(그쪽은 6,000건까지만 쓴다).
+const RATIO_JOB = 'ratio_collect'
 const FETCH_TIMEOUT_MS = 15_000
 // 0.3초 간격에서는 빈 본문·503 이 약 40% 나왔다(2026-12-01 실측). 간격을 넓히고 몇 번 다시 보낸다.
 const MIN_INTERVAL_MS = 700
@@ -80,7 +83,7 @@ async function todayUsage(db: SupabaseClient, today: string): Promise<{ remainin
   const { data, error } = await db
     .from('ops_metrics')
     .select('detail')
-    .eq('job', JOB)
+    .in('job', [JOB, RATIO_JOB])
     .gte('recorded_at', seoulDayStartUtc(today))
   if (error) throw new Error(error.message)
   const details = (data ?? []).map((r) => r.detail as Record<string, unknown> | null)
