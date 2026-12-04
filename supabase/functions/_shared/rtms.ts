@@ -283,25 +283,6 @@ export function halfOfYm(ym: string): number {
   return (Number(ym.slice(0, 4)) - 2006) * 2 + (Number(ym.slice(4, 6)) >= 7 ? 1 : 0)
 }
 
-/** 반기 번호 → 그 반기 6개월('YYYYMM'). */
-export function monthsOfHalf(half: number): string[] {
-  const year = 2006 + Math.floor(half / 2)
-  const first = half % 2 === 0 ? 1 : 7
-  return Array.from({ length: 6 }, (_, i) => `${year}${String(first + i).padStart(2, '0')}`)
-}
-
-/** 모든 시군구 × 6개월이 끝났는데 아직 마감하지 않은 반기 목록(오름차순). */
-export function completedHalves(
-  codes: string[],
-  done: ReadonlySet<string>,
-  finalized: ReadonlySet<number>,
-): number[] {
-  const halves = [...new Set(historyMonths().map(halfOfYm))].sort((a, b) => a - b)
-  return halves.filter(
-    (h) => !finalized.has(h) && monthsOfHalf(h).every((ym) => codes.every((c) => done.has(taskKey(c, ym)))),
-  )
-}
-
 /** ingest_history_trades() 가 받는 행. 반기 요약에 필요한 값만 보낸다. */
 export interface HistoryRow {
   apt_seq: string

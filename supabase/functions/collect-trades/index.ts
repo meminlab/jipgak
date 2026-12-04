@@ -3,7 +3,9 @@
 // 호출: POST /functions/v1/collect-trades   헤더 x-cron-secret: <CRON_SECRET>
 //   body { "mode": "daily" }     매일 최근 3개월(이번 달 포함)을 다시 받아 신규·해제 반영
 //   body { "mode": "backfill" }  최초 7년(84개월) 적재. 끊어서 여러 번 호출하면 남은 것부터 이어 받는다.
-//   body { "mode": "history" }   2006-01~2019-12 백필(BANB-71). 반기 요약만 남기고 원본은 버린다. 아래 조건을 모두 만족할 때만 돈다.
+//   body { "mode": "history" }   2006-01~2019-12 백필(BANB-71). 받아서 임시 보관(trades_history_staging)에 넣기만 한다.
+//         반기 마감(요약만 남기고 원본 삭제)과 완료 기록은 pg_cron 의 finalize_completed_history_halves() 가 맡는다.
+//         아래 조건을 모두 만족할 때만 돈다.
 //         - 7년 적재(trades_backfill run=init)가 끝남(기존 평형에 매칭하므로)
 //         - 오늘(서울) 일일 수집이 끝남(일일 수집 호출을 먼저 확보)
 //         - 오늘 RTMS 호출 합계(일일·7년·백필, 실패 포함) < dailyCap(기본 8,000)
@@ -27,7 +29,6 @@ import { createClient } from '@supabase/supabase-js'
 import {
   buildRtmsUrl,
   type CollectMode,
-  completedHalves,
   HISTORY_TOTAL_CALL_CAP,
   historyMonths,
   MONTHS_BY_MODE,
@@ -337,14 +338,9 @@ async function runHistory(
     .eq('detail->>run', run)
   if (priorErr) return json(500, { error: priorErr.message })
   const done = new Set<string>(prior.flatMap((r) => (r.detail?.done as string[] | undefined) ?? []))
-  const finalized = new Set<number>(prior.flatMap((r) => (r.detail?.finalized as number[] | undefined) ?? []))
   const tasks = pendingTasks(codes, historyMonths(), done)
-  if (tasks.length === 0 && completedHalves(codes, done, finalized).length === 0) {
-    if (!prior.some((r) => r.detail?.complete === true)) {
-      await db.rpc('log_ops_metric', { p_job: job, p_detail: { run, complete: true, done: [], calls: 0 } })
-    }
-    return json(200, { run, complete: true })
-  }
+  // 다 받았으면 API 를 부르지 않는다. 반기 마감과 완료 기록은 pg_cron(finalize_completed_history_halves)이 맡는다.
+  if (tasks.length === 0) return json(200, { run, skipped: 'all_fetched' })
 
   const counter = { calls: 0 }
   const beforeCall = () => {
@@ -388,26 +384,12 @@ async function runHistory(
     }
   }
 
-  // 모든 시군구 × 6개월을 받은 반기는 요약으로 옮기고 원본(임시 보관)을 지운다
-  const allDone = new Set([...done, ...doneNow])
-  const finalizedNow: number[] = []
-  const finalizeResults: unknown[] = []
-  for (const h of completedHalves(codes, allDone, finalized)) {
-    const { data, error } = await db.rpc('finalize_history_half', { p_half: h, p_today: ctx.today })
-    if (error) {
-      failed.push({ key: `finalize:${h}`, error: error.message })
-      continue
-    }
-    finalizedNow.push(h)
-    finalizeResults.push(data)
-  }
-
+  // 반기 마감은 여기서 하지 않는다. 반기 1개에 운영 28~51초라 PostgREST 8초 제한을 넘는다(2026-12-04 장애).
+  //   pg_cron 이 15분마다 finalize_completed_history_halves() 로 다 받은 반기를 마감한다.
   const remaining = tasks.length - doneNow.length
-  const complete = remaining === 0 && completedHalves(codes, allDone, new Set([...finalized, ...finalizedNow])).length === 0
   const detail = {
     run,
     done: doneNow,
-    finalized: finalizedNow,
     failed,
     stopped,
     remaining,
@@ -416,8 +398,6 @@ async function runHistory(
     used_today_before: usedToday,
     elapsed_ms: Date.now() - ctx.started,
     counts,
-    ...(finalizeResults.length ? { finalize: finalizeResults } : {}),
-    ...(complete ? { complete: true } : {}),
   }
   await db.rpc('log_ops_metric', {
     p_job: job,

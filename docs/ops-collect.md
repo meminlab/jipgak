@@ -67,7 +67,8 @@
 | `rebuild_area_type_halves()` | 전체 평형의 원본 반기·고점 재계산. 배포 직후 1회 |
 | `archive_trades()` | (교체) 7년 넘은 원본은 그 반기 요약이 있을 때만 지운다. 없으면 남기고 `kept_without_summary`로 보고 |
 | `area_type_half_series(평형 id)` | 장기 차트 조회(공개). 2006 상반기~현재 반기, 거래 없는 반기는 건수 0·가격 null, 진행 중 반기 표시 |
-| `collect-trades` `{"mode":"history"}` | 2006-01~2019-12 백필. 반기의 83개 시군구 × 6개월을 다 받으면 `finalize_history_half()`가 요약만 남기고 임시 보관분(`trades_history_staging`)을 지운다 |
+| `collect-trades` `{"mode":"history"}` | 2006-01~2019-12 백필. 받아서 임시 보관(`trades_history_staging`)에 넣기만 한다 |
+| `finalize_completed_history_halves()` (pg_cron `finalize-history-halves`, 15분마다 7분 늦게) | 83개 시군구 × 6개월을 다 받은 반기를 최근 것부터 1개씩 `finalize_history_half()`로 마감(요약만 남기고 임시 보관분 삭제). 전 반기가 끝나고 임시 보관이 비면 완료 기록(`trades_history` run=`history` `complete`)을 한 번 남긴다 — 전월세 최초 적재(BANB-98)의 시작 조건 |
 
 - **원본 반기와 고정 반기:** 7년 보관 시작일(이번 달 1일 − 83개월)부터 6개월이 다 남은 첫 반기(`raw_half_from`, 2026-12 기준 2020 상반기)부터는 원본에서 다시 계산한다. 그 앞 반기는 저장된 값을 그대로 쓴다(백필 값, 또는 원본이 지워지기 전 마지막 계산값). 두 차트 값 맞춤 대상은 원본 반기다(Q22).
 - **일일 갱신 범위:** 바뀐 평형의 원본 반기 14개 안팎을 다시 계산한다. 거래가 바뀌지 않은 반기는 값이 그대로 나온다. 1개월치 평형 11,647개를 한 번에 갱신하는 데 1.6초가 걸렸다(로컬, 운영 데이터 사본).
@@ -76,25 +77,29 @@
 1. 7년 적재 완료(`trades_backfill` run=init `complete`). 기존 평형에만 매칭하므로 평형이 다 만들어진 뒤에 돈다.
 2. 오늘(서울) 일일 수집 완료. 일일 수집 호출을 먼저 확보한다.
 3. 오늘 RTMS 호출 합계(일일·7년 적재·백필, 실패 포함) < 8,000. 한도에 닿으면 그 호출에서 멈추고 다음 날 이어 받는다.
-4. 백필 누적 호출 < 14,000(83 × 168 = 13,944 + 여유 56). 페이지가 2쪽 이상인 달이 많아 넘으면 멈추고 보고한다. `pageSize`로 한 페이지 행 수를 늘릴 수 있다(기본 1,000).
+4. 백필 누적 호출 < 14,000(83 × 168 = 13,944 + 여유 56). 운영은 `pageSize` 5000으로 돌려 한 달이 한 번에 온다(노원 2006-03 1,123건 확인). 그래서 호출 수 = 작업 수다.
+5. 1회 처리량 `maxItems` 15,000(BANB-66 디스크 I/O 대응과 같은 값). 하루 약 3,600개 작업 → 전체 약 4일.
 
 - 매칭: `apt_seq` + 전용면적(0.01㎡)이 기존 평형과 같아야 한다. 안 맞으면 버리고 `unmatched`로 센다(새 단지·평형을 만들지 않음).
 - 재건축 전 건물 제외 [추정 규칙]: 거래 `buildYear` ≠ `complexes.build_year`이면 뺀다(`rebuild_excluded`). 어느 한쪽이 비면 포함하고 `build_year_unknown`으로 센다(Q20).
 - 같은 달을 다시 받아도 임시 보관 유니크 키(평형·계약일·가격·층·동)로 두 번 세지 않는다.
-- 호출마다 `ops_metrics`(job = `trades_history`)에 `done`(끝난 시군구:월), `finalized`(마감한 반기), `calls`, `counts`(rows / out_of_range / unmatched / rebuild_excluded / build_year_unknown / cancelled / staged)를 남긴다.
+- 호출마다 `ops_metrics`(job = `trades_history`)에 `done`(끝난 시군구:월), `calls`, `counts`(rows / out_of_range / unmatched / rebuild_excluded / build_year_unknown / cancelled / staged)를 남긴다. 반기를 마감하면 job = `history_finalize`로 결과(반기, 평형 수, 삭제한 임시 보관 행 수)를 남긴다.
+- **반기 마감을 Edge Function 에서 하지 않는 이유 (2026-12-04 장애):** 반기 1개 마감에 운영에서 28~51초가 걸린다. Edge Function → PostgREST 경로는 `authenticator`의 statement_timeout 8초를 받아 매번 실패했고, 그사이 임시 보관이 116만 행·109MB까지 쌓였다. pg_cron 은 postgres 역할이라 이 제한이 없다.
 
 ### 배포 (QA 통과 후, 머지 직전)
 1. `supabase db push` (마이그레이션 적용)
 2. `supabase functions deploy collect-trades`
 3. `select public.rebuild_area_type_halves((now() at time zone 'Asia/Seoul')::date);` — 원본 반기·고점 첫 계산(7년 적재가 아직 진행 중이어도 된다. 이후 적재분은 `ingest_trades`가 갱신한다)
-4. `supabase/scripts/schedule_history.sql` 실행 (cron `collect-trades-history`, 5분마다)
+4. 7년 적재 완료 기록에서 12시간이 지난 뒤(BANB-66 I/O 대응) `supabase/scripts/schedule_history.sql` 실행 — cron `collect-trades-history`(15분마다)·`finalize-history-halves`(15분마다, 7분 늦게)
 5. 진행 확인:
    ```sql
    select recorded_at, detail->>'stopped' stopped, detail->>'remaining' remaining, (detail->>'calls')::int calls,
-          detail->'finalized' finalized, detail->'counts' counts
+          detail->'counts' counts
    from ops_metrics where job = 'trades_history' order by id desc limit 10;
+   select recorded_at, detail from ops_metrics where job = 'history_finalize' order by id desc limit 5;
+   select count(*) from trades_history_staging;  -- 반기 1~2개 분량(수만~수십만 행)을 넘어 계속 늘면 마감이 막힌 것
    ```
-6. 끝나면(`complete: true`) `select cron.unschedule('collect-trades-history');`
+6. 끝나면(`complete: true`) `select cron.unschedule('collect-trades-history'); select cron.unschedule('finalize-history-halves');` 그다음 `vacuum full public.trades_history_staging, public.area_type_halves;`로 쌓였던 빈 공간을 돌려준다
 
 ### 용량 실측 (2026-12-01, 로컬, API 호출 0)
 운영 데이터 사본(평형 47,553개, 원본 2024-07~2026-11)으로 쟀다. 로컬에 있던 7년 원본은 지워진 상태였고, 운영 7년 적재는 진행 중이다(2024-07까지).
