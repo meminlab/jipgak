@@ -13,7 +13,7 @@ import { Disclaimer, UnitToggle } from '../../components/ui'
 import type { AreaUnit } from '../../lib/areaUnit'
 import { disclaimerText } from '../../lib/calc/notices'
 import { buildPolicy, type Policy } from '../../lib/calc/policy'
-import { basisM2, compareSeries, priceBasis, type PriceMode, type SeriesColumn } from '../../lib/compare/chart'
+import { basisM2, compareSeries, priceBasis, valueKindOf, type PriceMode, type SeriesColumn } from '../../lib/compare/chart'
 import { COMPARE_GROUPS, DASH, headArea, profileState, type Cell, type RowContext } from '../../lib/compare/rows'
 import { cmpColor, COMPARE_MAX, inCompare, type CompareItem } from '../../lib/compare/store'
 import { m2 } from '../../lib/detail/area'
@@ -194,9 +194,11 @@ export default function CompareScreen({ onBack, onOpenDetail, onOpenConditions }
           <span className="em">{DASH}</span>
         ) : (
           <span className={c.tone ? `chg ${c.tone}` : undefined}>
+            {/* 범위는 금액 단위로만 줄을 바꾼다(`9억 3,900만` / `~ 9억 8,100만`) — 사이 공백은 감싸지 않아 거기서만 꺾인다 */}
             {c.value.split(' ~ ').map((part, i) => (
-              <span key={i} className="nowrap">
-                {i > 0 ? ` ~ ${part}` : part}
+              <span key={i}>
+                {i > 0 && ' '}
+                <span className="nowrap">{i > 0 ? `~ ${part}` : part}</span>
               </span>
             ))}
           </span>
@@ -243,12 +245,12 @@ export default function CompareScreen({ onBack, onOpenDetail, onOpenConditions }
           </div>
           {mode === 'perPyeong' && basis === 'exclusive' && <p className="basis-pill">전용면적 기준</p>}
           {ready.some((r) => r !== null) ? (
-            <CompareChart series={series} names={names} mode={mode} partialText={period === 'all' ? '진행 중' : '집계 중'} wide={wide} />
+            <CompareChart series={series} names={names} mode={mode} kind={valueKindOf(period)} partialText={period === 'all' ? '진행 중' : '집계 중'} wide={wide} />
           ) : (
             <p className="caption chart-empty">불러오는 중이에요…</p>
           )}
           <p className="caption">
-            {period === 'all' ? '반기 중앙값' : '월 중앙값'} · 해제 거래 제외 · 상세 차트와 같은 값이에요.
+            {period === 'all' ? '반기 중앙값' : '월 평균'} · 해제 거래 제외 · 상세 차트와 같은 값이에요.
           </p>
         </div>
 

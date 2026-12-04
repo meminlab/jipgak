@@ -1,17 +1,21 @@
 /**
  * 비교 화면 겹친 가격 차트(BANB-112) — 순수 함수.
- *   열마다 선 1개. 기간 1·3·7년 = 월 중앙값(상세 월별 차트와 같은 monthlySeries), 전체 = 반기 중앙값(상세 장기 흐름과 같은 DB 반기 요약).
- *   거래 없는 달·반기는 null(선을 끊음). 범위 띠·거래 건수 막대는 없다(명세).
+ *   열마다 선 1개. 기간 1·3·7년 = 월 평균(상세 월별 차트와 같은 monthlySeries 의 mean), 전체 = 반기 중앙값(상세 장기 흐름과 같은 DB 반기 요약).
+ *   거래 없는 달·반기는 값 null 이지만 선은 끊지 않고 거래 있는 점끼리 잇는다(상세 linePlan 과 같은 규칙, BANB-120 결정 12-04).
+ *   범위 띠·거래 건수 막대는 없다(명세).
  *   `전체` 가로축은 열 전체에서 가장 이른 첫 거래 반기부터(명세 보충 Q3, trimLeadingEmpty 를 열 전체에 적용).
- *   평당가 = 중앙값 ÷ 기준평. 담은 평형 중 하나라도 공급면적이 없으면 모두 전용평 기준(기준을 섞지 않음).
+ *   평당가 = 그 점의 값(평균·중앙값) ÷ 기준평. 담은 평형 중 하나라도 공급면적이 없으면 모두 전용평 기준(기준을 섞지 않음).
  *   평 = ㎡ ÷ 3.3058 정확한 값으로 나누고 만원 미만 내림(명세 보충 Q1: 102,000 ÷ 33.73 → 3,023).
  */
 import { PYEONG_M2 } from '../map/summary'
-import { halfTicks, monthTicks, priceDomain, priceTicks } from '../detail/chart'
+import { halfTicks, linePlan, monthTicks, priceDomain, priceTicks, type LinePlan, type ValueKind } from '../detail/chart'
 import { halfLabel, monthlySeries, rangeStartYm, type Trade } from '../detail/stats'
 import type { Period } from '../detail/view'
 
 export type PriceMode = 'price' | 'perPyeong'
+
+/** 기간별 값 종류: 1·3·7년 = 월 평균, 전체 = 반기 중앙값(상세 차트와 같음) */
+export const valueKindOf = (period: Period): ValueKind => (period === 'all' ? 'median' : 'mean')
 /** 평당가 기준면적 */
 export type Basis = 'supply' | 'exclusive'
 
@@ -76,7 +80,7 @@ export function compareSeries(cols: readonly SeriesColumn[], period: Period, tod
     return {
       labels: axis.map((m) => monthLabel(m.ym)),
       partial: axis.map((m) => m.reporting),
-      values: per.map((s, ci) => (s ? s.map((m) => conv(m.stats?.median ?? null, cols[ci])) : axis.map(() => null))),
+      values: per.map((s, ci) => (s ? s.map((m) => conv(m.stats?.mean ?? null, cols[ci])) : axis.map(() => null))),
       ticks: monthTicks(
         axis.map((m) => m.ym),
         period,
@@ -109,26 +113,16 @@ export function compareSeries(cols: readonly SeriesColumn[], period: Period, tod
   }
 }
 
-/** 값이 있는 점끼리 이어진 구간(빈 점에서 끊는다 — 상세 runs() 와 같은 규칙) */
-export function valueRuns(values: readonly (number | null)[]): number[][] {
-  const out: number[][] = []
-  let cur: number[] = []
-  values.forEach((v, i) => {
-    if (v !== null) cur.push(i)
-    else if (cur.length > 0) {
-      out.push(cur)
-      cur = []
-    }
-  })
-  if (cur.length > 0) out.push(cur)
-  return out
+/** 열 하나의 선 그리기 계획(상세 linePlan 그대로 — 빈 점을 건너 잇고, 집계·진행 중으로 가는 마지막 마디만 점선) */
+export function valueLine(values: readonly (number | null)[], partial: readonly boolean[]): LinePlan {
+  return linePlan(values.map((v, i) => ({ label: '', count: v === null ? 0 : 1, min: v, max: v, value: v, partial: partial[i] === true })))
 }
 
 /** 세로축 범위·눈금(상세 차트와 같은 함수) */
 export function compareDomain(values: readonly (readonly (number | null)[])[]): { domain: [number, number]; ticks: number[] } | null {
   const pts = values.flat().filter((v): v is number => v !== null)
   if (pts.length === 0) return null
-  const domain = priceDomain(pts.map((v) => ({ label: '', count: 1, min: v, max: v, median: v, partial: false })))
+  const domain = priceDomain(pts.map((v) => ({ label: '', count: 1, min: v, max: v, value: v, partial: false })))
   if (!domain) return null
   return { domain, ticks: priceTicks(domain[0], domain[1]) }
 }

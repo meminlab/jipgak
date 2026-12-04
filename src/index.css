@@ -821,6 +821,8 @@ table.tr tr.cancel s { text-decoration: line-through; }
 .cchart svg:focus-visible { box-shadow: 0 0 0 3px var(--brand-50); border-radius: 6px; }
 .cc-line { fill: none !important; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .cc-line.partial { stroke-dasharray: 3 3; }
+.cc-dot { stroke: none; }
+.cc-dot.partial { fill: #fff !important; stroke: inherit; stroke-width: 1.5; }
 .cc-no { font-size: 10px; font-weight: 800; fill: #fff; }
 .cc-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; font-weight: 600; color: var(--ink-700); margin-top: 6px; }
 .cc-legend span { display: inline-flex; align-items: center; gap: 4px; }
@@ -850,6 +852,9 @@ table.tr tr.cancel s { text-decoration: line-through; }
 .ctable > .l.hl { display: flex; align-items: flex-end; background: var(--surface); }
 .ctable-wrap { position: relative; overflow-x: auto; overscroll-behavior-x: contain; }
 .ctable > .v { background: var(--surface); padding: 10px 8px; font-size: 14px; font-weight: 600; line-height: 1.4; border-bottom: 1px solid var(--ink-100); border-right: 1px solid var(--ink-100); font-variant-numeric: tabular-nums; min-width: 0; overflow-wrap: anywhere; }
+/* 한국어 낱말 중간에서 꺾지 않는다(`전전고점 / 대비`, `한빛마을 / 2단지`) — 디자인 리뷰 BANB-112 */
+.ctable > .l, .ctable > .v, .ctable > .h .t { word-break: keep-all; }
+.ctable > .v .nowrap { white-space: nowrap; }
 .ctable > .v small { display: block; font-size: 11px; font-weight: 500; color: var(--ink-500); }
 .ctable > .v .em { color: var(--ink-400); font-weight: 500; }
 .ctable > .v .chg.short { color: var(--short); }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { runs, trimLeadingEmpty, type ChartPoint } from '../detail/chart'
+import { linePlan, trimLeadingEmpty, type ChartPoint } from '../detail/chart'
 import { monthlySeries, rangeStartYm, type Trade } from '../detail/stats'
-import { basisM2, compareDomain, compareSeries, defaultSelected, perPyeong, priceBasis, valueRuns, type HalfIn, type SeriesColumn } from './chart'
+import { basisM2, compareDomain, compareSeries, defaultSelected, perPyeong, priceBasis, valueKindOf, valueLine, type HalfIn, type SeriesColumn } from './chart'
 
 const TODAY = '2026-12-03'
 const t = (date: string, price: number, isCancelled = false): Trade => ({ date, price, floor: 5, isDirect: false, isCancelled, dong: null })
@@ -21,33 +21,34 @@ const col = (trades: Trade[] | null, halves: HalfIn[] | null = null, areaM2 = 11
 const idx = (labels: string[], label: string) => labels.indexOf(label)
 
 describe('겹친 차트 월별 값 (QA CC)', () => {
-  it('CC-01 표본 A 1년: 03=102,000, 04 빈 점, 05=99,000(해제 제외), 06=100,001(내림), 04에서 끊김', () => {
+  it('CC-01 표본 A 1년: 03=102,000, 04 빈 점, 05=99,333(평균·해제 제외), 06=100,002(반올림), 04를 건너 이어짐', () => {
     const s = compareSeries([col(A)], 12, TODAY, 'price')
     const v = s.values[0]
     const at = (m: number) => v[idx(s.labels, `2026년 ${m}월`)]
     expect(at(3)).toBe(102000)
     expect(at(4)).toBeNull()
-    expect(at(5)).toBe(99000)
-    expect(at(6)).toBe(100001)
-    const r = valueRuns(v).map((run) => run.map((i) => s.labels[i]))
-    expect(r).toEqual([['2026년 3월'], ['2026년 5월', '2026년 6월']])
+    expect(at(5)).toBe(99333)
+    expect(at(6)).toBe(100002)
+    const plan = valueLine(v, s.partial)
+    expect(plan.solid.map((i) => s.labels[i])).toEqual(['2026년 3월', '2026년 5월', '2026년 6월'])
+    expect(plan.dashed).toEqual([])
   })
 
-  it('CC-02 상세 월별 차트(monthlySeries → runs)와 점마다 같음 — 1·3·7년', () => {
+  it('CC-02 상세 월별 차트(monthlySeries 평균 → linePlan)와 점·선이 같음 — 1·3·7년', () => {
     for (const months of [12, 36, 84] as const) {
       const s = compareSeries([col(A)], months, TODAY, 'price')
       const detail = monthlySeries(A, rangeStartYm(TODAY, months), TODAY.slice(0, 7), TODAY)
-      expect(s.values[0]).toEqual(detail.map((m) => m.stats?.median ?? null))
+      expect(s.values[0]).toEqual(detail.map((m) => m.stats?.mean ?? null))
       expect(s.partial).toEqual(detail.map((m) => m.reporting))
       const pts: ChartPoint[] = detail.map((m) => ({
         label: m.ym,
         count: m.stats?.count ?? 0,
         min: m.stats?.min ?? null,
         max: m.stats?.max ?? null,
-        median: m.stats?.median ?? null,
+        value: m.stats?.mean ?? null,
         partial: m.reporting,
       }))
-      expect(valueRuns(s.values[0])).toEqual(runs(pts))
+      expect(valueLine(s.values[0], s.partial)).toEqual(linePlan(pts))
     }
   })
 
@@ -58,7 +59,7 @@ describe('겹친 차트 월별 값 (QA CC)', () => {
     const apr = idx(s.labels, '2026년 4월')
     expect(s.values[0][apr]).toBeNull()
     expect(s.values[1][apr]).toBe(70000)
-    expect(valueRuns(s.values[1])).toEqual([[apr]])
+    expect(valueLine(s.values[1], s.partial)).toMatchObject({ solid: [apr], single: apr })
   })
 
   it('CC-05 1년 안에 거래 없는 열은 값이 모두 null, 다른 열은 그대로', () => {
@@ -91,7 +92,8 @@ describe('겹친 차트 전체(반기) (QA CC-04)', () => {
     expect(s.labels[0]).toBe('2008 상반기')
     expect(s.labels[s.labels.length - 1]).toBe('2015 하반기')
     expect(s.values[0][0]).toBe(50000)
-    expect(s.values[0][1]).toBeNull() // 2008 하반기 거래 없음 → 끊김
+    expect(s.values[0][1]).toBeNull() // 2008 하반기 거래 없음 → 값 없음, 선은 건너 이어짐
+    expect(valueLine(s.values[0], s.partial).solid).toEqual([0, 2])
     expect(s.values[1][idx(s.labels, '2015 상반기')]).toBe(80000)
     expect(s.values[1].slice(0, idx(s.labels, '2015 상반기')).every((v) => v === null)).toBe(true)
     expect(s.partial[s.partial.length - 1]).toBe(true) // 진행 중 반기
@@ -128,7 +130,7 @@ describe('평당가 기준 전환 (QA CC-P)', () => {
   it('CP-03 공급 없는 열을 빼면 다시 공급 기준', () => expect(priceBasis([SA])).toBe('supply'))
   it('CP-04 공급 없는 열 하나만 → 전용', () => expect(priceBasis([SC])).toBe('exclusive'))
 
-  it('차트 평당가 = 월 중앙값 ÷ 기준평, 가격 모드 값은 그대로(CP-05)', () => {
+  it('차트 평당가 = 월 평균 ÷ 기준평, 가격 모드 값은 그대로(CP-05)', () => {
     const s = compareSeries([col(A, null, 111.52)], 12, TODAY, 'perPyeong')
     expect(s.values[0][idx(s.labels, '2026년 3월')]).toBe(3023)
     const p = compareSeries([col(A, null, 111.52)], 12, TODAY, 'price')
@@ -138,6 +140,19 @@ describe('평당가 기준 전환 (QA CC-P)', () => {
   it('정수 경계에서 1 작아지지 않음', () => {
     // 33.058㎡ = 정확히 10평 → 100,000 ÷ 10 = 10,000
     expect(perPyeong(100000, 33.058)).toBe(10000)
+  })
+})
+
+describe('값 종류·선 계획', () => {
+  it('1·3·7년 = 평균, 전체 = 중앙값(상세 차트와 같은 낱말)', () => {
+    expect(([12, 36, 84] as const).map(valueKindOf)).toEqual(['mean', 'mean', 'mean'])
+    expect(valueKindOf('all')).toBe('median')
+  })
+  it('집계 중 점으로 가는 마지막 마디만 점선, 빈 점은 건넌다', () => {
+    const plan = valueLine([100, null, 120, null, 130], [false, false, false, false, true])
+    expect(plan.solid).toEqual([0, 2])
+    expect(plan.dashed).toEqual([2, 4])
+    expect(plan.single).toBeNull()
   })
 })
 

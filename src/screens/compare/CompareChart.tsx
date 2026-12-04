@@ -1,11 +1,13 @@
 /**
  * 비교 화면 겹친 가격 차트(BANB-112, 시안 BANB-110 5·8번).
- *   열마다 선 2px(열 색) + 선 끝 번호 점. 범위 띠·거래 건수 막대 없음. 거래 없는 구간은 선을 끊는다(값 계산은 lib/compare/chart).
+ *   열마다 선 2px(열 색) + 거래 점 + 선 끝 번호 점. 범위 띠·거래 건수 막대 없음.
+ *   선은 상세 차트와 같은 규칙(linePlan): 거래 없는 달·반기를 건너 잇고, 집계·진행 중으로 가는 마지막 마디만 점선(값 계산은 lib/compare/chart).
  *   누르거나 ←/→ 로 구간을 고르면 아래 읽기 박스에 열별 값(거래 없는 열은 `거래 없음`).
  *   높이 모바일 168 / PC 220. 폭은 카드에 맞춰 재고 viewBox 를 그 폭으로 둔다(글자가 늘어나지 않게).
  */
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
-import { compareDomain, defaultSelected, valueRuns, type CompareSeries, type PriceMode } from '../../lib/compare/chart'
+import { compareDomain, defaultSelected, valueLine, type CompareSeries, type PriceMode } from '../../lib/compare/chart'
+import { VALUE_WORD, type ValueKind } from '../../lib/detail/chart'
 import { formatManwon, formatMarkerPrice } from '../../lib/money'
 import { cmpColor } from '../../lib/compare/store'
 import { CmpNo } from './CompareParts'
@@ -31,6 +33,7 @@ export default function CompareChart({
   series,
   names,
   mode,
+  kind,
   partialText,
   wide,
 }: {
@@ -38,6 +41,8 @@ export default function CompareChart({
   /** 열마다 범례 이름(`한빛 2단지 34평`) */
   names: string[]
   mode: PriceMode
+  /** 1·3·7년 = 평균, 전체 = 중앙값(상세 차트와 같음) */
+  kind: ValueKind
   partialText: string
   wide: boolean
 }) {
@@ -100,19 +105,23 @@ export default function CompareChart({
         <rect x={x(selected) - step / 2} y={TOP - 6} width={step} height={plotBottom - TOP + 10} className="pc-sel" />
         {series.values.map((vals, ci) => {
           const color = cmpColor(ci + 1)
-          return valueRuns(vals).map((run) => {
-            const done = run.filter((i) => !series.partial[i])
-            const tail = run.filter((i) => series.partial[i])
-            const head = done.length > 0 ? done[done.length - 1] : null
-            const pts = (ids: number[]) => ids.map((i) => `${x(i)},${y(vals[i]!)}`).join(' ')
-            return (
-              <g key={`${ci}-${run[0]}`} style={{ stroke: color, fill: color }}>
-                {done.length > 1 && <polyline className="cc-line" points={pts(done)} />}
-                {tail.length > 0 && <polyline className="cc-line partial" points={pts(head !== null ? [head, ...tail] : tail)} />}
-                {run.length === 1 && <circle cx={x(run[0])} cy={y(vals[run[0]]!)} r={2.5} stroke="none" />}
-              </g>
-            )
-          })
+          const plan = valueLine(vals, series.partial)
+          const pts = (ids: number[]) => ids.map((i) => `${x(i)},${y(vals[i]!)}`).join(' ')
+          return (
+            <g key={ci} style={{ stroke: color, fill: color }}>
+              {plan.solid.length > 1 && <polyline className="cc-line" points={pts(plan.solid)} />}
+              {plan.dashed.length > 1 && <polyline className="cc-line partial" points={pts(plan.dashed)} />}
+              {plan.dots.map((i) => (
+                <circle
+                  key={i}
+                  cx={x(i)}
+                  cy={y(vals[i]!)}
+                  r={i === plan.single ? 3.5 : 2}
+                  className={series.partial[i] ? 'cc-dot partial' : 'cc-dot'}
+                />
+              ))}
+            </g>
+          )
         })}
         {/* 선 끝 번호 점(색만으로 구분하지 않게) */}
         {series.values.map((vals, ci) => {
@@ -153,7 +162,7 @@ export default function CompareChart({
       </div>
       <div id={descId} className="cc-read" aria-live="polite">
         <p className="rh">
-          {series.labels[selected]} {mode === 'price' ? '중앙값' : '평당가(중앙값 기준)'}
+          {series.labels[selected]} {mode === 'price' ? VALUE_WORD[kind] : `평당가(${VALUE_WORD[kind]} 기준)`}
           {series.partial[selected] && <span className="badge b-warn">{partialText}</span>}
         </p>
         <div className="rg">
