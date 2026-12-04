@@ -5,7 +5,8 @@
  *   시세: 가격 요약 2칸 → 실거래가 흐름(1년|3년|7년|전체) → 실거래 표(최근 5건 + 더보기)
  *   살 각: 필요 자금 → LTV|DSR → 계산 내역 → 안내 문구 / 단지 정보: K-apt 항목 + 출처
  * 계산은 lib/detail·lib/calc 의 순수 함수, 데이터는 lib/repo 만 쓴다. 스크랩(☆)은 BANB-70(ScrapSheet).
- * 내용 탭은 저장하지 않는다(열 때마다 시세). 평형을 바꿔도 내용 탭·기간 탭은 유지, 실거래 표는 5건으로 접힌다.
+ * 내용 탭은 저장하지 않는다(열 때마다 시세). 평형을 바꿔도 내용 탭·기간 탭·흐름 보기(이 평형|단지 전체)는 유지, 실거래 표는 5건으로 접힌다.
+ * 기본 평형(BANB-124): 직접 고른 평형(내 단지·비교에서 들어옴)이 없으면 최근 7년 유효 거래가 가장 많은 평형.
  */
 import { AlertCircle, ChevronLeft, FileX } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
@@ -13,7 +14,8 @@ import { EmptyState, UnitToggle } from '../components/ui'
 import type { BuyerProfile } from '../lib/calc/engine'
 import { buildPolicy, regionOf, type Policy, type Region } from '../lib/calc/policy'
 import { areaLabel } from '../lib/detail/area'
-import { recentRange, type Trade } from '../lib/detail/stats'
+import { areaTradeCounts, DEFAULT_FLOW_VIEW, defaultAreaId, type ComplexArea, type ComplexTrade, type FlowView } from '../lib/detail/complexFlow'
+import { rangeStartYm, recentRange, type Trade } from '../lib/detail/stats'
 import {
   balanceText,
   CONTENT_TABS,
@@ -32,6 +34,7 @@ import { buyerProfileOf, type FundsData } from '../lib/myFunds'
 import {
   fetchAreaTrades,
   fetchComplexDetail,
+  fetchComplexTrades,
   fetchHalfSeries,
   fetchLastCollectedAt,
   fetchPolicyRules,
@@ -57,7 +60,7 @@ import useScrapState from './useScrapState'
 interface Props {
   userId: string
   complexId: number
-  /** 지도 요약 시트에서 보던 평형(없으면 가장 최근에 거래된 평형) */
+  /** 사용자가 직접 고른 평형(내 단지·비교). 없으면 최근 7년 거래가 가장 많은 평형(BANB-124) */
   initialAreaId?: number | null
   onBack: () => void
   onOpenConditions: () => void
@@ -67,22 +70,14 @@ interface Props {
 
 const CTAB = 'dtab'
 
-function defaultArea(areas: DetailArea[], initial: number | null | undefined): number | null {
-  if (initial && areas.some((a) => a.id === initial)) return initial
-  let best: DetailArea | null = null
-  for (const a of areas) {
-    if (a.latestDate && (!best || !best.latestDate || a.latestDate > best.latestDate)) best = a
-  }
-  return (best ?? areas[0])?.id ?? null
-}
-
 type Load<T> = { state: 'loading' } | { state: 'error' } | { state: 'ready'; data: T }
 
 export default function DetailScreen({ userId, complexId, initialAreaId, onBack, onOpenConditions, onScrapChange }: Props) {
   const [today] = useState(() => kstToday())
   const [detail, setDetail] = useState<Load<ComplexDetail | null>>({ state: 'loading' })
   const [retry, setRetry] = useState(0)
-  const [areaId, setAreaId] = useState<number | null>(null)
+  /** 사용자가 평형 탭에서 고른 평형(고르기 전에는 아래 autoArea) */
+  const [pickedArea, setAreaId] = useState<number | null>(null)
   const [supplyChecking, setSupplyChecking] = useState(false)
   /** undefined = 불러오는 중, null = 설정값 없음·오류 */
   const [policy, setPolicy] = useState<Policy | null | undefined>(undefined)
@@ -97,6 +92,10 @@ export default function DetailScreen({ userId, complexId, initialAreaId, onBack,
   const [tab, setTab] = useState<ContentTab>(DEFAULT_TAB)
   /** 차트 기간(평형을 바꿔도 유지, Q2) */
   const [period, setPeriod] = useState<Period>(DEFAULT_PERIOD)
+  /** 흐름 카드 보기(이 평형 | 단지 전체). 기간처럼 평형을 바꿔도 유지(BANB-124) */
+  const [flowView, setFlowView] = useState<FlowView>(DEFAULT_FLOW_VIEW)
+  /** 단지 모든 평형 7년 유효 거래 — 기본 평형(거래 최다)·단지 전체 차트 */
+  const [complexTrades, setComplexTrades] = useState<Load<ComplexTrade[]>>({ state: 'loading' })
   /** 내용 탭을 사용자가 바꾼 횟수 — 바뀐 뒤에만 스크롤을 내용 시작으로 맞춘다 */
   const [tabSwitch, setTabSwitch] = useState(0)
   const [scrolled, setScrolled] = useState(false)
@@ -123,13 +122,39 @@ export default function DetailScreen({ userId, complexId, initialAreaId, onBack,
       .then((d) => {
         if (!alive) return
         setDetail({ state: 'ready', data: d })
-        if (d) setAreaId((cur) => cur ?? defaultArea(d.areas, initialAreaId))
       })
       .catch(() => alive && setDetail({ state: 'error' }))
     return () => {
       alive = false
     }
   }, [complexId, initialAreaId, retry])
+
+  // 1-1) 단지 모든 평형 7년 유효 거래(평형·날짜·가격). 평형 목록이 바뀔 때만 다시 읽는다(공급면적 재조회로는 안 바뀜).
+  const areaKey = detail.state === 'ready' && detail.data ? detail.data.areas.map((a) => a.id).join(',') : null
+  useEffect(() => {
+    if (areaKey === null) return
+    const ids = areaKey === '' ? [] : areaKey.split(',').map(Number)
+    const ac = new AbortController()
+    fetchComplexTrades(ids, ac.signal)
+      .then((t) => setComplexTrades({ state: 'ready', data: t }))
+      .catch(() => !ac.signal.aborted && setComplexTrades({ state: 'error' }))
+    return () => ac.abort()
+  }, [areaKey])
+
+  // 1-2) 기본 평형: 직접 고른 평형(내 단지·비교)이면 바로, 아니면 단지 거래를 읽은 뒤 거래 최다(조회 실패면 최근 거래 평형)
+  const autoArea = useMemo(() => {
+    if (!loaded) return null
+    if (initialAreaId && loaded.areas.some((a) => a.id === initialAreaId)) return initialAreaId
+    if (complexTrades.state === 'loading') return null
+    const counts = complexTrades.state === 'ready' ? areaTradeCounts(complexTrades.data, rangeStartYm(today, 84)) : null
+    return defaultAreaId(loaded.areas, counts)
+  }, [loaded, initialAreaId, complexTrades, today])
+  const areaId = pickedArea ?? autoArea
+
+  const complexAreas = useMemo<ComplexArea[]>(
+    () => (loaded ? loaded.areas.map((a) => ({ id: a.id, exclusiveArea: a.exclusiveArea, supplyArea: a.supplyArea })) : []),
+    [loaded],
+  )
 
   // 2) 공급면적 지연 수집: 아직 조회 안 한 평형이 있으면 서버에 맡기고, 끝나면 평형 값만 다시 읽는다
   // 같은 화면에서는 단지마다 한 번만 요청한다(실패해도 이번 화면에서는 다시 부르지 않음)
@@ -307,6 +332,13 @@ export default function DetailScreen({ userId, complexId, initialAreaId, onBack,
             </div>
             <TabList base={CTAB} label="내용" items={CONTENT_TABS} value={tab} onChange={changeTab} className="ctabs" />
           </div>
+          {!area && (
+            <div className="detail-body">
+              <p className="loading" role="status">
+                거래를 불러오는 중이에요…
+              </p>
+            </div>
+          )}
           {area && (
             <AreaBody
               key={area.id}
@@ -315,6 +347,10 @@ export default function DetailScreen({ userId, complexId, initialAreaId, onBack,
               tab={tab}
               period={period}
               onPeriod={setPeriod}
+              flowView={flowView}
+              onFlowView={setFlowView}
+              complexTrades={complexTrades}
+              complexAreas={complexAreas}
               today={today}
               policy={policy}
               region={region}
@@ -409,6 +445,10 @@ interface BodyProps {
   tab: ContentTab
   period: Period
   onPeriod: (p: Period) => void
+  flowView: FlowView
+  onFlowView: (v: FlowView) => void
+  complexTrades: Load<ComplexTrade[]>
+  complexAreas: readonly ComplexArea[]
   today: string
   policy: Policy | null | undefined
   region: Region | null
@@ -422,7 +462,7 @@ interface BodyProps {
 
 /** 평형 하나의 내용(세 탭 패널). 평형마다 key 로 새로 그려 실거래 표가 5건으로 접힌다. */
 function AreaBody(props: BodyProps) {
-  const { complex, area, tab, period, onPeriod, today, policy, region, profile, lastCollected, supplyChecking, landPermit, onOpenConditions } = props
+  const { complex, area, tab, period, onPeriod, flowView, onFlowView, complexTrades, complexAreas, today, policy, region, profile, lastCollected, supplyChecking, landPermit, onOpenConditions } = props
   const [unit] = useAreaUnit()
   const [trades, setTrades] = useState<Load<Trade[]>>({ state: 'loading' })
   const [halves, setHalves] = useState<Load<HalfPoint[]>>({ state: 'loading' })
@@ -472,7 +512,18 @@ function AreaBody(props: BodyProps) {
             </div>
           )}
           <RentCard stats={area.rent} saleCount6m={trades.state === 'ready' ? (range?.count ?? 0) : null} landPermit={landPermit} />
-          <FlowCard trades={trades} halves={halves} today={today} area={area} period={period} onPeriod={onPeriod} />
+          <FlowCard
+            trades={trades}
+            halves={halves}
+            today={today}
+            area={area}
+            period={period}
+            onPeriod={onPeriod}
+            view={flowView}
+            onView={onFlowView}
+            complexTrades={complexTrades}
+            complexAreas={complexAreas}
+          />
           {trades.state === 'ready' && <TradesCard trades={trades.data} today={today} title={label.title} lastCollected={lastCollected} />}
         </>,
       )}

@@ -421,6 +421,11 @@ p.usage-note:only-child, .screen > .usage-note { padding: var(--s4) 0 var(--s6);
 .seg.mini.period { width: 196px; flex: none; }
 .seg.mini button { height: 32px; font-size: 12px; }
 .chart-empty { padding: 24px 0; text-align: center; }
+/* 흐름 카드 보기 토글(이 평형 | 단지 전체) + 전용면적 기준 알약, 거래 드문 평형 안내 한 줄(BANB-124) */
+.flow-view { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.flow-view .seg.mini { width: 150px; flex: none; }
+.flow-hint { margin-bottom: 4px; }
+.flow-hint .linkbtn { padding: 0; }
 .pchart svg { display: block; width: 100%; height: auto; touch-action: pan-y; outline: none; }
 .pchart svg:focus-visible { box-shadow: 0 0 0 3px var(--brand-50); border-radius: 6px; }
 .pc-grid { stroke: var(--ink-100); }
