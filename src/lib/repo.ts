@@ -17,6 +17,9 @@ import { classifySavedError, normalizeName, SAVED_ERROR_MESSAGES, type SavedErro
 import type { ComplexSummary } from './map/summary'
 import type { AssetRow, AssetValues, FundsData, LoanRow, LoanValues } from './myFunds'
 import type { ProfileRow, ProfileValues } from './profileForm'
+import type { Database, Json } from './database.types'
+import type { RecommendResult } from './recommend/card'
+import { parseSettings, serializeSettings, type RecommendParams, type RecommendSettings, type StationOption } from './recommend/settings'
 import { getSupabase } from './supabase'
 
 export class RepoError extends Error {
@@ -842,4 +845,73 @@ export async function saveAreaNote(userId: string, areaTypeId: number, note: Are
     .single()
   if (error) throw new RepoError(error.message)
   return noteFromDb(data)
+}
+
+// ---------------------------------------------------------------------------
+// 추천 (BANB-128): 설정(user_preferences, 본인만) · 계산(recommend_complexes RPC) · 정적 파일(역 목록 · 인접 구)
+// ---------------------------------------------------------------------------
+
+/** 저장된 추천 설정. 행이 없으면 null(= 시작 카드) */
+export async function fetchRecommendSettings(): Promise<RecommendSettings | null> {
+  const { data, error } = await db().from('user_preferences').select('filters, commuters, preferences, excluded_complex_ids').maybeSingle()
+  if (error) throw new RepoError(error.message)
+  return parseSettings(data)
+}
+
+/** 설정 저장(사용자당 1행 upsert, user_id 는 RLS·기본값 auth.uid()) */
+export async function saveRecommendSettings(userId: string, s: RecommendSettings): Promise<void> {
+  const { error } = await db()
+    .from('user_preferences')
+    .upsert({ user_id: userId, ...(serializeSettings(s) as unknown as { filters: NonNullable<Json>; commuters: NonNullable<Json>; preferences: NonNullable<Json>; excluded_complex_ids: number[] }) }, { onConflict: 'user_id' })
+  if (error) throw new RepoError(error.message)
+}
+
+/** 내 추천 설정 지우기(근무지·선호·뺀 단지 모두) */
+export async function deleteRecommendSettings(userId: string): Promise<void> {
+  const { error } = await db().from('user_preferences').delete().eq('user_id', userId)
+  if (error) throw new RepoError(error.message)
+}
+
+export async function fetchRecommend(params: RecommendParams): Promise<RecommendResult> {
+  const { data, error } = await db().rpc('recommend_complexes', params as unknown as Database['public']['Functions']['recommend_complexes']['Args'])
+  if (error) throw new RepoError(error.message)
+  return data as unknown as RecommendResult
+}
+
+/** 뺀 단지 목록 표시용 이름·위치 */
+export async function fetchComplexNames(ids: readonly number[]): Promise<{ id: number; name: string; sigungu_code: string; umd_name: string | null }[]> {
+  if (ids.length === 0) return []
+  const { data, error } = await db().from('complexes').select('id, name, sigungu_code, umd_name').in('id', [...ids])
+  if (error) throw new RepoError(error.message)
+  return data
+}
+
+export const STATIONS_URL = '/geo/stations-20260625.json'
+export const ADJACENCY_URL = '/geo/sigungu-adjacency-20261001.json'
+let stationsReq: Promise<StationOption[]> | null = null
+let adjacencyReq: Promise<Record<string, string[]>> | null = null
+
+function staticJson<T>(url: string, pick: (j: unknown) => T, reset: () => void): Promise<T> {
+  return fetch(url)
+    .then((res) => {
+      if (!res.ok) throw new RepoError(`파일을 받지 못했어요(${res.status})`)
+      return res.json()
+    })
+    .then(pick)
+    .catch((e: unknown) => {
+      reset()
+      throw e
+    })
+}
+
+/** 근무지 고르기 역 목록(정적 파일, 한 번만 받는다) */
+export function fetchStations(): Promise<StationOption[]> {
+  stationsReq ??= staticJson(STATIONS_URL, (j) => (j as { stations: StationOption[] }).stations, () => (stationsReq = null))
+  return stationsReq
+}
+
+/** 시군구 인접 표(정적 파일) */
+export function fetchAdjacency(): Promise<Record<string, string[]>> {
+  adjacencyReq ??= staticJson(ADJACENCY_URL, (j) => (j as { adjacency: Record<string, string[]> }).adjacency, () => (adjacencyReq = null))
+  return adjacencyReq
 }

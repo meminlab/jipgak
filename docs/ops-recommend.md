@@ -1,0 +1,53 @@
+# 추천 운영 (BANB-128 R1)
+
+명세: BANB-109 "A2. 추천 — 확정 명세 v4"(출퇴근 시간 모드 제외). 화면은 내 단지 탭 `스크랩 | 추천`.
+
+## 구성
+
+| 구분 | 위치 | 내용 |
+|---|---|---|
+| DB | `supabase/migrations/20261217000000_recommend.sql` | `policy_rules` `recommend.scoring` 1행, `area_market_metrics`(공개 읽기·service_role 쓰기), `refresh_area_market_metrics(오늘)`(service_role), `user_preferences`(본인만), `recommend_complexes(…)`(로그인 사용자) |
+| 갱신 cron | `supabase/scripts/schedule_market_metrics.sql` | 매일 08:00 KST, 결과는 `ops_metrics` job `market_metrics` |
+| 정적 파일 | `public/geo/sigungu-adjacency-20261001.json`, `public/geo/stations-20260625.json` | 인접 구 표·근무지 역 목록. `scripts/recommend/build-geo.mjs` 로 한 번 만들어 커밋(API 호출 0건) |
+| 계산 규칙(앱) | `src/lib/recommend/` | `settings.ts`(저장 형태·RPC 인자), `budget.ts`(시군구별 최대 매수가), `card.ts`(칩·문구·기여 막대), `geo.ts`(인접 구 계산) |
+| 화면 | `src/screens/recommend/` | 시작 카드·질문 3단계·근무지 시트·결과·순서 시트·뺀 단지·설정 지우기 |
+
+## 점수 설정 (`policy_rules` key `recommend.scoring`, region_scope `all`)
+
+값을 바꾸면 다음 갱신(시장 지표)·다음 호출(추천)부터 반영된다. `checked_on` 은 비워 둔다(지도 "규제 기준일"에 안 섞이게).
+
+| 키 | 기본값 | 뜻 |
+|---|---|---|
+| `market.current_months` / `thin_months` / `thin_min_trades` | 6 / 12 / 2 | 현재가 = 6개월 유효 거래 중앙값(없으면 12개월 안 마지막 거래, 12개월 2건 이상일 때). 12개월 2건 미만 = 거래 적음(가격 방어 빠짐) |
+| `market.outlier` | months 12, min_samples 3, pct 20 | 계약일 앞 12개월(그날 제외) 유효 거래 3건 이상일 때 중앙값 ±20% 밖이면 이상치 |
+| `market.peak_from` / `peak_half_cap_pct` | 2013-01-01 / 130 | 전고점 = 7년 원본(이상치 제외) 최고가와 그 앞 반기 요약 최고가(중앙값의 130% 넘으면 중앙값) 중 큰 값 |
+| `turnover_min_group` | 10 | 회전율 백분위는 같은 평형 구간 후보끼리, 값 있는 후보가 10개 미만이면 전체 후보 기준 |
+| `facility` | 초등 300m 100 · 500m 60 / 마트 1km 100 · 2km 50 / 공원 500m 100 · 1km 50 | 그 밖 0. 병원은 1km 안 개수 백분위 |
+| `station` | 도보 5분 100 · 10분 70 · 15분 40, 우회 1.3, 분당 67m | 도보 = max(1, ceil(직선거리 × 1.3 ÷ 67)) |
+| `commute` / `region` | 같은 구 100 · 옆 구 60 / 고른 구 안 100 | 두 사람이면 낮은 쪽 |
+| `weights` / `band` / `limit` | [4,3,2,1] / 10 / 100 | 선호 가중 평균 → 10점 구간 → 같은 구간 안 시장 지표 순, 100개 |
+
+## 한계 (화면 "시장 지표란?"·PR 에 적음)
+
+- 반기 요약(`area_type_halves`, 7년보다 오래된 거래)은 **직거래가 섞여 있다** — 수집 원본(`trades_history_staging`)에 직거래 칸이 없어 해제만 빼고 요약했다. 7년 안 원본은 직거래·해제를 뺀다.
+- 세대수가 없는 단지(`households`·`ledger_households` 모두 없음)는 회전율이 빠진다. 운영 2026-12-04 기준 평형 60,896개 중 회전율 있는 평형 약 32,400개.
+- 거리는 모두 직선거리 추정이다(경로 API 호출 없음).
+- 역이 속한 구는 역 주소 기준(주소가 개편 전 이름이면 경계 파일 기준). 원본 주소가 틀린 역은 `build-geo.mjs` `SIGUNGU_FIXES` 로 고친다(미금역).
+
+## 등록·확인
+
+1. QA 통과 후 머지 직전: 마이그레이션 적용 → 첫 갱신을 한 번 직접 돌린다.
+   `select public.log_ops_metric('market_metrics', null, (r ->> 'rows_written')::integer, 0, r) from (select public.refresh_area_market_metrics((now() at time zone 'Asia/Seoul')::date) as r) x;`
+2. `supabase/scripts/schedule_market_metrics.sql` 실행(cron 등록).
+3. 다음 날 08:10 KST 이후 확인: `cron.job_run_details` 성공 + `ops_metrics` 의 `market_metrics` 새 행(`upserted_count` = 평형 수, `detail.ms`) + `area_market_metrics.computed_at` 이 오늘.
+
+## 정적 파일 다시 만들기
+
+경계 파일(`sigungu-boundary-*.json`)이나 역사정보 파일이 바뀌었을 때만.
+
+```
+psql -At -c "select json_agg(json_build_object('code',code,'sido',sido_name,'sigungu',sigungu_name) order by code) from sigungu_codes where is_collected and is_active" > .cache/location/sigungu-names.json
+node scripts/recommend/build-geo.mjs
+```
+
+파일 이름(기준일)이 바뀌면 `src/lib/repo.ts` 의 `STATIONS_URL`·`ADJACENCY_URL`, `src/lib/recommend/geo.test.ts` 경로도 바꾼다.

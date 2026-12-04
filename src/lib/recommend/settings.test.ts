@@ -1,0 +1,198 @@
+/** 추천 설정 모델(QA tc-recommend-v1 RU·RS·RP-C) */
+import { describe, expect, it } from 'vitest'
+import {
+  effectivePrefs,
+  emptySettings,
+  excludeComplex,
+  filterSummary,
+  movePref,
+  parseSettings,
+  pickPref,
+  prefChips,
+  recommendParams,
+  searchStations,
+  serializeSettings,
+  setPrefOn,
+  togglePref,
+  toggleRegion,
+  type RecommendSettings,
+  type StationOption,
+} from './settings'
+
+const stations = new Map<string, StationOption>([['0222', { id: '0222', name: '강남역', lines: ['2호선'], sigungu: '11680' }]])
+const adjacency = { '11680': ['11650', '11710'], '11650': ['11680'] }
+const base = (over: Partial<RecommendSettings> = {}): RecommendSettings => ({ ...emptySettings(), ...over })
+
+describe('parseSettings / serializeSettings', () => {
+  it('행이 없으면 null(시작 카드)', () => {
+    expect(parseSettings(null)).toBeNull()
+  })
+
+  it('저장 → 읽기 왕복(RU-06 다시 열면 그대로)', () => {
+    const s = base({
+      buckets: ['p30', 'p20'],
+      budget: false,
+      commuters: [
+        { who: 'me', mode: 'transit', work: { station: '0222' } },
+        { who: 'spouse', mode: 'car', work: { sigungu: '11650', umd: '10100' } },
+      ],
+      order: ['commute', 'station'],
+      off: ['region'],
+      regions: ['11200'],
+      excluded: [3, 1],
+    })
+    const row = serializeSettings(s)
+    expect(row.filters).toEqual({ buckets: ['p20', 'p30'], budget: false })
+    expect(parseSettings(row)).toEqual({ ...s, buckets: ['p20', 'p30'] })
+  })
+
+  it('근무지 없는 카드는 저장하지 않음', () => {
+    const row = serializeSettings(base({ commuters: [{ who: 'me', mode: 'transit', work: null }] }))
+    expect(row.commuters).toEqual([])
+  })
+
+  it('형식이 어긋난 값은 버림(주소·자유 문자열·같은 사람 두 번·없는 키)', () => {
+    const s = parseSettings({
+      filters: { buckets: ['p30', 'p60', 'p30'], budget: 'yes' },
+      commuters: [
+        { who: 'me', mode: 'transit', work: { address: '서울 강남구' } },
+        { who: 'me', mode: 'car', work: { sigungu: '11680' } },
+        { who: 'me', mode: 'car', work: { sigungu: '11650' } },
+        { who: 'spouse', mode: 'walk', work: { sigungu: '11650' } },
+      ],
+      preferences: { order: ['station', 'rooms', 'station'], off: ['station', 'school'], regions: ['11680', 'x', '1', '11650'] },
+      excluded_complex_ids: [5, -1, 5, 1.5],
+    })!
+    expect(s.buckets).toEqual(['p30'])
+    expect(s.budget).toBe(true)
+    expect(s.commuters).toEqual([{ who: 'me', mode: 'car', work: { sigungu: '11680' } }])
+    expect(s.order).toEqual(['station'])
+    expect(s.off).toEqual(['school'])
+    expect(s.regions).toEqual(['11680', '11650'])
+    expect(s.excluded).toEqual([5])
+  })
+})
+
+describe('선호 켜고 끄기·순서', () => {
+  it('질문 3단계: 누른 순서대로 번호, 다시 누르면 빠짐', () => {
+    let s = pickPref(base(), 'station')
+    s = pickPref(s, 'commute')
+    expect(s.order).toEqual(['station', 'commute'])
+    expect(pickPref(s, 'station').order).toEqual(['commute'])
+  })
+
+  it('결과 칩: 끄면 취소선(끈 목록), 다시 켜면 맨 뒤', () => {
+    const s = base({ order: ['commute', 'station', 'region'] })
+    const off = togglePref(s, 'station')
+    expect(off.order).toEqual(['commute', 'region'])
+    expect(off.off).toEqual(['station'])
+    expect(prefChips(off)).toEqual([
+      { key: 'commute', on: true, rank: 1 },
+      { key: 'region', on: true, rank: 2 },
+      { key: 'station', on: false, rank: 3 },
+    ])
+    expect(togglePref(off, 'station').order).toEqual(['commute', 'region', 'station'])
+  })
+
+  it('순서 시트: 고르지 않은 것을 켜면 맨 뒤, 끄기', () => {
+    const s = base({ order: ['station'] })
+    expect(setPrefOn(s, 'school', true).order).toEqual(['station', 'school'])
+    expect(setPrefOn(s, 'station', false)).toMatchObject({ order: [], off: ['station'] })
+    expect(setPrefOn(s, 'school', false)).toBe(s)
+  })
+
+  it('끌어서 순서 바꾸기', () => {
+    const s = base({ order: ['commute', 'station', 'region'] })
+    expect(movePref(s, 2, 0).order).toEqual(['region', 'commute', 'station'])
+    expect(movePref(s, 0, 5)).toBe(s)
+  })
+
+  it('계산에 쓰는 선호: 근무지 없으면 출퇴근, 구가 없으면 선호 지역은 빠짐(RP-C9)', () => {
+    const s = base({ order: ['commute', 'region', 'station'] })
+    expect(effectivePrefs(s)).toEqual(['station'])
+    expect(effectivePrefs({ ...s, regions: ['11680'], commuters: [{ who: 'me', mode: 'car', work: { sigungu: '11680' } }] })).toEqual([
+      'commute',
+      'region',
+      'station',
+    ])
+  })
+
+  it('선호 지역 5개까지(RP-S6)', () => {
+    let s = base({ regions: ['11110', '11140', '11170', '11200'] })
+    s = toggleRegion(s, '11215').next
+    const r = toggleRegion(s, '11230')
+    expect(r.full).toBe(true)
+    expect(r.next.regions).toHaveLength(5)
+    expect(toggleRegion(s, '11110').next.regions).not.toContain('11110')
+  })
+
+  it('뺀 단지 100곳까지(RU-13)', () => {
+    const s = base({ excluded: Array.from({ length: 100 }, (_, i) => i + 1) })
+    expect(excludeComplex(s, 101)).toEqual({ next: s, full: true })
+    expect(excludeComplex(base(), 7).next.excluded).toEqual([7])
+  })
+})
+
+describe('recommendParams', () => {
+  it('출퇴근: 사람마다 같은 구·옆 구(역은 역이 속한 구)', () => {
+    const s = base({
+      order: ['commute'],
+      commuters: [
+        { who: 'me', mode: 'transit', work: { station: '0222' } },
+        { who: 'spouse', mode: 'car', work: { sigungu: '11650', umd: '10100' } },
+      ],
+    })
+    expect(recommendParams(s, null, stations, adjacency).p_commuters).toEqual([
+      { same: '11680', adjacent: ['11650', '11710'] },
+      { same: '11650', adjacent: ['11680'] },
+    ])
+  })
+
+  it('역 목록에서 사라진 역이면 그 사람은 빠지고, 아무도 없으면 출퇴근 선호도 빠짐', () => {
+    const s = base({ order: ['commute', 'station'], commuters: [{ who: 'me', mode: 'transit', work: { station: 'ZZ99' } }] })
+    const p = recommendParams(s, null, stations, adjacency)
+    expect(p.p_prefs).toEqual(['station'])
+    expect(p.p_commuters).toEqual([])
+  })
+
+  it('예산 끄면 예산 인자 없음, 평형은 정해진 순서', () => {
+    const budget = { area_over: 85, limits: { '11680': [100000, 90000] as [number, number] } }
+    const s = base({ buckets: ['p30', 'u10'], budget: false, excluded: [9] })
+    expect(recommendParams(s, budget, stations, adjacency)).toEqual({
+      p_buckets: ['u10', 'p30'],
+      p_budget: null,
+      p_prefs: [],
+      p_regions: [],
+      p_commuters: [],
+      p_excluded: [9],
+    })
+    expect(recommendParams({ ...s, budget: true }, budget, stations, adjacency).p_budget).toBe(budget)
+  })
+})
+
+describe('filterSummary', () => {
+  it('결과 머리 한 줄', () => {
+    expect(filterSummary(base({ buckets: ['p20', 'p30'] }), true)).toBe('20·30평대 · 예산 안')
+    expect(filterSummary(base(), false)).toBe('전체 평형')
+    expect(filterSummary(base({ buckets: ['u10', 'p20', 'o50'] }), false)).toBe('10평대 이하 · 20평대 · 50평대+')
+    expect(filterSummary(base({ buckets: ['u10', 'p20', 'p30', 'p40', 'o50'] }), false)).toBe('전체 평형')
+  })
+})
+
+describe('searchStations', () => {
+  const list: StationOption[] = [
+    { id: '0730', name: '강남구청역', lines: ['7호선'], sigungu: '11680' },
+    { id: '0222', name: '강남역', lines: ['2호선'], sigungu: '11680' },
+    { id: '0333', name: '신강남역', lines: ['9호선'], sigungu: '11650' },
+    { id: '0444', name: '서울역', lines: ['1호선'], sigungu: '11140' },
+  ]
+  it('시작하는 역 먼저, 포함하는 역 다음, "역"·공백 무시', () => {
+    expect(searchStations(list, '강남').map((s) => s.id)).toEqual(['0730', '0222', '0333'])
+    expect(searchStations(list, ' 강남역 ').map((s) => s.id)).toEqual(['0730', '0222', '0333'])
+    expect(searchStations(list, '서울').map((s) => s.id)).toEqual(['0444'])
+  })
+  it('빈 검색어는 없음, 개수 제한', () => {
+    expect(searchStations(list, '  ')).toEqual([])
+    expect(searchStations(list, '강', 2)).toHaveLength(2)
+  })
+})

@@ -4,6 +4,7 @@
  *   방·화장실 / 현재가 / 전고점·전전고점 대비 % / 메모. 정렬 5종(방향 고정) + "예산 안만".
  *   카드에서 바로 수정(방·화장실·공급면적(자동값 없을 때)·메모) → user_area_notes(본인만).
  * 계산은 lib/list/rows 의 순수 함수, 데이터는 lib/repo 만 쓴다.
+ * BANB-128: 머리 아래 `스크랩 N | 추천` 세그먼트(시안 BANB-125 B안). 추천은 screens/recommend/RecommendView.
  */
 import { AlertCircle, Star, Wallet } from 'lucide-react'
 import { useEffect, useId, useMemo, useState } from 'react'
@@ -35,6 +36,7 @@ import { buyerProfileOf, type FundsData } from '../lib/myFunds'
 import { kstToday } from '../lib/regulation'
 import { fetchFunds, fetchMyList, fetchPolicyRules, saveAreaNote, saveScraps } from '../lib/repo'
 import { CompareToggle } from './compare/CompareParts'
+import RecommendView from './recommend/RecommendView'
 import useAreaUnit from './useAreaUnit'
 
 interface Props {
@@ -48,6 +50,16 @@ interface Props {
 
 const dot = (iso: string) => iso.replaceAll('-', '.')
 const SORT_STORE = 'jipgak.listSort'
+const VIEW_STORE = 'jipgak.listView'
+type ListView = 'scrap' | 'recommend'
+
+function loadView(): ListView {
+  try {
+    return sessionStorage.getItem(VIEW_STORE) === 'recommend' ? 'recommend' : 'scrap'
+  } catch {
+    return 'scrap'
+  }
+}
 
 function loadSort(): SortKey {
   try {
@@ -79,6 +91,15 @@ export default function ListScreen({ userId, reloadKey, onOpenDetail, onOpenMap,
   const [budgetOnly, setBudgetOnly] = useState(false)
   const [editing, setEditing] = useState<number | null>(null)
   const [unit, setUnit] = useAreaUnit()
+  const [view, setViewState] = useState<ListView>(loadView)
+  const setView = (v: ListView) => {
+    setViewState(v)
+    try {
+      sessionStorage.setItem(VIEW_STORE, v)
+    } catch {
+      /* 이번 화면에서만 유지 */
+    }
+  }
 
   const setSort = (k: SortKey) => {
     setSortState(k)
@@ -144,13 +165,30 @@ export default function ListScreen({ userId, reloadKey, onOpenDetail, onOpenMap,
     )
 
   const header = (
-    <div className="appbar">
-      <h1>
-        내 단지 {list.state === 'ready' && <span className="count num">{list.data.items.length}</span>}
-      </h1>
-      <UnitToggle value={unit} onChange={setUnit} />
-    </div>
+    <>
+      <div className="appbar">
+        <h1>내 단지</h1>
+        <UnitToggle value={unit} onChange={setUnit} />
+      </div>
+      <div className="seg list-view" role="tablist" aria-label="내 단지 보기">
+        <button type="button" role="tab" aria-selected={view === 'scrap'} className={view === 'scrap' ? 'on' : undefined} onClick={() => setView('scrap')}>
+          스크랩 {list.state === 'ready' && <span className="count num">{list.data.items.length}</span>}
+        </button>
+        <button type="button" role="tab" aria-selected={view === 'recommend'} className={view === 'recommend' ? 'on' : undefined} onClick={() => setView('recommend')}>
+          추천
+        </button>
+      </div>
+    </>
   )
+
+  if (view === 'recommend') {
+    return (
+      <section className="screen list rc-screen">
+        {header}
+        <RecommendView userId={userId} unit={unit} onOpenDetail={onOpenDetail} onOpenConditions={onOpenConditions} />
+      </section>
+    )
+  }
 
   if (list.state === 'loading') {
     return (
