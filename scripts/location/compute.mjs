@@ -15,7 +15,7 @@ import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { readFirstSheet } from './xlsx.mjs'
 import { countWithin, distanceM, groupStations, nearestWithin, stationMetrics, validPoint } from '../../src/lib/location/geo.ts'
-import { dropStaleNearCurrent, isOpenMart, isStaleMart, martDisplayName, medianOf, roadAddressKey, storeDedupKey, storeKind } from '../../src/lib/location/store.ts'
+import { applyMartAlias, dropStaleNearCurrent, isOpenMart, isStaleMart, martDisplayName, medianOf, roadAddressKey, storeDedupKey, storeKind } from '../../src/lib/location/store.ts'
 import { epsg5174ToWgs84 } from '../../src/lib/location/tm.ts'
 
 const args = process.argv.slice(2)
@@ -335,10 +335,10 @@ async function loadStore(dir, wantAddrs) {
 
 const MART_COLS = ['사업장명', '업태구분명', '영업상태명', '상세영업상태명', '점포구분명', '좌표정보(X)', '좌표정보(Y)', '도로명주소', '데이터갱신시점']
 
-/** 대규모점포 CSV(cp949) → 영업 중 대형마트 목록. 좌표 없는 행은 도로명주소 키를 돌려주고, 나중에 상가정보 좌표로 채운다 */
+/** 대규모점포 CSV(cp949) → 영업 중 대형마트 목록(업태 대형마트 + 다른 업태의 대형마트 브랜드, 법인명은 상호 별칭). 좌표 없는 행은 도로명주소 키를 돌려주고, 나중에 상가정보 좌표로 채운다 */
 async function loadMartsRaw(path) {
   const text = new TextDecoder('euc-kr').decode(readFileSync(path))
-  const stats = { rows: 0, open: 0, converted: 0, noCoord: 0, badCoord: 0 }
+  const stats = { rows: 0, open: 0, otherType: 0, converted: 0, noCoord: 0, badCoord: 0 }
   const items = []
   const missing = []
   const dates = []
@@ -350,7 +350,8 @@ async function loadMartsRaw(path) {
     dates.push(excelDate(r['데이터갱신시점']))
     if (!isOpenMart(r)) continue
     stats.open++
-    const name = martDisplayName(r['사업장명'])
+    const name = applyMartAlias(martDisplayName(r['사업장명']), roadAddressKey(r['도로명주소']))
+    if (r['업태구분명'].trim() !== '대형마트') stats.otherType++
     const stale = isStaleMart(r)
     const x = r['좌표정보(X)'].trim()
     const y = r['좌표정보(Y)'].trim()

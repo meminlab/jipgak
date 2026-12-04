@@ -92,14 +92,22 @@ export const NO_COORDS_TEXT = '위치 정보가 없어 계산하지 못했어요
 export const NOT_WITHIN_TEXT = '3km 안에 없음'
 export const ESTIMATE_NOTE = '직선거리 기준 추정이에요(도보 = 직선거리 × 1.3 ÷ 분당 67m). 배정 학교는 학구도안내서비스에서 확인하세요.'
 
-/** 거리 표기(명세 보충 Q7): m 정수 반올림, 1,000 미만 `620m`, 이상 km 소수 첫째 반올림(`1.3km`, 3,000 → `3.0km`) */
+/** 이보다 가까우면 `50m 이내`(BANB-129). 좌표가 주소 대표점이라 `0m`·"단지 안"으로 단정하지 않는다 */
+export const NEAR_M = 50
+export const NEAR_TEXT = `${NEAR_M}m 이내`
+
+/**
+ * 거리 표기(명세 보충 Q7 · BANB-129): m 정수 반올림, 50 미만 `50m 이내`, 1,000 미만 `620m`,
+ * 이상 km 소수 첫째 반올림(`1.3km`, 3,000 → `3.0km`). 역·학교·공원·마트 모두 같은 규칙.
+ */
 export function formatDistance(m: number): string {
   const r = Math.round(m)
+  if (r < NEAR_M) return NEAR_TEXT
   if (r < 1000) return `${r}m`
   return `${(Math.round(r / 100) / 10).toFixed(1)}km`
 }
 
-/** `620m · 도보 약 13분` */
+/** `620m · 도보 약 13분`. 도보는 최소 1분(`50m 이내 · 도보 약 1분`) */
 export function distanceWalkText(m: number): string {
   return `${formatDistance(m)} · 도보 약 ${walkMinutes(Math.round(m))}분`
 }

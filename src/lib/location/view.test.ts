@@ -38,12 +38,23 @@ describe('formatDistance (명세 보충 Q7, QA LD-06)', () => {
     [1250, '1.3km'],
     [2998.9, '3.0km'],
     [3000, '3.0km'],
-    [0, '0m'],
+    [0, '50m 이내'],
   ])('%s → %s', (m, t) => expect(formatDistance(m)).toBe(t))
-  it('도보 같이: 620m · 도보 약 13분 / 0m 는 최소 1분', () => {
+  it('도보 같이: 620m · 도보 약 13분 / 아주 가까우면 50m 이내 · 최소 1분', () => {
     expect(distanceWalkText(620)).toBe('620m · 도보 약 13분')
-    expect(distanceWalkText(0)).toBe('0m · 도보 약 1분')
+    expect(distanceWalkText(0)).toBe('50m 이내 · 도보 약 1분')
+    expect(distanceWalkText(49)).toBe('50m 이내 · 도보 약 1분')
+    expect(distanceWalkText(50)).toBe('50m · 도보 약 1분')
   })
+  // BANB-129: 50m 경계(반올림한 m 기준)
+  it.each([
+    [0, '50m 이내'],
+    [49, '50m 이내'],
+    [49.4, '50m 이내'],
+    [49.5, '50m'],
+    [50, '50m'],
+    [51, '51m'],
+  ])('50m 경계 %s → %s', (m, t) => expect(formatDistance(m)).toBe(t))
 })
 
 describe('linesText (디자인 v1)', () => {
