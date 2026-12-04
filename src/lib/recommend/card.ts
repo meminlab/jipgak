@@ -261,7 +261,6 @@ export function marketFact(it: RecommendItem, part: MarketPart): string {
 
 export const MARKET_NONE_TEXT = '거래 정보 부족'
 
-/** 아쉬운 점 칩 문구 */
 /** 아쉬운 점(학군): 초등학교 거리 점수와 학원 수 백분위 중 낮은 쪽(동점이면 학원). 근거 칩(prefFact)은 좋은 면 그대로 */
 export function schoolWeakFact(it: RecommendItem): string {
   const e = it.school.elementaryScore
@@ -272,6 +271,7 @@ export function schoolWeakFact(it: RecommendItem): string {
   return d !== null ? `초등학교 ${km(d)}` : `초등학교 ${FAR}`
 }
 
+/** 아쉬운 점 칩 문구 */
 export function weakFact(it: RecommendItem, weak: WeakChip, commuters: readonly Who[]): string {
   if (weak.kind === 'pref') return weak.key === 'school' ? schoolWeakFact(it) : prefFact(it, weak.key, commuters)
   if (weak.kind === 'market') return marketFact(it, weak.part)
