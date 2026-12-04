@@ -5,6 +5,7 @@ import type { BuyerProfile } from '../calc/engine'
 import { regionOf } from '../calc/policy'
 import type { Trade } from '../detail/stats'
 import { balanceText, headBalance, priceSummary } from '../detail/view'
+import type { LocationMetrics } from '../location/view'
 import { COMPARE_GROUPS, isEmptyCell, LEDGER_NOTE, profileState, showsLedgerCounts, visibleRows, type ColumnData, type RowContext } from './rows'
 
 const TODAY = '2026-12-03'
@@ -47,6 +48,7 @@ function column(over: { area?: Partial<ColumnData['area']>; complex?: Partial<Co
       buildingCoverageRatio: null,
       householdsFrom: 'kapt',
       parkingFrom: 'kapt',
+      location: null,
       ...over.complex,
     },
     area: {
@@ -86,7 +88,7 @@ function cell(rowId: string, col: ColumnData, c: RowContext = ctx()) {
 
 describe('행 정의 한곳(구조)', () => {
   it('묶음 순서 = 가격 → 살 각 → 단지 → 전세', () => {
-    expect(COMPARE_GROUPS.map((g) => g.title)).toEqual(['가격', '살 각', '단지', '전세'])
+    expect(COMPARE_GROUPS.map((g) => g.title)).toEqual(['가격', '살 각', '단지', '전세', '입지'])
   })
   it('행 id 는 겹치지 않는다', () => {
     const ids = COMPARE_GROUPS.flatMap((g) => g.rows.map((r) => r.id))
@@ -279,5 +281,56 @@ describe('전세 묶음 (CT-15)', () => {
   it('6개월 매매 없음 → 미확인(상세와 같음)', () => {
     const rent = { jeonsePrice: 50000, jeonseCount: 3, jeonseRatio: null, jeonseGap: null, rentYieldTenths: null, rentCount: 0 }
     expect(cell('jeonseRatio', column({ area: { rent } }))).toEqual({ value: '미확인', sub: '6개월 매매 없음' })
+  })
+})
+
+describe('입지 행 (BANB-113 A1a, QA LN-06·LU-04)', () => {
+  const loc: LocationMetrics = {
+    stationName: '금호역',
+    stationLines: ['3호선'],
+    stationDistanceM: 620,
+    stations1km: 2,
+    elementaryName: '금호초등학교',
+    elementaryDistanceM: 350,
+    middleName: null,
+    middleDistanceM: null,
+    parkName: '응봉근린공원',
+    parkDistanceM: 1250,
+    academies1km: null,
+    hospitals1km: null,
+    martName: null,
+    martDistanceM: null,
+    sourceDates: { station: '2026-06-25', school: '2026-10-01', park: '2026-11-29' },
+  }
+  const group = COMPARE_GROUPS.find((g) => g.id === 'location')!
+  const cells = (col: ColumnData) => Object.fromEntries(group.rows.map((r) => [r.id, r.cell(col, ctx())]))
+
+  it('행 순서: 역 · 1km 안 역 · 초등학교 · 중학교 · 공원 (A1b 줄 없음)', () => {
+    expect(group.rows.map((r) => r.label)).toEqual(['역', '1km 안 역', '초등학교', '중학교', '공원'])
+  })
+  it('상세와 같은 값·표기, 3km 안에 없으면 `3km 안에 없음`', () => {
+    const c = cells(column({ complex: { location: loc } }))
+    expect(c.station).toEqual({ value: '금호역', sub: '3호선 · 620m · 도보 약 13분' })
+    expect(c.stations1km).toEqual({ value: '2곳', sub: null })
+    expect(c.elementary).toEqual({ value: '금호초', sub: '350m' })
+    expect(c.middle).toEqual({ value: '3km 안에 없음' })
+    expect(c.park).toEqual({ value: '응봉근린공원', sub: '1.3km' })
+  })
+  it('계산 전·좌표 없음(location null)은 모두 `—`, 모든 열이 그러면 묶음이 숨음', () => {
+    const c = cells(column())
+    expect(Object.values(c).every((x) => x.value === null)).toBe(true)
+    expect(visibleRows(group, [column(), column()], ctx())).toEqual([])
+    expect(visibleRows(group, [column(), column({ complex: { location: loc } })], ctx()).map((r) => r.id)).toEqual([
+      'station',
+      'stations1km',
+      'elementary',
+      'middle',
+      'park',
+    ])
+  })
+  it('묶음이 계산 전이면 그 칸은 `—`', () => {
+    const c = cells(column({ complex: { location: { ...loc, sourceDates: { station: '2026-06-25' } } } }))
+    expect(c.station.value).toBe('금호역')
+    expect(c.elementary).toEqual({ value: null })
   })
 })

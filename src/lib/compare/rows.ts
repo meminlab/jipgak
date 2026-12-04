@@ -3,7 +3,9 @@
  * 다음 이슈가 행을 더할 때(A1 입지 → `location` 묶음, BANB-107 용적률·건폐율 → `complex` 묶음 끝 또는 새 묶음)
  * COMPARE_GROUPS 에 묶음·행만 넣으면 화면은 그대로 그린다. 값 계산은 상세와 같은 함수를 부른다.
  *
- * 묶음 순서: 가격 → 살 각 → 단지(끝에 용적률·건폐율, BANB-107) → 전세 → (입지, A1). 승자 표시는 하지 않는다(값만 나란히).
+ * 묶음 순서: 가격 → 살 각 → 단지(끝에 용적률·건폐율, BANB-107) → 전세 → 입지(BANB-113 A1a). 승자 표시는 하지 않는다(값만 나란히).
+ * 입지 칸은 상세 입지 카드와 같은 lib/location/view 값. 계산 전·좌표 없음·묶음 계산 전은 `—`, 계산했는데 3km 안에 없으면 `3km 안에 없음`.
+ * A1b(BANB-114)는 LOCATION_ROW_IDS 에 academies·hospitals·mart 를 더하면 된다.
  * 값이 없으면 value = null → 화면이 `—`(U+2014). 비교 중인 모든 열이 빈 행은 숨기고, 묶음의 행이 모두 숨으면 묶음 제목도 숨긴다(BANB-123).
  * 세대수·세대당 주차는 K-apt 가 없으면 건축물대장 값(BANB-123, K-apt 연결과 상관없이). 동수 행은 없다(BANB-123, 상세에는 있음).
  */
@@ -20,6 +22,7 @@ import { ageYears, pyeongOf } from '../map/summary'
 import { formatManwon } from '../money'
 import { regulationBadges, type Regulation, type RegulationBadge } from '../regulation'
 import { ratioPercent } from '../ratio'
+import { locationRows, NOT_WITHIN_TEXT, type LocationMetrics, type LocationRow } from '../location/view'
 import { basisM2, perPyeong, type Basis } from './chart'
 
 export const DASH = '—'
@@ -42,6 +45,8 @@ export interface ColumnComplex extends CountOrigins {
   /** 용적률·건폐율 원값(건축물대장, BANB-107). 표시는 상세와 같은 정수 % 내림 */
   floorAreaRatio: number | string | null
   buildingCoverageRatio: number | string | null
+  /** 입지 지표(BANB-113). null = 계산 전 또는 좌표 없음(둘 다 `—`) */
+  location: LocationMetrics | null
 }
 
 export interface ColumnArea {
@@ -130,6 +135,23 @@ const householdsText = (c: ColumnComplex) => (c.households !== null ? `${c.house
 const parkingText = (c: ColumnComplex) => parkingPerHouseholdLabel(c.parkingSpaces, c.households)
 /** 정수 % 한 칸(BANB-107 용적률·건폐율). 없으면 `—` */
 const pct = (n: number | null): Cell => (n !== null ? { value: `${n}%` } : none)
+
+/** 입지 칸: 상세 입지 카드의 같은 줄(locationRows)을 그대로 옮긴다. 노선은 부제 앞에 붙인다 */
+function locationCell(loc: LocationMetrics | null, id: LocationRow['id']): Cell {
+  if (!loc) return none
+  const row = locationRows(loc).find((r) => r.id === id)
+  if (!row) return none // 그 묶음은 아직 계산 전
+  if (row.value === null) return { value: NOT_WITHIN_TEXT }
+  const sub = [row.tag, row.sub].filter(Boolean).join(' · ')
+  return { value: row.value, sub: sub || null }
+}
+const LOCATION_ROW_IDS: readonly { id: LocationRow['id']; label: string }[] = [
+  { id: 'station', label: '역' },
+  { id: 'stations1km', label: '1km 안 역' },
+  { id: 'elementary', label: '초등학교' },
+  { id: 'middle', label: '중학교' },
+  { id: 'park', label: '공원' },
+]
 
 export const COMPARE_GROUPS: readonly GroupDef[] = [
   {
@@ -245,6 +267,11 @@ export const COMPARE_GROUPS: readonly GroupDef[] = [
         },
       },
     ],
+  },
+  {
+    id: 'location',
+    title: '입지',
+    rows: LOCATION_ROW_IDS.map(({ id, label }) => ({ id, label, cell: ({ complex }: ColumnData) => locationCell(complex.location, id) })),
   },
 ]
 

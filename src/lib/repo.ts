@@ -9,6 +9,7 @@ import type { ComplexTrade } from './detail/complexFlow'
 import { mergeCounts, type CountOrigin } from './counts'
 import type { RentStats } from './detail/rent'
 import type { AreaNote, ListItem } from './list/rows'
+import { parseLocationRow, type LocationMetrics, type LocationRowDb } from './location/view'
 import type { Bounds, SigunguRow } from './map/regions'
 import type { MapFilter } from './map/filter'
 import { BOUNDARY_URL, parseBoundaries, type Boundaries } from './map/regulationLayer'
@@ -430,14 +431,24 @@ export interface ComplexDetail {
   /** 용적률·건폐율 확인 시각. null = 아직 조회 전(줄 숨김) */
   ratioCheckedAt: string | null
   matchStatus: string
+  /** 단지 좌표가 있는지(없으면 입지 계산 안 됨 → `위치 정보가 없어…`) */
+  hasCoords: boolean
+  /** 입지 지표(BANB-113). null = 아직 계산 안 함 또는 좌표 없음 */
+  location: LocationMetrics | null
   areas: DetailArea[]
 }
+
+/** 입지 지표 컬럼(BANB-113·114, complex_location_metrics 1:1) */
+const LOCATION_COLUMNS =
+  'station_name, station_lines, station_distance_m, stations_1km, elementary_name, elementary_distance_m, middle_name, middle_distance_m, ' +
+  'park_name, park_distance_m, academies_1km, hospitals_1km, mart_name, mart_distance_m, source_dates'
 
 /** 상세 조회 컬럼(동수·시공사는 BANB-82 단지 정보 탭) */
 export const DETAIL_COLUMNS =
   'id, name, sigungu_code, umd_name, jibun, approved_on, build_year, households, hallway_type, heating_type, parking_spaces, buildings, builder, match_status, ' +
-  'floor_area_ratio, building_coverage_ratio, ratio_checked_at, ledger_households, ledger_parking_spaces, ' +
+  'floor_area_ratio, building_coverage_ratio, ratio_checked_at, ledger_households, ledger_parking_spaces, lat, lng, ' +
   'sigungu_codes(sido_name, sigungu_name, is_capital_area), ' +
+  `complex_location_metrics(${LOCATION_COLUMNS}), ` +
   'area_types(id, exclusive_area, supply_area, supply_area_source, latest_price, latest_date, peak_price, peak_date, early_peak_price, early_peak_date, ' +
   'jeonse_price, jeonse_count, jeonse_ratio, jeonse_gap, rent_yield_tenths, rent_count)'
 
@@ -461,7 +472,11 @@ interface DetailRow {
   ratio_checked_at: string | null
   ledger_households: number | null
   ledger_parking_spaces: number | null
+  lat: number | null
+  lng: number | null
   sigungu_codes: { sido_name: string; sigungu_name: string; is_capital_area: boolean } | null
+  /** 1:1 이라 객체로 오지만, 배열로 와도 첫 행을 쓴다 */
+  complex_location_metrics: LocationRowDb | LocationRowDb[] | null
   area_types: {
     id: number
     exclusive_area: number
@@ -511,6 +526,8 @@ export async function fetchComplexDetail(complexId: number): Promise<ComplexDeta
     buildingCoverageRatio: r.building_coverage_ratio === null ? null : Number(r.building_coverage_ratio),
     ratioCheckedAt: r.ratio_checked_at,
     matchStatus: r.match_status,
+    hasCoords: r.lat !== null && r.lng !== null,
+    location: parseLocationRow(Array.isArray(r.complex_location_metrics) ? (r.complex_location_metrics[0] ?? null) : r.complex_location_metrics),
     areas: r.area_types
       .map((a): DetailArea => ({
         id: a.id,

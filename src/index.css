@@ -374,6 +374,18 @@ p.usage-note:only-child, .screen > .usage-note { padding: var(--s4) 0 var(--s6);
 /* 용적률·건폐율(BANB-107): 낱말 중간에서 끊기지 않게, K-apt 미연결 카드에서는 빈 상태 아래 한 줄 */
 .kvlist dd.ratio { word-break: keep-all; }
 .kvlist.info-extra { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--ink-100); }
+/* 입지 카드(BANB-113, 디자인 BANB-110 v1 4·4b) */
+.loc-title { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 17px; font-weight: 700; margin-bottom: 12px; }
+.loc-title small { font-size: 12px; color: var(--ink-500); font-weight: 500; }
+.loc-list dt { display: inline-flex; align-items: center; gap: 6px; }
+.loc-ic { display: inline-flex; color: var(--ink-400); }
+.loc-list > div { padding: 11px 0; }
+.loc-list dd { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; min-width: 0; word-break: keep-all; overflow-wrap: anywhere; }
+.loc-v { font-weight: 600; color: var(--ink-900); }
+.loc-tag { font-weight: 500; color: var(--ink-700); }
+.loc-sub { font-size: 13px; font-weight: 500; color: var(--ink-500); }
+.loc-note { margin-top: 12px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--ink-100); font-size: 12px; line-height: 1.5; color: var(--ink-500); }
+.loc-empty { font-size: 14px; color: var(--ink-500); }
 .areatabs { display: flex; flex: 1; min-width: 0; gap: 6px; overflow-x: auto; padding-left: 16px; scrollbar-width: none; }
 .areatabs::-webkit-scrollbar { display: none; }
 .areatab { flex: none; min-height: 52px; border-radius: var(--r-sm); border: 1px solid var(--ink-200); background: var(--surface); padding: 8px 12px; text-align: left; }

@@ -31,3 +31,6 @@ dist-ssr
 # supabase local
 supabase/.branches
 supabase/.temp
+
+# 입지 지표 원본 파일(BANB-113, 커밋 안 함)
+.cache
