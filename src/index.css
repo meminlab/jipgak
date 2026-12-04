@@ -880,6 +880,7 @@ table.tr tr.cancel s { text-decoration: line-through; }
 .addcol .in b { font-size: 13px; color: var(--ink-900); }
 .ctable-box { position: relative; }
 .scroll-hint { position: absolute; right: 0; top: 0; bottom: 0; width: 20px; background: linear-gradient(90deg, rgba(246, 247, 244, 0), rgba(20, 24, 28, 0.08)); pointer-events: none; z-index: 3; }
+.cmp-note { padding: 12px 16px 0; }
 .cmp-foot { padding: 16px; }
 .cmp-err { position: sticky; bottom: 12px; margin: 0 16px; display: flex; align-items: center; gap: 6px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--warn-50); color: var(--warn); font-size: 13px; font-weight: 600; }
 .pick-list { list-style: none; }

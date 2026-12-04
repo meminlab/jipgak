@@ -14,7 +14,18 @@ import type { AreaUnit } from '../../lib/areaUnit'
 import { disclaimerText } from '../../lib/calc/notices'
 import { buildPolicy, type Policy } from '../../lib/calc/policy'
 import { basisM2, compareSeries, priceBasis, valueKindOf, type PriceMode, type SeriesColumn } from '../../lib/compare/chart'
-import { COMPARE_GROUPS, DASH, headArea, profileState, type Cell, type RowContext } from '../../lib/compare/rows'
+import {
+  COMPARE_GROUPS,
+  DASH,
+  headArea,
+  LEDGER_NOTE,
+  profileState,
+  showsLedgerCounts,
+  visibleRows,
+  type Cell,
+  type ColumnData,
+  type RowContext,
+} from '../../lib/compare/rows'
 import { cmpColor, COMPARE_MAX, inCompare, type CompareItem } from '../../lib/compare/store'
 import { m2 } from '../../lib/detail/area'
 import type { Trade } from '../../lib/detail/stats'
@@ -165,6 +176,12 @@ export default function CompareScreen({ onBack, onOpenDetail, onOpenConditions }
   const ctx: RowContext = { today, todayYear, basis, policy, profile, regulation }
   const pState = profileState(profile)
   const n = items.length
+  // 빈 행 숨김(BANB-123): 모든 열을 다 불러온 뒤에만 숨긴다(불러오는 중·오류 열이 있으면 null 이 섞여 모두 보임)
+  const cols: (ColumnData | null)[] = ready.map((r) => (r ? { complex: r.complex, area: r.area, trades: r.trades } : null))
+  const groups = COMPARE_GROUPS.map((g) => ({ g, rows: visibleRows(g, cols, ctx) })).filter(
+    ({ g, rows }) => rows.length > 0 || (g.needsProfile && pState !== 'ready'),
+  )
+  const ledgerNote = ready.some((r) => r !== null && showsLedgerCounts(r.complex))
   const one = n === 1
 
   // 표 가로 스크롤 ↔ 고정된 열 머리 맞춤
@@ -297,7 +314,7 @@ export default function CompareScreen({ onBack, onOpenDetail, onOpenConditions }
         <div className="ctable-box">
         <div className="ctable-wrap" onScroll={(e) => onBodyScroll(e.currentTarget.scrollLeft)}>
           <div className="ctable" style={gridStyle}>
-            {COMPARE_GROUPS.map((g) => (
+            {groups.map(({ g, rows }) => (
               <GroupRows key={g.id}>
                 <div className="g">
                   <b>{g.title}</b>
@@ -321,7 +338,7 @@ export default function CompareScreen({ onBack, onOpenDetail, onOpenConditions }
                     </div>
                   </>
                 ) : (
-                  g.rows.map((row) => {
+                  rows.map((row) => {
                     const note = row.note?.(ctx) ?? null
                     return (
                       <GroupRows key={row.id}>
@@ -330,10 +347,10 @@ export default function CompareScreen({ onBack, onOpenDetail, onOpenConditions }
                           {note && <span className="basis-pill">{note}</span>}
                         </div>
                         {items.map((it, i) => {
-                          const r = ready[i]
+                          const col = cols[i]
                           return (
                             <div key={it.areaTypeId} className="v" style={colStyle(i)}>
-                              {r ? valueCell(row.cell({ complex: r.complex, area: r.area, trades: r.trades }, ctx)) : loadingCell(it)}
+                              {col ? valueCell(row.cell(col, ctx)) : loadingCell(it)}
                             </div>
                           )
                         })}
@@ -356,6 +373,7 @@ export default function CompareScreen({ onBack, onOpenDetail, onOpenConditions }
         </div>
           {!wide && n > 2 && <div className="scroll-hint" aria-hidden />}
         </div>
+        {ledgerNote && <p className="caption cmp-note">{LEDGER_NOTE}</p>}
         <div className="cmp-foot">
           <Disclaimer>{disclaimerText(policy?.regulationDate ?? null)}</Disclaimer>
         </div>

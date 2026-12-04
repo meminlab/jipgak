@@ -6,6 +6,7 @@ import type { Session } from '@supabase/supabase-js'
 import { AUTH_ERROR_MESSAGES, classifyAuthError, signUpOutcome, type AuthErrorKind, type SignUpOutcome } from './authForm'
 import type { PolicyRuleRow } from './calc/policy'
 import type { ComplexTrade } from './detail/complexFlow'
+import { mergeCounts, type CountOrigin } from './counts'
 import type { RentStats } from './detail/rent'
 import type { AreaNote, ListItem } from './list/rows'
 import type { Bounds, SigunguRow } from './map/regions'
@@ -324,7 +325,7 @@ export async function fetchRegionComplexes(
 }
 
 const MAP_COLUMNS =
-  'id, name, lat, lng, sigungu_code, umd_name, approved_on, build_year, households, hallway_type, heating_type, parking_spaces, area_types(id, exclusive_area, supply_area, latest_price, latest_date)'
+  'id, name, lat, lng, sigungu_code, umd_name, approved_on, build_year, households, hallway_type, heating_type, parking_spaces, ledger_households, ledger_parking_spaces, area_types(id, exclusive_area, supply_area, latest_price, latest_date)'
 
 /**
  * 화면 경계 안의 좌표 있는 단지 + 평형 요약값(area_types 요약 컬럼만).
@@ -350,6 +351,8 @@ export async function fetchComplexesInBounds(
     if (error) throw new RepoError(error.message)
     for (const r of data) {
       if (r.lat === null || r.lng === null) continue
+      // 세대수·주차는 K-apt 우선, 없으면 건축물대장(BANB-123) — 라벨·요약 시트·필터가 같은 값을 쓴다
+      const counts = mergeCounts(r)
       complexes.push({
         id: r.id,
         name: r.name,
@@ -359,10 +362,10 @@ export async function fetchComplexesInBounds(
         umdName: r.umd_name,
         approvedOn: r.approved_on,
         buildYear: r.build_year,
-        households: r.households,
+        households: counts.households,
         hallwayType: r.hallway_type,
         heatingType: r.heating_type,
-        parkingSpaces: r.parking_spaces,
+        parkingSpaces: counts.parkingSpaces,
         areas: r.area_types.map((a) => ({
           id: a.id,
           exclusiveArea: Number(a.exclusive_area),
@@ -409,11 +412,14 @@ export interface ComplexDetail {
   jibun: string | null
   approvedOn: string | null
   buildYear: number | null
+  /** 세대수·총주차대수: K-apt 우선, 없으면 건축물대장(BANB-123, lib/counts). 가져온 곳은 *From */
   households: number | null
   hallwayType: string | null
   /** 난방 방식(K-apt codeHeatNm 원문, BANB-94) */
   heatingType: string | null
   parkingSpaces: number | null
+  householdsFrom: CountOrigin
+  parkingFrom: CountOrigin
   /** 동수(K-apt) */
   buildings: number | null
   /** 시공사(K-apt) */
@@ -430,7 +436,7 @@ export interface ComplexDetail {
 /** 상세 조회 컬럼(동수·시공사는 BANB-82 단지 정보 탭) */
 export const DETAIL_COLUMNS =
   'id, name, sigungu_code, umd_name, jibun, approved_on, build_year, households, hallway_type, heating_type, parking_spaces, buildings, builder, match_status, ' +
-  'floor_area_ratio, building_coverage_ratio, ratio_checked_at, ' +
+  'floor_area_ratio, building_coverage_ratio, ratio_checked_at, ledger_households, ledger_parking_spaces, ' +
   'sigungu_codes(sido_name, sigungu_name, is_capital_area), ' +
   'area_types(id, exclusive_area, supply_area, supply_area_source, latest_price, latest_date, peak_price, peak_date, early_peak_price, early_peak_date, ' +
   'jeonse_price, jeonse_count, jeonse_ratio, jeonse_gap, rent_yield_tenths, rent_count)'
@@ -453,6 +459,8 @@ interface DetailRow {
   floor_area_ratio: number | string | null
   building_coverage_ratio: number | string | null
   ratio_checked_at: string | null
+  ledger_households: number | null
+  ledger_parking_spaces: number | null
   sigungu_codes: { sido_name: string; sigungu_name: string; is_capital_area: boolean } | null
   area_types: {
     id: number
@@ -479,6 +487,7 @@ export async function fetchComplexDetail(complexId: number): Promise<ComplexDeta
   if (error) throw new RepoError(error.message)
   if (!data) return null
   const r = data as unknown as DetailRow
+  const counts = mergeCounts(r)
   return {
     id: r.id,
     name: r.name,
@@ -490,10 +499,12 @@ export async function fetchComplexDetail(complexId: number): Promise<ComplexDeta
     jibun: r.jibun,
     approvedOn: r.approved_on,
     buildYear: r.build_year,
-    households: r.households,
+    households: counts.households,
     hallwayType: r.hallway_type,
     heatingType: r.heating_type,
-    parkingSpaces: r.parking_spaces,
+    parkingSpaces: counts.parkingSpaces,
+    householdsFrom: counts.householdsFrom,
+    parkingFrom: counts.parkingFrom,
     buildings: r.buildings,
     builder: r.builder,
     floorAreaRatio: r.floor_area_ratio === null ? null : Number(r.floor_area_ratio),
@@ -710,7 +721,7 @@ export async function saveScraps(userId: string, add: readonly number[], remove:
 
 const LIST_COLUMNS =
   'area_type_id, created_at, area_types(id, exclusive_area, supply_area, latest_price, latest_date, min_price_6m, max_price_6m, peak_price, early_peak_price, ' +
-  'complexes(id, name, sigungu_code, approved_on, build_year, households, sigungu_codes(is_capital_area)))'
+  'complexes(id, name, sigungu_code, approved_on, build_year, households, ledger_households, sigungu_codes(is_capital_area)))'
 
 interface ListDbRow {
   area_type_id: number
@@ -731,6 +742,7 @@ interface ListDbRow {
       approved_on: string | null
       build_year: number | null
       households: number | null
+      ledger_households: number | null
       sigungu_codes: { is_capital_area: boolean } | null
     } | null
   } | null
@@ -758,7 +770,9 @@ export async function fetchMyList(): Promise<{ items: ListItem[]; notes: Map<num
         isCapitalArea: c.sigungu_codes?.is_capital_area ?? true,
         approvedOn: c.approved_on,
         buildYear: c.build_year,
-        households: c.households,
+        // K-apt 우선, 없으면 건축물대장(BANB-123)
+        households: mergeCounts({ households: c.households, parking_spaces: null, ledger_households: c.ledger_households, ledger_parking_spaces: null })
+          .households,
         exclusiveArea: Number(a.exclusive_area),
         supplyArea: a.supply_area === null ? null : Number(a.supply_area),
         latestPrice: a.latest_price,

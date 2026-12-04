@@ -16,6 +16,8 @@
  * 미확인 사유(컬럼 *_source 값): 주소 연결이 나아지거나 규칙이 바뀌면 그 사유 묶음만 다시 부를 수 있게 나눠 둔다(Q20).
  */
 
+import { type CountsDecision, countOf, decideCounts, parkingOf } from './counts.ts'
+
 export const RECAP_PATH = 'getBrRecapTitleInfo'
 export const TITLE_PATH = 'getBrTitleInfo'
 /** 표제부를 최대 몇 쪽까지 볼지(쪽당 100동). 주건축물이 2동 나오면 그 전에 멈춘다. */
@@ -69,6 +71,12 @@ export interface RatioRow {
   bcr: string | null
   /** 표제부만: mainAtchGbCd = 0 */
   main?: boolean
+  /** 세대수 hhldCnt(0 이상 정수, BANB-123). 값 고르기는 counts.ts */
+  households?: number
+  /** 주차 옥내·옥외 자주식·기계식 대수 합(BANB-123) */
+  parking?: number
+  /** 표제부만: 주용도 mainPurpsCdNm(0세대 동이 비주거인지 가르는 데 씀, BANB-123) */
+  purpose?: string | null
 }
 
 type Classified = { kind: 'ok'; value: string } | { kind: 'none' } | { kind: 'oor' }
@@ -171,10 +179,21 @@ export function decideRatios(
   return { far, bcr, oorRecap, oorTitle }
 }
 
+/** 주차 대수 필드(옥내 자주식·옥내 기계식·옥외 자주식·옥외 기계식, BANB-123) */
+export const PARKING_TAGS = ['indrAutoUtcnt', 'indrMechUtcnt', 'oudrAutoUtcnt', 'oudrMechUtcnt'] as const
+
 /** 대장 응답 item 본문 → 행. tag 는 ledger.ts 의 xmlTag 를 넘긴다(순수 함수 유지) */
 export function ratioRowFromItem(item: string, tag: (xml: string, name: string) => string | null, withMain: boolean): RatioRow {
-  const row: RatioRow = { far: tag(item, 'vlRat'), bcr: tag(item, 'bcRat') }
-  if (withMain) row.main = tag(item, 'mainAtchGbCd') === '0'
+  const row: RatioRow = {
+    far: tag(item, 'vlRat'),
+    bcr: tag(item, 'bcRat'),
+    households: countOf(tag(item, 'hhldCnt')),
+    parking: parkingOf(PARKING_TAGS.map((n) => tag(item, n))),
+  }
+  if (withMain) {
+    row.main = tag(item, 'mainAtchGbCd') === '0'
+    row.purpose = tag(item, 'mainPurpsCdNm')
+  }
   return row
 }
 
@@ -195,13 +214,18 @@ export interface RatioPage {
 
 /**
  * 단지 1곳 조회 순서: 총괄표제부 1쪽 → (규칙 1로 못 정한 값이 있으면) 표제부를 주건축물 2동이 보일 때까지 최대 TITLE_MAX_PAGES 쪽.
+ * 같은 응답으로 세대수·주차도 고른다(BANB-123, counts.ts). 세대수 때문에 표제부를 더 부르지 않는다.
  * fetchPage 가 던지면(호출 오류) 그대로 던진다 → 호출부는 이 단지를 확인함으로 기록하지 않는다(Q20).
+ * @param sharedLot 같은 지번을 다른 단지도 쓰는지(세대수·주차 미확인)
  */
 export async function lookupRatios(
   fetchPage: (path: typeof RECAP_PATH | typeof TITLE_PATH, pageNo: number) => Promise<RatioPage>,
-): Promise<RatioDecision & { titleCalled: boolean }> {
+  sharedLot = false,
+): Promise<RatioDecision & { titleCalled: boolean; counts: CountsDecision }> {
   const recap = await fetchPage(RECAP_PATH, 1)
-  if (!needsTitle(recap.rows)) return { ...decideRatios(recap.rows, null), titleCalled: false }
+  if (!needsTitle(recap.rows)) {
+    return { ...decideRatios(recap.rows, null), titleCalled: false, counts: decideCounts(recap.rows, null, sharedLot) }
+  }
   const first = await fetchPage(TITLE_PATH, 1)
   const rows = [...first.rows]
   for (let p = 2; p <= TITLE_MAX_PAGES; p++) {
@@ -211,5 +235,6 @@ export async function lookupRatios(
     rows.push(...next.rows)
   }
   const incomplete = rows.length < first.total && rows.filter((r) => r.main).length < 2
-  return { ...decideRatios(recap.rows, rows, first.total, incomplete), titleCalled: true }
+  const counts = decideCounts(recap.rows, { rows, total: first.total, complete: rows.length >= first.total }, sharedLot)
+  return { ...decideRatios(recap.rows, rows, first.total, incomplete), titleCalled: true, counts }
 }

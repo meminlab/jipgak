@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { seedPolicy } from '../../lib/calc/__fixtures__/seedPolicy'
 import type { BuyerProfile } from '../../lib/calc/engine'
 import type { Trade } from '../../lib/detail/stats'
-import { CONTENT_TABS, PERIODS } from '../../lib/detail/view'
+import { CONTENT_TABS, PERIODS, type InfoInput } from '../../lib/detail/view'
 import type { DetailArea } from '../../lib/repo'
 import InfoCard from './InfoCard'
 import LoanCard from './LoanCard'
@@ -123,7 +123,7 @@ describe('살 각 탭 LoanCard (V-01·V-03)', () => {
 })
 
 describe('단지 정보 탭 InfoCard (I-01·I-02)', () => {
-  const base = {
+  const base: InfoInput = {
     sidoName: '경기도',
     sigunguName: '분당구',
     umdName: '정자동',
@@ -140,6 +140,8 @@ describe('단지 정보 탭 InfoCard (I-01·I-02)', () => {
     floorAreaRatio: null,
     buildingCoverageRatio: null,
     ratioCheckedAt: null,
+    householdsFrom: 'kapt',
+    parkingFrom: 'kapt',
   }
   it('I-01·I-03 항목 표 + 출처, 빈 칸만 `정보 없음`', () => {
     const html = renderToStaticMarkup(<InfoCard complex={base} todayYear={2026} />)
@@ -187,6 +189,70 @@ describe('단지 정보 탭 InfoCard (I-01·I-02)', () => {
     expect(html).toContain('단지 정보 없음')
     expect(html).toContain('<dl class="kvlist info-extra">')
     expect(html).toContain('용적률 199% · 건폐율 15%')
+  })
+  // BANB-123 세대수·주차 건축물대장 (QA tc-households-chart-v1.1 I)
+  const ledgerOnly: InfoInput = {
+    ...base,
+    matchStatus: 'unmatched',
+    approvedOn: null,
+    buildYear: 1998,
+    households: 1200,
+    buildings: null,
+    hallwayType: null,
+    heatingType: null,
+    parkingSpaces: 1300,
+    builder: null,
+    householdsFrom: 'ledger',
+    parkingFrom: 'ledger',
+  }
+  const ratioOn = { ratioCheckedAt: '2026-12-05T00:00:00Z', floorAreaRatio: 185.74, buildingCoverageRatio: 38.95 }
+  it('I-01 미연결 + 대장 세대·주차 → 세대·동·주차 두 줄(+용적률)만, 주소·사용승인·복도·난방·시공사 줄 없음', () => {
+    const html = renderToStaticMarkup(<InfoCard complex={{ ...ledgerOnly, ...ratioOn }} todayYear={2026} />)
+    expect(html).not.toContain('단지 정보 없음')
+    expect(html).toContain('<dt>세대·동</dt><dd class="num">1,200세대</dd>')
+    expect(html).toContain('<dt>주차</dt><dd class="num">세대당 1.08대</dd>')
+    for (const l of ['주소', '사용승인', '복도유형', '난방', '시공사']) expect(html).not.toContain(`<dt>${l}</dt>`)
+    expect(html).toContain('용적률 185% · 건폐율 38%')
+  })
+  it('I-02 미연결 + 대장 세대만 → 주차 줄 `정보 없음`', () => {
+    const html = renderToStaticMarkup(<InfoCard complex={{ ...ledgerOnly, parkingSpaces: null, parkingFrom: null }} todayYear={2026} />)
+    expect(html).toContain('<dt>세대·동</dt><dd class="num">1,200세대</dd>')
+    expect(html).toContain('<dt>주차</dt><dd class="none">정보 없음</dd>')
+    expect(html).toContain('출처: 세대수 건축물대장</p>')
+  })
+  it('I-03 미연결 + 대장 주차만 → `단지 정보 없음` 그대로', () => {
+    const html = renderToStaticMarkup(<InfoCard complex={{ ...ledgerOnly, households: null, householdsFrom: null }} todayYear={2026} />)
+    expect(html).toContain('단지 정보 없음')
+    expect(html).toContain('출처: 공동주택 단지정보(K-apt)</p>')
+  })
+  it('I-04 미연결 + 대장 둘 다 없음 → `단지 정보 없음`(회귀)', () => {
+    const html = renderToStaticMarkup(
+      <InfoCard complex={{ ...ledgerOnly, households: null, parkingSpaces: null, householdsFrom: null, parkingFrom: null }} todayYear={2026} />,
+    )
+    expect(html).toContain('단지 정보 없음')
+  })
+  it('I-05 연결 + K-apt 값 → 출처에 대장 없음', () => {
+    expect(renderToStaticMarkup(<InfoCard complex={base} todayYear={2026} />)).toContain('출처: 공동주택 단지정보(K-apt)</p>')
+  })
+  it('I-06 연결 + 세대만 대장 → `1,200세대 · 12개동`, 출처 `세대수 건축물대장` / 주차만 대장 → `주차 건축물대장`', () => {
+    const h = renderToStaticMarkup(<InfoCard complex={{ ...base, households: 1200, householdsFrom: 'ledger' }} todayYear={2026} />)
+    expect(h).toContain('1,200세대 · 12개동')
+    expect(h).toContain('출처: 공동주택 단지정보(K-apt) · 세대수 건축물대장</p>')
+    expect(renderToStaticMarkup(<InfoCard complex={{ ...base, parkingFrom: 'ledger' }} todayYear={2026} />)).toContain('출처: 공동주택 단지정보(K-apt) · 주차 건축물대장</p>')
+  })
+  it('I-07 값 옆에 출처 글자 없음', () => {
+    const html = renderToStaticMarkup(<InfoCard complex={ledgerOnly} todayYear={2026} />)
+    expect(html.split('<p class="caption info-src">')[0]).not.toContain('건축물대장')
+  })
+  it('I-08 연결 + 세대·주차 대장 + 용적률 → 명세 예시 그대로', () => {
+    const html = renderToStaticMarkup(<InfoCard complex={{ ...base, ...ratioOn, householdsFrom: 'ledger', parkingFrom: 'ledger' }} todayYear={2026} />)
+    expect(html).toContain('출처: 공동주택 단지정보(K-apt) · 세대수·주차 건축물대장 · 용적률·건폐율 건축물대장</p>')
+  })
+  it('I-09 미연결 + 대장만 → K-apt 빼고, 용적률 줄 없으면 그 부분도 없음', () => {
+    expect(renderToStaticMarkup(<InfoCard complex={{ ...ledgerOnly, ...ratioOn }} todayYear={2026} />)).toContain(
+      '출처: 세대수·주차 건축물대장 · 용적률·건폐율 건축물대장</p>',
+    )
+    expect(renderToStaticMarkup(<InfoCard complex={ledgerOnly} todayYear={2026} />)).toContain('출처: 세대수·주차 건축물대장</p>')
   })
 })
 
