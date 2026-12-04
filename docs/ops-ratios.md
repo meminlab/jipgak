@@ -9,7 +9,7 @@
 | 값 고르기(순수 함수) | `supabase/functions/_shared/ratio.ts` | 규칙 1~4, 조회 순서, 하루 남은 호출 수. 단위 테스트 `ratio.test.ts`(QA V1~V14) |
 | 응답 해석 | `supabase/functions/_shared/ledger.ts` | 공급면적과 같은 XML 해석·오류 분류·주소 키(`ledgerTarget`) |
 | DB | `supabase/migrations/20261214000000_building_ratios.sql` | 컬럼 + `ratio_targets` / `save_ratios` / `record_ratio_errors`(service_role 전용) |
-| cron | `supabase/scripts/schedule_ratios.sql` | 전체 1회 수집(10분마다, 끝나면 해제) + 새 단지(매일 09:00·09:30 KST) |
+| cron | `supabase/scripts/schedule_ratios.sql` | 전체 1회 수집(5분마다, 끝나면 해제) + 새 단지(매일 09:00·09:30 KST) |
 | 화면 | `src/lib/ratio.ts`, `src/screens/detail/InfoCard.tsx` | 정수 % 내림(지도 필터 BANB-108도 같은 함수), 단지 정보 한 줄 |
 
 ### 컬럼 (`complexes`)
@@ -75,3 +75,6 @@ select sum((detail->>'oor_recap')::int) as oor_recap, sum((detail->>'oor_title')
 2. 함수 배포: `supabase functions deploy collect-ratios` 와 `supabase functions deploy supply-area`(합산 상한). `DATA_GO_KR_KEY`·`CRON_SECRET`은 이미 등록돼 있음.
 3. Vault 비밀 `collect_ratios_url` 추가 후 `supabase/scripts/schedule_ratios.sql` 실행.
 4. 다음 날 같은 시각쯤 확인: `net._http_response` 상태 코드·본문, `ops_metrics` 날짜별 호출 수(≤ 6,000), 확인한 단지 수가 늘었는지.
+
+### 운영 기록
+- 2026-12-04 10:38 KST 마이그레이션 적용, 함수 배포, cron 등록. 첫 2회 실측은 호출 1건 약 3.3초, 한 번에 약 9단지, 단지당 약 3.4호출(빈 본문 재시도 포함)이었다. 로컬 표본(2초, 2.1호출)보다 느려 backfill 을 10분 → 5분마다로 바꿨다. 하루 상한 6,000건 기준 전체 약 11일 [추정].
