@@ -3,7 +3,7 @@
  * 다음 이슈가 행을 더할 때(A1 입지 → `location` 묶음, BANB-107 용적률·건폐율 → `complex` 묶음 끝 또는 새 묶음)
  * COMPARE_GROUPS 에 묶음·행만 넣으면 화면은 그대로 그린다. 값 계산은 상세와 같은 함수를 부른다.
  *
- * 묶음 순서: 가격 → 살 각 → 단지 → 전세 → (입지, A1) → (용적률, BANB-107). 승자 표시는 하지 않는다(값만 나란히).
+ * 묶음 순서: 가격 → 살 각 → 단지(끝에 용적률·건폐율, BANB-107) → 전세 → (입지, A1). 승자 표시는 하지 않는다(값만 나란히).
  * 값이 없으면 value = null → 화면이 `—`(U+2014).
  */
 import { computeNeed, displayBalance, displayNeed, isProfileReady, type BuyerProfile } from '../calc/engine'
@@ -17,6 +17,7 @@ import { parkingPerHouseholdLabel } from '../map/filter'
 import { ageYears, pyeongOf } from '../map/summary'
 import { formatManwon } from '../money'
 import { regulationBadges, type Regulation, type RegulationBadge } from '../regulation'
+import { ratioPercent } from '../ratio'
 import { basisM2, perPyeong, type Basis } from './chart'
 
 export const DASH = '—'
@@ -36,6 +37,9 @@ export interface ColumnComplex {
   parkingSpaces: number | null
   builder: string | null
   matchStatus: string
+  /** 용적률·건폐율 원값(건축물대장, BANB-107). 표시는 상세와 같은 정수 % 내림 */
+  floorAreaRatio: number | string | null
+  buildingCoverageRatio: number | string | null
 }
 
 export interface ColumnArea {
@@ -119,6 +123,8 @@ function needOf(col: ColumnData, ctx: RowContext) {
 }
 
 const kapt = (col: ColumnData, v: string | null): Cell => (isKaptMatched(col.complex.matchStatus) && v !== null ? { value: v } : none)
+/** 정수 % 한 칸(BANB-107 용적률·건폐율). 없으면 `—` */
+const pct = (n: number | null): Cell => (n !== null ? { value: `${n}%` } : none)
 
 export const COMPARE_GROUPS: readonly GroupDef[] = [
   {
@@ -209,6 +215,9 @@ export const COMPARE_GROUPS: readonly GroupDef[] = [
       { id: 'heating', label: '난방', cell: (col) => kapt(col, col.complex.heatingType) },
       { id: 'parking', label: '세대당 주차', cell: (col) => kapt(col, parkingPerHouseholdLabel(col.complex.parkingSpaces, col.complex.households)) },
       { id: 'builder', label: '시공사', cell: (col) => kapt(col, col.complex.builder) },
+      // BANB-107: 건축물대장 값이라 K-apt 연결과 상관없이 보인다. 조회 전·미확인은 `—`
+      { id: 'far', label: '용적률', cell: ({ complex }) => pct(ratioPercent(complex.floorAreaRatio)) },
+      { id: 'bcr', label: '건폐율', cell: ({ complex }) => pct(ratioPercent(complex.buildingCoverageRatio)) },
       {
         id: 'regulation',
         label: '규제',

@@ -63,7 +63,7 @@ export function ledgerTarget(c: {
   }
 }
 
-export function buildLedgerUrl(serviceKey: string, t: LedgerTarget, pageNo: number): string {
+export function buildLedgerUrl(serviceKey: string, t: LedgerTarget, pageNo: number, path: string = LEDGER_AREA_PATH): string {
   // 공공데이터포털 Decoding 키를 받는다고 보고 한 번만 인코딩한다(Encoding 키면 먼저 디코딩). rtms·kapt 와 같은 규칙.
   const key = /%[0-9A-Fa-f]{2}/.test(serviceKey) ? decodeURIComponent(serviceKey) : serviceKey
   const q = new URLSearchParams({
@@ -76,7 +76,7 @@ export function buildLedgerUrl(serviceKey: string, t: LedgerTarget, pageNo: numb
     numOfRows: String(LEDGER_PAGE_SIZE),
     pageNo: String(pageNo),
   })
-  return `${LEDGER_BASE}/${LEDGER_AREA_PATH}?${q.toString()}`
+  return `${LEDGER_BASE}/${path}?${q.toString()}`
 }
 
 export interface LedgerRow {
@@ -117,11 +117,19 @@ export function toCm2(area: string | null): number | null {
   return Number(i) * 100 + Number((f + '00').slice(0, 2)) + (Number(f[2] ?? '0') >= 5 ? 1 : 0)
 }
 
+/** 본문에서 태그 값 하나(첫 번째). 없으면 null */
+export function xmlTag(xml: string, name: string): string | null {
+  return tag(xml, name)
+}
+
+export type LedgerEnvelope = { ok: true; total: number; items: string[] } | { ok: false; kind: LedgerErrorKind; code: string; message: string }
+
 /**
- * 응답 본문 해석. 공공데이터포털 게이트웨이 오류(OpenAPI_ServiceResponse)와 빈 본문도 분류한다.
- *   빈 본문·HTML·04/05/01 → transient(다시 보내면 됨) / 22 → quota(오늘 멈춤) / 20·30·31·32 → auth / 그 밖 → fatal
+ * 응답 본문의 공통 부분 해석(전유공용면적·총괄표제부·표제부 공통). 공공데이터포털 게이트웨이 오류(OpenAPI_ServiceResponse)와
+ * 빈 본문도 분류한다.
+ *   빈 본문·HTML·04/05/01 → transient(다시 보내면 됨) / 22·429 → quota(오늘 멈춤) / 20·30·31·32 → auth / 그 밖 → fatal
  */
-export function parseLedgerXml(body: string, httpStatus = 200): LedgerPage {
+export function parseLedgerEnvelope(body: string, httpStatus = 200): LedgerEnvelope {
   const text = body.trim()
   if (httpStatus >= 500 || text === '' || !text.startsWith('<')) {
     return { ok: false, kind: 'transient', code: `http_${httpStatus}`, message: text === '' ? 'empty body' : 'not xml' }
@@ -142,10 +150,18 @@ export function parseLedgerXml(body: string, httpStatus = 200): LedgerPage {
     return { ok: false, kind, code, message: msg }
   }
   const total = Number(tag(text, 'totalCount') ?? '0') || 0
-  const rows: LedgerRow[] = []
+  const items: string[] = []
   const itemRe = /<item>([\s\S]*?)<\/item>/g
-  for (let m = itemRe.exec(text); m !== null; m = itemRe.exec(text)) {
-    const it = m[1]
+  for (let m = itemRe.exec(text); m !== null; m = itemRe.exec(text)) items.push(m[1])
+  return { ok: true, total, items }
+}
+
+/** 전유공용면적 응답 해석 */
+export function parseLedgerXml(body: string, httpStatus = 200): LedgerPage {
+  const env = parseLedgerEnvelope(body, httpStatus)
+  if (!env.ok) return env
+  const rows: LedgerRow[] = []
+  for (const it of env.items) {
     const area = toCm2(tag(it, 'area'))
     const pk = tag(it, 'mgmBldrgstPk')
     if (area === null || !pk) continue
@@ -158,7 +174,7 @@ export function parseLedgerXml(body: string, httpStatus = 200): LedgerPage {
       areaCm2: area,
     })
   }
-  return { ok: true, total, rows }
+  return { ok: true, total: env.total, rows }
 }
 
 /** 주거용 전유 판정(근린생활시설 호실 등은 뺀다) */

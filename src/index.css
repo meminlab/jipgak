@@ -371,6 +371,9 @@ p.usage-note:only-child, .screen > .usage-note { padding: var(--s4) 0 var(--s6);
 .kvlist dd { text-align: right; font-weight: 600; }
 .kvlist dd.none { color: var(--ink-400); font-weight: 500; }
 .info-src { padding: 0 2px; }
+/* 용적률·건폐율(BANB-107): 낱말 중간에서 끊기지 않게, K-apt 미연결 카드에서는 빈 상태 아래 한 줄 */
+.kvlist dd.ratio { word-break: keep-all; }
+.kvlist.info-extra { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--ink-100); }
 .areatabs { display: flex; flex: 1; min-width: 0; gap: 6px; overflow-x: auto; padding-left: 16px; scrollbar-width: none; }
 .areatabs::-webkit-scrollbar { display: none; }
 .areatab { flex: none; min-height: 52px; border-radius: var(--r-sm); border: 1px solid var(--ink-200); background: var(--surface); padding: 8px 12px; text-align: left; }
