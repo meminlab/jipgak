@@ -765,7 +765,8 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
           todayYear={todayYear}
           onClose={() => setSelectedId(null)}
           onOpenConditions={onOpenConditions}
-          onOpenDetail={() => onOpenDetail(selected.complex.id, selected.rep?.id ?? null)}
+          // 요약 시트에는 평형을 바꾸는 곳이 없어 시트 평형은 기본값 — 상세가 거래 최다 평형을 고른다(BANB-124)
+          onOpenDetail={() => onOpenDetail(selected.complex.id, null)}
           regulation={regulation}
           today={regToday}
           place={placeOf.get(selected.complex.sigunguCode) ?? null}

@@ -5,6 +5,7 @@
 import type { Session } from '@supabase/supabase-js'
 import { AUTH_ERROR_MESSAGES, classifyAuthError, signUpOutcome, type AuthErrorKind, type SignUpOutcome } from './authForm'
 import type { PolicyRuleRow } from './calc/policy'
+import type { ComplexTrade } from './detail/complexFlow'
 import type { RentStats } from './detail/rent'
 import type { AreaNote, ListItem } from './list/rows'
 import type { Bounds, SigunguRow } from './map/regions'
@@ -559,6 +560,35 @@ export async function fetchAreaTrades(areaTypeId: number, signal?: AbortSignal):
         isCancelled: t.is_cancelled ?? false,
         dong: t.dong,
       })
+    }
+    if (data.length < PAGE) return rows
+  }
+}
+
+/**
+ * 단지 모든 평형의 7년 유효 거래(해제 제외) — 평형·계약일·가격만(BANB-124).
+ * 기본 평형(거래 최다)과 `단지 전체` 평당가 차트에 쓴다. 공공 API 호출 없음(DB 읽기만).
+ */
+export async function fetchComplexTrades(areaTypeIds: readonly number[], signal?: AbortSignal): Promise<ComplexTrade[]> {
+  const rows: ComplexTrade[] = []
+  if (areaTypeIds.length === 0) return rows
+  for (let from = 0; ; from += PAGE) {
+    // 정렬 키가 같은 행은 고른 칸(평형·날짜·가격)이 같아 페이지 경계에서 순서가 바뀌어도 결과가 같다
+    let q = db()
+      .from('trades_7y')
+      .select('area_type_id, contract_date, price')
+      .in('area_type_id', [...areaTypeIds])
+      .eq('is_cancelled', false)
+      .order('area_type_id')
+      .order('contract_date')
+      .order('price')
+      .range(from, from + PAGE - 1)
+    if (signal) q = q.abortSignal(signal)
+    const { data, error } = await q
+    if (error) throw new RepoError(error.message)
+    for (const t of data) {
+      if (t.area_type_id === null || t.contract_date === null || t.price === null) continue
+      rows.push({ areaTypeId: t.area_type_id, date: t.contract_date, price: t.price })
     }
     if (data.length < PAGE) return rows
   }

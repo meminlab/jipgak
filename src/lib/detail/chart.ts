@@ -16,8 +16,9 @@ export interface ChartPoint {
   partial: boolean
 }
 
-export type ValueKind = 'mean' | 'median'
-export const VALUE_WORD: Record<ValueKind, string> = { mean: '평균', median: '중앙값' }
+/** 선 값 종류: 월별 평균 / 장기 중앙값 / 단지 전체 월 평당가 평균(BANB-124) */
+export type ValueKind = 'mean' | 'median' | 'pyeongMean'
+export const VALUE_WORD: Record<ValueKind, string> = { mean: '평균', median: '중앙값', pyeongMean: '평균 평당가' }
 
 export interface LinePlan {
   /** 완료 구간 거래 점들(실선으로 이음, 빈 구간 건넘). 2개 이상일 때만 선이 된다 */
@@ -48,12 +49,18 @@ export interface Bubble {
   range: string | null
 }
 
-/** 말풍선 문구(R2-3~5, D4, D6 Q1·Q4) */
+/**
+ * 말풍선 문구(R2-3~5, D4, D6 Q1·Q4). 단지 전체 평당가(BANB-124)는 명세 형식 `2025.03 평균 평당가 3,250만원 · 12건`
+ * (둘째 줄 범위도 `만원`).
+ */
 export function bubbleText(p: ChartPoint, kind: ValueKind, partialText: string): Bubble {
   const partial = p.partial ? partialText : null
   if (p.value === null) return { main: `${p.label} 거래 없음`, partial, range: null }
-  const range = p.count >= 2 && p.min !== null && p.max !== null && p.min !== p.max ? `${formatManwon(p.min)} ~ ${formatManwon(p.max)}` : null
-  return { main: `${p.label} ${VALUE_WORD[kind]} ${formatManwon(p.value)} (${p.count}건)`, partial, range }
+  const pp = kind === 'pyeongMean'
+  const fmt = (v: number) => (pp ? `${formatManwon(v)}원` : formatManwon(v))
+  const range = p.count >= 2 && p.min !== null && p.max !== null && p.min !== p.max ? `${fmt(p.min)} ~ ${fmt(p.max)}` : null
+  const main = pp ? `${p.label} ${VALUE_WORD[kind]} ${fmt(p.value)} · ${p.count}건` : `${p.label} ${VALUE_WORD[kind]} ${fmt(p.value)} (${p.count}건)`
+  return { main, partial, range }
 }
 
 /** 말풍선 글을 한 문장으로(숨긴 aria-live 영역용, 화면 말풍선과 같은 글) */

@@ -166,3 +166,16 @@ describe('말풍선 위치·손가락 판정', () => {
     expect(dragAxis(3, -12)).toBe('y')
   })
 })
+
+describe('단지 전체 평당가 말풍선 (BANB-124, QA W-14)', () => {
+  it('`2025.03 평균 평당가 3,250만원 · 12건`, 범위도 만원', () => {
+    const b = bubbleText({ label: '2025.03', count: 12, min: 3000, max: 3500, value: 3250, partial: false }, 'pyeongMean', '집계 중')
+    expect(b).toEqual({ main: '2025.03 평균 평당가 3,250만원 · 12건', partial: null, range: '3,000만원 ~ 3,500만원' })
+  })
+  it('집계 중·거래 없음', () => {
+    expect(bubbleSpeech(bubbleText({ label: '2026.11', count: 1, min: 4779, max: 4779, value: 4779, partial: true }, 'pyeongMean', '집계 중'))).toBe(
+      '2026.11 평균 평당가 4,779만원 · 1건 · 집계 중',
+    )
+    expect(bubbleText({ label: '2026.10', count: 0, min: null, max: null, value: null, partial: false }, 'pyeongMean', '집계 중').main).toBe('2026.10 거래 없음')
+  })
+})
