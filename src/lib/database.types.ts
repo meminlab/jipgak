@@ -23,7 +23,27 @@ export type Database = {
           }
         },"public": {
           Tables: {
-            "area_type_halves": {
+            "area_market_metrics": {
+                  Row: {
+                    "area_type_id": number,"complex_turnover": number | null,"computed_at": string,"current_price": number | null,"defense_ratio": number | null,"peak_price": number | null,"valid_trades_12m": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "area_type_id": number,"complex_turnover"?: number | null,"computed_at"?: string,"current_price"?: number | null,"defense_ratio"?: number | null,"peak_price"?: number | null,"valid_trades_12m"?: number
+                  }
+                  Update: {
+                    "area_type_id"?: number,"complex_turnover"?: number | null,"computed_at"?: string,"current_price"?: number | null,"defense_ratio"?: number | null,"peak_price"?: number | null,"valid_trades_12m"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "area_market_metrics_area_type_id_fkey"
+      columns: ["area_type_id"]
+isOneToOne: true
+      referencedRelation: "area_types"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"area_type_halves": {
                   Row: {
                     "area_type_id": number,"stats": (number)[]
                   }
@@ -339,6 +359,20 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"user_preferences": {
+                  Row: {
+                    "commuters": NonNullable<Json>,"excluded_complex_ids": (number)[],"filters": NonNullable<Json>,"preferences": NonNullable<Json>,"updated_at": string,"user_id": string,"version": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "commuters"?: NonNullable<Json>,"excluded_complex_ids"?: (number)[],"filters"?: NonNullable<Json>,"preferences"?: NonNullable<Json>,"updated_at"?: string,"user_id"?: string,"version"?: number
+                  }
+                  Update: {
+                    "commuters"?: NonNullable<Json>,"excluded_complex_ids"?: (number)[],"filters"?: NonNullable<Json>,"preferences"?: NonNullable<Json>,"updated_at"?: string,"user_id"?: string,"version"?: number
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"user_profile": {
                   Row: {
                     "annual_income": number | null,"created_at": string,"existing_annual_debt": number,"house_count": number,"include_moving_cost": boolean,"interest_rate": number | null,"is_first_time_buyer": boolean,"lender_type": string,"loan_term_years": number,"moving_cost": number,"repayment_type": string,"seed_money": number | null,"updated_at": string,"user_id": string
@@ -458,11 +492,35 @@ isOneToOne: false
 "rebuild_area_type_halves":
 { Args: { "p_today"?: string }; Returns: Json
                            },
+"recommend_commuters_ok":
+{ Args: { "p": Json }; Returns: boolean
+                           },
+"recommend_complexes":
+{ Args: { "p_buckets"?: (string)[],"p_budget"?: Json,"p_commuters"?: Json,"p_excluded"?: (number)[],"p_prefs"?: (string)[],"p_regions"?: (string)[] }; Returns: Json
+                           },
+"recommend_filters_ok":
+{ Args: { "p": Json }; Returns: boolean
+                           },
+"recommend_outlier_ok":
+{ Args: { "p_median": number,"p_pct": number,"p_price": number }; Returns: boolean
+                           },
+"recommend_preferences_ok":
+{ Args: { "p": Json }; Returns: boolean
+                           },
+"recommend_scoring":
+{ Args: { "p_today": string }; Returns: Json
+                           },
+"recommend_work_ok":
+{ Args: { "w": Json }; Returns: boolean
+                           },
 "record_ratio_errors":
 { Args: { "p_ids": (number)[],"p_today": string }; Returns: number
                            },
 "refresh_6m_window":
 { Args: { "p_today"?: string }; Returns: number
+                           },
+"refresh_area_market_metrics":
+{ Args: { "p_today"?: string }; Returns: Json
                            },
 "refresh_area_type_halves":
 { Args: { "p_area_type_ids": (number)[],"p_today"?: string }; Returns: number
