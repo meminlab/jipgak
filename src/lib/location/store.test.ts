@@ -1,0 +1,97 @@
+/** 상가정보·대규모점포 규칙 (BANB-114, QA LF-04~07) */
+import { describe, expect, it } from 'vitest'
+import { countWithin, distanceM } from './geo'
+import { isOpenMart, martDisplayName, medianOf, roadAddressKey, storeDedupKey, storeKind } from './store'
+
+describe('storeKind 학원·병원 업종 (QA LF-04·05)', () => {
+  it('학원 = 입시·교과학원(P10501) + 외국어학원(P10615)', () => {
+    expect(storeKind('교육', '일반 교육', 'P10501')).toBe('academy')
+    expect(storeKind('교육', '기타 교육', 'P10615')).toBe('academy')
+  })
+  it('예체능·컴퓨터·자격 학원은 빠짐', () => {
+    for (const code of ['P10609', 'P10611', 'P10601', 'P10603', 'P10627', 'P10617', 'P10625']) expect(storeKind('교육', '기타 교육', code)).toBeNull()
+  })
+  it('병원·의원 = 보건의료 중분류 병원·의원(치과·한의원 포함), 유사 의료업은 빠짐', () => {
+    expect(storeKind('보건의료', '병원', 'Q10101')).toBe('hospital')
+    expect(storeKind('보건의료', '의원', 'Q10210')).toBe('hospital')
+    expect(storeKind('보건의료', '의원', 'Q10211')).toBe('hospital')
+    expect(storeKind('보건의료', '기타 보건', 'Q10402')).toBeNull()
+    expect(storeKind('소매', '의약·화장품 소매', 'G21501')).toBeNull()
+  })
+})
+
+describe('storeDedupKey 중복 (QA LF-06)', () => {
+  it('상호명 공백만 다르고 소분류·좌표(소수 6자리)가 같으면 같은 키', () => {
+    expect(storeDedupKey('코드 수학학원', 'P10501', 38.2076961, 128.5751459)).toBe(storeDedupKey('코드수학학원', 'P10501', 38.2076964, 128.5751461))
+  })
+  it('좌표나 소분류가 다르면 다른 업소', () => {
+    expect(storeDedupKey('코드수학학원', 'P10501', 38.207696, 128.575146)).not.toBe(storeDedupKey('코드수학학원', 'P10501', 38.207706, 128.575146))
+    expect(storeDedupKey('코드수학학원', 'P10501', 38.207696, 128.575146)).not.toBe(storeDedupKey('코드수학학원', 'P10615', 38.207696, 128.575146))
+  })
+})
+
+describe('1km 경계 (경계 포함)', () => {
+  const S = { lat: 37.5, lng: 127 }
+  // 위도 차 0.00899° ≈ 999.6m, 0.009° ≈ 1,000.8m
+  it('999.6m 학원은 셈, 1,000.8m 학원은 안 셈', () => {
+    expect(countWithin(S, [{ lat: 37.5 + 0.00899, lng: 127 }])).toBe(1)
+    expect(countWithin(S, [{ lat: 37.5 + 0.009, lng: 127 }])).toBe(0)
+  })
+  it('정확히 1,000m(경계)도 셈', () => {
+    const p = { lat: 37.5 + 0.00899, lng: 127 }
+    expect(countWithin(S, [p], distanceM(S, p))).toBe(1)
+  })
+})
+
+describe('isOpenMart 대형마트 (QA LF-07)', () => {
+  const base = { 사업장명: '홈플러스 월곡점', 업태구분명: '대형마트', 영업상태명: '영업/정상', 상세영업상태명: '정상영업', 점포구분명: '대규모점포' }
+  it('영업 중 대형마트', () => {
+    expect(isOpenMart(base)).toBe(true)
+    expect(isOpenMart({ ...base, 점포구분명: '' })).toBe(true)
+  })
+  it('폐업·휴업·직권취소·영업개시전 제외', () => {
+    expect(isOpenMart({ ...base, 영업상태명: '폐업', 상세영업상태명: '폐업처리' })).toBe(false)
+    expect(isOpenMart({ ...base, 영업상태명: '휴업', 상세영업상태명: '휴업처리' })).toBe(false)
+    expect(isOpenMart({ ...base, 영업상태명: '취소/말소/만료/정지/중지' })).toBe(false)
+    expect(isOpenMart({ ...base, 상세영업상태명: '영업개시전' })).toBe(false)
+  })
+  it('백화점·쇼핑센터·복합쇼핑몰 제외', () => {
+    for (const t of ['백화점', '쇼핑센터', '복합쇼핑몰', '그 밖의 대규모점포', '구분없음']) expect(isOpenMart({ ...base, 업태구분명: t })).toBe(false)
+  })
+  it('준대규모점포(SSM)·이름이 시장·상가인 옛 등록 제외', () => {
+    expect(isOpenMart({ ...base, 사업장명: '노브랜드 삼척중앙시장점', 점포구분명: '준대규모점포' })).toBe(false)
+    expect(isOpenMart({ ...base, 사업장명: '해동시장' })).toBe(false)
+    expect(isOpenMart({ ...base, 사업장명: '현대상가' })).toBe(false)
+  })
+})
+
+describe('martDisplayName', () => {
+  it.each([
+    ['롯데쇼핑(주)롯데마트 제타플렉스 서울역점', '롯데마트 제타플렉스 서울역점'],
+    ['(주)이마트 마포점', '이마트 마포점'],
+    ['주식회사 이마트 묵동점', '이마트 묵동점'],
+    ['신세계 이마트 창원점', '이마트 창원점'],
+    ['홈플러스(주)월드컵점', '홈플러스 월드컵점'],
+    ['홈플러스 주식회사(계룡점)', '홈플러스 계룡점'],
+    ['코스트코홀세일 상봉점', '코스트코홀세일 상봉점'],
+  ])('%s → %s', (raw, want) => {
+    expect(martDisplayName(raw)).toBe(want)
+  })
+})
+
+describe('roadAddressKey · medianOf (좌표 없는 마트 채우기)', () => {
+  it('괄호·쉼표 뒤를 떼고 공백 제거', () => {
+    expect(roadAddressKey('서울특별시 마포구 양화로 45 (서교동, 메세나폴리스)')).toBe('서울특별시마포구양화로45')
+    expect(roadAddressKey('인천광역시 검단구 원당대로 581, 롯데마트 (마전동)')).toBe('인천광역시검단구원당대로581')
+  })
+  it('시도 없는 주소·건물번호 없는 주소는 null', () => {
+    expect(roadAddressKey('효행로  278')).toBeNull()
+    expect(roadAddressKey('')).toBeNull()
+    expect(roadAddressKey('대구광역시 동구 각산동 호')).toBeNull()
+  })
+  it('중앙값', () => {
+    expect(medianOf([3, 1, 2])).toBe(2)
+    expect(medianOf([1, 2, 3, 4])).toBe(2.5)
+    expect(medianOf([])).toBeNull()
+  })
+})

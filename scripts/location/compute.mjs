@@ -1,17 +1,22 @@
 #!/usr/bin/env node
-// 입지 지표 계산(BANB-113 A1a): 공공데이터 파일 → 단지별 가장 가까운 역·초·중학교·공원, 1km 안 역 수 → complex_location_metrics.
+// 입지 지표 계산(BANB-113 A1a · BANB-114 A1b): 공공데이터 파일 → 단지별 가장 가까운 역·초·중학교·공원·대형마트,
+// 1km 안 역·학원·병원·의원 수 → complex_location_metrics.
 // 사용법·출처·주기는 docs/ops-location.md. 원본 시설 목록은 DB에 넣지 않고, 받은 파일은 .cache/location/ 에만 둔다(커밋 안 함).
 //
-//   JIPGAK_DB_URL=postgresql://… node scripts/location/compute.mjs [--dry-run] [--refresh] [--groups station,school,park]
+//   JIPGAK_DB_URL=postgresql://… node scripts/location/compute.mjs [--dry-run] [--refresh] [--groups station,school,park,store,mart]
 //
-// - 파일 다운로드는 공공데이터포털·철도산업정보센터 파일 받기라 API 키·일일 한도와 무관하다(API 호출 0건).
+// - 파일 다운로드는 공공데이터포털·철도산업정보센터·지방행정 인허가(file.localdata.go.kr) 파일 받기라 API 키·일일 한도와 무관하다(API 호출 0건).
 // - 계산 규칙은 src/lib/location/geo.ts(앱과 같은 함수). 거리는 m 정수 반올림해 저장한다.
-// - 저장은 save_location_metrics(p_groups 묶음 칸만 덮어씀) — 다시 돌려도 단지당 1행, A1b 칸은 지워지지 않는다.
+// - 저장은 save_location_metrics(p_groups 묶음 칸만 덮어씀) — 다시 돌려도 단지당 1행, 고르지 않은 묶음 칸은 지워지지 않는다.
+// - 상가정보·대규모점포 규칙은 src/lib/location/store.ts, 대규모점포 좌표 변환(EPSG:5174 → WGS84)은 src/lib/location/tm.ts.
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
+import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { createInterface } from 'node:readline'
 import { readFirstSheet } from './xlsx.mjs'
-import { groupStations, nearestWithin, stationMetrics, validPoint } from '../../src/lib/location/geo.ts'
+import { countWithin, groupStations, nearestWithin, stationMetrics, validPoint } from '../../src/lib/location/geo.ts'
+import { isOpenMart, martDisplayName, medianOf, roadAddressKey, storeDedupKey, storeKind } from '../../src/lib/location/store.ts'
+import { epsg5174ToWgs84 } from '../../src/lib/location/tm.ts'
 
 const args = process.argv.slice(2)
 const flag = (name) => args.includes(`--${name}`)
@@ -21,10 +26,11 @@ const opt = (name, def) => {
 }
 const DRY = flag('dry-run')
 const REFRESH = flag('refresh')
-const GROUPS = opt('groups', 'station,school,park').split(',').map((s) => s.trim()).filter(Boolean)
+const ALL_GROUPS = ['station', 'school', 'park', 'store', 'mart']
+const GROUPS = opt('groups', ALL_GROUPS.join(',')).split(',').map((s) => s.trim()).filter(Boolean)
 const CACHE = resolve(opt('cache', '.cache/location'))
 const CHUNK = 1000
-for (const g of GROUPS) if (!['station', 'school', 'park'].includes(g)) throw new Error(`--groups: ${g} 는 A1a 묶음이 아니에요(station·school·park)`)
+for (const g of GROUPS) if (!ALL_GROUPS.includes(g)) throw new Error(`--groups: ${g} 는 없는 묶음이에요(${ALL_GROUPS.join('·')})`)
 
 const UA = { 'User-Agent': 'Mozilla/5.0 (jipgak location metrics)' }
 const PARK_MIN_M2 = 10_000
@@ -47,6 +53,10 @@ const SOURCES = {
   },
   school: { file: 'schools.json', stdPk: '15021148' }, // 전국초중등학교위치표준데이터
   park: { file: 'parks.json', stdPk: '15012890' }, // 전국도시공원정보표준데이터
+  // 소상공인시장진흥공단 상가(상권)정보(15083033): 분기 ZIP(시도별 UTF-8 CSV 17개, 약 350MB → 풀면 1.5GB)
+  store: { file: 'store', filePk: '15083033', custom: true },
+  // 행정안전부 생활_대규모점포(포털 15045013 → 지방행정 인허가 파일 받기, CSV cp949, 좌표 EPSG:5174)
+  mart: { file: 'marts.csv', custom: true },
 }
 
 async function getBuffer(url) {
@@ -72,12 +82,57 @@ async function downloadStandard(pk) {
   return rows
 }
 
+/**
+ * 공공데이터포털 파일데이터 받기(포털 화면의 [다운로드] 버튼과 같은 경로): 상세 화면에서 최신 파일 id → 파일 정보 → 한도 확인 → 받기.
+ * 돌려주는 dataNm 끝 `_YYYYMMDD`가 원본 기준일이다(예: 소상공인시장진흥공단_상가(상권)정보_20260930).
+ */
+async function downloadPortalFile(pk, dest) {
+  const page = (await getBuffer(`https://www.data.go.kr/data/${pk}/fileData.do`)).toString('utf8')
+  const detail = new RegExp(`fn_fileDataDown\\('${pk}',\\s*'(uddi:[^']+)'`).exec(page)?.[1]
+  if (!detail) throw new Error(`포털 ${pk}: 파일 id를 찾지 못했어요(화면 형식이 바뀌었는지 확인)`)
+  const form = (o) => ({ method: 'POST', headers: { ...UA, 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(o) })
+  const info = await (await fetch('https://www.data.go.kr/tcs/dss/selectFileDataDownload.do', form({ publicDataPk: pk, publicDataDetailPk: detail, publicDataTyCode: 'PR0051', fileDetailSn: '1' }))).json()
+  if (!info.status || !info.atchFileId) throw new Error(`포털 ${pk}: 파일 정보를 받지 못했어요`)
+  const limit = await (await fetch('https://www.data.go.kr/cmm/cmm/check-limit.json', form({ atchFileId: info.atchFileId, fileDetailSn: String(info.fileDetailSn) }))).json()
+  if (limit.needCaptcha) throw new Error(`포털 ${pk}: 다운로드 한도(보안문자)에 걸렸어요. 잠시 뒤 다시 돌리세요`)
+  writeFileSync(dest, await getBuffer(`https://www.data.go.kr/cmm/cmm/fileDownload.do?atchFileId=${info.atchFileId}&fileDetailSn=${info.fileDetailSn}`))
+  const m = /_(\d{4})(\d{2})(\d{2})$/.exec(info.dataSetFileDetailInfo?.dataNm ?? '')
+  return { dataNm: info.dataSetFileDetailInfo?.dataNm ?? null, date: m ? `${m[1]}-${m[2]}-${m[3]}` : null }
+}
+
+/** 지방행정 인허가 파일(file.localdata.go.kr). 브라우저 머리글이 없으면 403 이라 화면과 같은 머리글로 받는다 */
+const LOCALDATA_HEADERS = {
+  'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',
+  Accept: 'text/html,application/xhtml+xml,text/csv,*/*',
+  'Accept-Language': 'ko-KR,ko;q=0.9',
+  Referer: 'https://file.localdata.go.kr/file/large_scale_retail_stores/info',
+}
+async function downloadLocaldata(slug, dest) {
+  const base = 'https://file.localdata.go.kr'
+  const check = await fetch(`${base}/file/validate/download-count`, { headers: LOCALDATA_HEADERS })
+  if (check.status === 429) throw new Error('지방행정 인허가: 다운로드 횟수 제한(429). 잠시 뒤 다시 돌리세요')
+  const res = await fetch(`${base}/file/download/${slug}/info`, { headers: LOCALDATA_HEADERS })
+  if (!res.ok) throw new Error(`지방행정 인허가 다운로드 실패 ${res.status}: ${slug}`)
+  writeFileSync(dest, Buffer.from(await res.arrayBuffer()))
+}
+
 async function ensureFile(group) {
   const s = SOURCES[group]
   const path = join(CACHE, s.file)
   if (existsSync(path) && !REFRESH) return path
   console.log(`· ${group} 파일 받는 중…`)
-  if (s.url) writeFileSync(path, await getBuffer(s.url))
+  if (group === 'store') {
+    const zip = join(CACHE, 'store.zip')
+    const meta = await downloadPortalFile(s.filePk, zip)
+    if (!meta.date) throw new Error(`상가정보: 파일 이름에서 기준일을 읽지 못했어요(${meta.dataNm})`)
+    rmSync(path, { recursive: true, force: true })
+    mkdirSync(path, { recursive: true })
+    const un = spawnSync('unzip', ['-o', '-q', '-j', zip, '*.csv', '-d', path], { encoding: 'utf8' })
+    if (un.status !== 0) throw new Error(`상가정보 압축 풀기 실패: ${un.stderr}`)
+    writeFileSync(join(path, 'meta.json'), JSON.stringify(meta))
+    rmSync(zip)
+  } else if (group === 'mart') await downloadLocaldata('large_scale_retail_stores', path)
+  else if (s.url) writeFileSync(path, await getBuffer(s.url))
   else writeFileSync(path, JSON.stringify(await downloadStandard(s.stdPk)))
   return path
 }
@@ -174,6 +229,161 @@ function loadParks(path) {
   return { items: parks, date: maxDate(rows.map((r) => excelDate(r.REFERENCE_DATE))), stats: { ...stats, used: parks.length } }
 }
 
+/** CSV 한 줄 → 칸(따옴표·"" 이스케이프 처리). 따옴표가 닫히지 않으면 null(다음 줄과 이어 붙인다) */
+function splitCsvLine(line) {
+  const out = []
+  let cur = ''
+  let q = false
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]
+    if (q) {
+      if (ch === '"') {
+        if (line[i + 1] === '"') {
+          cur += '"'
+          i++
+        } else q = false
+      } else cur += ch
+    } else if (ch === '"') q = true
+    else if (ch === ',') {
+      out.push(cur)
+      cur = ''
+    } else cur += ch
+  }
+  if (q) return null
+  out.push(cur)
+  return out
+}
+
+/** CSV 줄 읽기(머리글 → 객체). 줄 안 줄바꿈은 이어 붙인다 */
+async function* csvRows(lines) {
+  let head = null
+  let pending = ''
+  for await (const raw of lines) {
+    const line = pending ? `${pending}\n${raw}` : raw
+    const cells = splitCsvLine(line)
+    if (!cells) {
+      pending = line
+      continue
+    }
+    pending = ''
+    if (!head) {
+      head = cells.map((h) => h.replace(/^\uFEFF/, '').trim())
+      continue
+    }
+    if (cells.length === 1 && cells[0] === '') continue
+    yield { head, cells }
+  }
+}
+
+const need = (head, names, what) => {
+  const idx = Object.fromEntries(names.map((n) => [n, head.indexOf(n)]))
+  const miss = names.filter((n) => idx[n] < 0)
+  if (miss.length) throw new Error(`${what}: '${miss.join("', '")}' 칸이 없어요 (${head.join(', ')})`)
+  return idx
+}
+
+const STORE_COLS = ['상호명', '상권업종대분류명', '상권업종중분류명', '상권업종소분류코드', '상권업종소분류명', '도로명주소', '경도', '위도']
+
+/**
+ * 상가정보 CSV(시도별) → 학원·병원·의원 좌표(중복 제거) + 마트 좌표 채우기용 도로명주소 좌표.
+ * wantAddrs: 좌표 없는 마트의 도로명주소 키 — 같은 주소 업소들의 좌표를 모은다.
+ */
+async function loadStore(dir, wantAddrs) {
+  const files = readdirSync(dir).filter((f) => f.endsWith('.csv')).sort()
+  if (files.length === 0) throw new Error(`상가정보: ${dir} 에 CSV 가 없어요(--refresh 로 다시 받기)`)
+  const meta = JSON.parse(readFileSync(join(dir, 'meta.json'), 'utf8'))
+  const stats = { files: files.length, rows: 0, academyRows: 0, hospitalRows: 0, badCoord: 0, duplicate: 0 }
+  const seen = new Set()
+  const academies = []
+  const hospitals = []
+  const subcats = {}
+  const addrCoords = new Map()
+  for (const f of files) {
+    const lines = createInterface({ input: createReadStream(join(dir, f), { encoding: 'utf8' }), crlfDelay: Infinity })
+    let idx = null
+    for await (const { head, cells } of csvRows(lines)) {
+      idx ??= need(head, STORE_COLS, `상가정보 ${f}`)
+      stats.rows++
+      const addrKey = wantAddrs.size ? roadAddressKey(cells[idx['도로명주소']] ?? '') : null
+      const kind = storeKind(cells[idx['상권업종대분류명']] ?? '', cells[idx['상권업종중분류명']] ?? '', cells[idx['상권업종소분류코드']] ?? '')
+      if (!kind && !(addrKey && wantAddrs.has(addrKey))) continue
+      const p = validPoint(cells[idx['위도']], cells[idx['경도']])
+      if (addrKey && wantAddrs.has(addrKey) && p) {
+        if (!addrCoords.has(addrKey)) addrCoords.set(addrKey, { lats: [], lngs: [] })
+        addrCoords.get(addrKey).lats.push(p.lat)
+        addrCoords.get(addrKey).lngs.push(p.lng)
+      }
+      if (!kind) continue
+      stats[kind === 'academy' ? 'academyRows' : 'hospitalRows']++
+      const sub = `${cells[idx['상권업종소분류코드']]} ${cells[idx['상권업종소분류명']]}`
+      subcats[sub] = (subcats[sub] ?? 0) + 1
+      if (!p) {
+        stats.badCoord++
+        continue
+      }
+      const key = storeDedupKey(cells[idx['상호명']] ?? '', cells[idx['상권업종소분류코드']] ?? '', p.lat, p.lng)
+      if (seen.has(key)) {
+        stats.duplicate++
+        continue
+      }
+      seen.add(key)
+      ;(kind === 'academy' ? academies : hospitals).push(p)
+    }
+  }
+  return { academies, hospitals, addrCoords, date: meta.date, stats: { ...stats, academies: academies.length, hospitals: hospitals.length, subcats } }
+}
+
+const MART_COLS = ['사업장명', '업태구분명', '영업상태명', '상세영업상태명', '점포구분명', '좌표정보(X)', '좌표정보(Y)', '도로명주소', '데이터갱신시점']
+
+/** 대규모점포 CSV(cp949) → 영업 중 대형마트 목록. 좌표 없는 행은 도로명주소 키를 돌려주고, 나중에 상가정보 좌표로 채운다 */
+async function loadMartsRaw(path) {
+  const text = new TextDecoder('euc-kr').decode(readFileSync(path))
+  const stats = { rows: 0, open: 0, converted: 0, noCoord: 0, badCoord: 0 }
+  const items = []
+  const missing = []
+  const dates = []
+  let idx = null
+  for await (const { head, cells } of csvRows(text.split(/\r?\n/))) {
+    idx ??= need(head, MART_COLS, '대규모점포')
+    stats.rows++
+    const r = Object.fromEntries(MART_COLS.map((c) => [c, cells[idx[c]] ?? '']))
+    dates.push(excelDate(r['데이터갱신시점']))
+    if (!isOpenMart(r)) continue
+    stats.open++
+    const name = martDisplayName(r['사업장명'])
+    const x = r['좌표정보(X)'].trim()
+    const y = r['좌표정보(Y)'].trim()
+    if (x === '' || y === '') {
+      stats.noCoord++
+      missing.push({ name, addrKey: roadAddressKey(r['도로명주소']) })
+      continue
+    }
+    const w = epsg5174ToWgs84(Number(x), Number(y))
+    const p = w && validPoint(w.lat, w.lng)
+    if (!p) {
+      stats.badCoord++
+      continue
+    }
+    stats.converted++
+    items.push({ name, ...p })
+  }
+  return { items, missing, date: maxDate(dates), stats }
+}
+
+/** 좌표 없는 마트를 상가정보의 같은 도로명주소 업소 좌표(중앙값)로 채운다 */
+function fillMarts(raw, addrCoords) {
+  let filled = 0
+  for (const m of raw.missing) {
+    const c = m.addrKey ? addrCoords.get(m.addrKey) : null
+    if (!c) continue
+    const p = validPoint(medianOf(c.lats), medianOf(c.lngs))
+    if (!p) continue
+    raw.items.push({ name: m.name, ...p })
+    filled++
+  }
+  return { items: raw.items, date: raw.date, stats: { ...raw.stats, filledByAddress: filled, skippedNoCoord: raw.missing.length - filled, used: raw.items.length } }
+}
+
 // ---------------------------------------------------------------------------
 // 3. DB (supabase CLI 로 원격 SQL — 접속 정보는 출력하지 않는다)
 // ---------------------------------------------------------------------------
@@ -216,6 +426,15 @@ function computeRow(c, data) {
     row.park_name = p ? p.item.name : null
     row.park_distance_m = p ? round(p.distance) : null
   }
+  if (data.store) {
+    row.academies_1km = countWithin(from, data.store.academies)
+    row.hospitals_1km = countWithin(from, data.store.hospitals)
+  }
+  if (data.mart) {
+    const m = nearestWithin(from, data.mart.items)
+    row.mart_name = m ? m.item.name : null
+    row.mart_distance_m = m ? round(m.distance) : null
+  }
   return row
 }
 
@@ -232,6 +451,14 @@ async function main() {
   if (GROUPS.includes('station')) data.station = loadStations(await ensureFile('station'))
   if (GROUPS.includes('school')) data.school = loadSchools(await ensureFile('school'))
   if (GROUPS.includes('park')) data.park = loadParks(await ensureFile('park'))
+  // 마트 좌표 채우기에 상가정보가 필요해서 마트만 골라도 상가정보 파일을 읽는다(저장은 고른 묶음만)
+  const martRaw = GROUPS.includes('mart') ? await loadMartsRaw(await ensureFile('mart')) : null
+  if (GROUPS.includes('store') || martRaw) {
+    const wantAddrs = new Set((martRaw?.missing ?? []).map((m) => m.addrKey).filter(Boolean))
+    const store = await loadStore(await ensureFile('store'), wantAddrs)
+    if (GROUPS.includes('store')) data.store = store
+    if (martRaw) data.mart = fillMarts(martRaw, store.addrCoords)
+  }
   for (const g of GROUPS) {
     if (!data[g].date) throw new Error(`${g}: 원본 기준일을 읽지 못했어요`)
     dates[g] = data[g].date
@@ -258,6 +485,18 @@ async function main() {
   if (data.park) {
     summary.parkNone = pct(rows.filter((r) => r.park_name === null).length, rows.length)
     summary.parkMedianM = median(rows.map((r) => r.park_distance_m))
+  }
+  if (data.store) {
+    summary.academiesMedian = median(rows.map((r) => r.academies_1km))
+    summary.academiesZero = pct(rows.filter((r) => r.academies_1km === 0).length, rows.length)
+    summary.academiesMax = Math.max(...rows.map((r) => r.academies_1km))
+    summary.hospitalsMedian = median(rows.map((r) => r.hospitals_1km))
+    summary.hospitalsZero = pct(rows.filter((r) => r.hospitals_1km === 0).length, rows.length)
+    summary.hospitalsMax = Math.max(...rows.map((r) => r.hospitals_1km))
+  }
+  if (data.mart) {
+    summary.martNone = pct(rows.filter((r) => r.mart_name === null).length, rows.length)
+    summary.martMedianM = median(rows.map((r) => r.mart_distance_m))
   }
   console.log('· 계산 요약', JSON.stringify(summary))
   writeFileSync(join(CACHE, 'last-run.json'), JSON.stringify({ at: new Date().toISOString(), groups: GROUPS, summary }, null, 2))

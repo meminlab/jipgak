@@ -1,5 +1,5 @@
 /**
- * 입지 묶음 표시(BANB-113 A1a) — 순수 함수. 단지 상세 `입지` 카드와 비교 표 `입지` 행이 같은 값을 쓴다.
+ * 입지 묶음 표시(BANB-113 A1a · BANB-114 A1b) — 순수 함수. 단지 상세 `입지` 카드와 비교 표 `입지` 행이 같은 값을 쓴다.
  *
  * 상태(QA LN, 명세 보충 Q9)
  *   ready    = complex_location_metrics 행 있음
@@ -186,8 +186,15 @@ const SOURCE_NAMES: Record<SourceGroup, string> = {
   mart: '대규모점포 인허가(행정안전부)',
 }
 
-/** 출처·기준일 줄: `도시철도역사정보(국가철도공단) 2026-06-18 · … · 공공데이터포털` */
+/**
+ * 이용허락 문구(QA LU-03, BANB-114). 다섯 원본 모두 공공누리 유형이 붙지 않은 공공데이터다.
+ * 역·상가정보·대규모점포는 포털 표기 `이용허락범위 제한 없음`, 학교·공원(표준데이터)은 포털에 표기가 없다
+ * (포털 정책: 공공누리는 저작물이 포함된 데이터에만 붙임) — docs/ops-location.md.
+ */
+export const LICENSE_TEXT = '공공데이터포털(이용허락범위 제한 없음)'
+
+/** 출처·기준일 줄: `도시철도역사정보(국가철도공단) 2026-06-18 · … · 공공데이터포털(이용허락범위 제한 없음)` */
 export function locationSourceText(loc: LocationMetrics): string {
   const parts = GROUPS.filter((g) => has(loc, g)).map((g) => `${SOURCE_NAMES[g]} ${loc.sourceDates[g]}`)
-  return `${parts.join(' · ')} · 공공데이터포털`
+  return `${parts.join(' · ')} · ${LICENSE_TEXT}`
 }
