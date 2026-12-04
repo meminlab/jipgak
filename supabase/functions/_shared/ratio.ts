@@ -129,8 +129,14 @@ export function needsTitle(recap: readonly RatioRow[]): boolean {
  * @param recap 총괄표제부 행(0건이면 빈 배열)
  * @param title 표제부 행. 부르지 않았으면 null(규칙 1로 두 값이 모두 정해졌을 때)
  * @param titleTotal 표제부 totalCount(0건 판정용). 부르지 않았으면 무시
+ * @param titleIncomplete 표제부를 끝까지 받지 못했는지(주건축물 수를 다 세지 못함)
  */
-export function decideRatios(recap: readonly RatioRow[], title: readonly RatioRow[] | null, titleTotal = 0): RatioDecision {
+export function decideRatios(
+  recap: readonly RatioRow[],
+  title: readonly RatioRow[] | null,
+  titleTotal = 0,
+  titleIncomplete = false,
+): RatioDecision {
   let oorRecap = 0
   let oorTitle = 0
   const mains = (title ?? []).filter((r) => r.main === true)
@@ -148,7 +154,8 @@ export function decideRatios(recap: readonly RatioRow[], title: readonly RatioRo
       source: r1.oor > 0 ? 'out_of_range' : fallback,
     })
     if (title === null) return unknown('no_value') // 부르지 않음(호출부 실수 방지용, 보통 오지 않음)
-    if (mains.length >= 2) return { value: null, source: 'multi_main' }
+    // 표제부를 끝까지 못 받았으면(TITLE_MAX_PAGES 넘는 지번) 주건축물이 1동인지 알 수 없다 → 2동 이상과 같이 미확인(규칙 3, QA 경미 1)
+    if (mains.length >= 2 || titleIncomplete) return { value: null, source: 'multi_main' }
     if (mains.length === 0) return unknown(recap.length === 0 && titleTotal === 0 ? 'not_registered' : 'no_value')
     const c = classifyRatio(mains[0][key], range)
     if (c.kind === 'ok') return { value: c.value, source: 'title' }
@@ -203,5 +210,6 @@ export async function lookupRatios(
     if (next.rows.length === 0) break
     rows.push(...next.rows)
   }
-  return { ...decideRatios(recap.rows, rows, first.total), titleCalled: true }
+  const incomplete = rows.length < first.total && rows.filter((r) => r.main).length < 2
+  return { ...decideRatios(recap.rows, rows, first.total, incomplete), titleCalled: true }
 }

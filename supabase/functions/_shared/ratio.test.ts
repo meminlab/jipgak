@@ -196,6 +196,27 @@ describe('단지 1곳 조회 순서 lookupRatios', () => {
     expect(f.calls).toEqual([`${RECAP_PATH}:1`, `${TITLE_PATH}:1`, `${TITLE_PATH}:2`])
     expect(d.far.source).toBe('multi_main')
   })
+  it('QA 경미 1: 표제부가 TITLE_MAX_PAGES 를 넘어 끝까지 못 받았고 주건축물이 1동만 보이면 미확인(multi_main)', async () => {
+    const atch = Array.from({ length: 100 }, () => T('0', '0', false))
+    const f = fake({
+      [`${RECAP_PATH}:1`]: { total: 0, rows: [] },
+      [`${TITLE_PATH}:1`]: { total: 350, rows: [T('200', '20'), ...atch.slice(1)] },
+      [`${TITLE_PATH}:2`]: { total: 350, rows: atch },
+      [`${TITLE_PATH}:3`]: { total: 350, rows: atch },
+    })
+    const d = await lookupRatios(f.fn)
+    expect(f.calls.length).toBe(4) // 총괄 1 + 표제부 3쪽에서 멈춤
+    expect(pickOf(d)).toEqual([null, null, 'multi_main', 'multi_main'])
+  })
+  it('표제부를 끝까지 받았으면(2쪽, 주건축물 1동) 그 값을 씀', async () => {
+    const atch = Array.from({ length: 100 }, () => T('0', '0', false))
+    const f = fake({
+      [`${RECAP_PATH}:1`]: { total: 0, rows: [] },
+      [`${TITLE_PATH}:1`]: { total: 150, rows: [T('200', '20'), ...atch.slice(1)] },
+      [`${TITLE_PATH}:2`]: { total: 150, rows: atch.slice(0, 50) },
+    })
+    expect(pickOf(await lookupRatios(f.fn)).slice(0, 2)).toEqual(['200', '20'])
+  })
   it('호출 오류는 그대로 던짐(확인함으로 기록하지 않게, E7-05)', async () => {
     const f = fake({ [`${RECAP_PATH}:1`]: { total: 1, rows: [R('0', '0')] }, [`${TITLE_PATH}:1`]: new Error('http_503') })
     await expect(lookupRatios(f.fn)).rejects.toThrow('http_503')
