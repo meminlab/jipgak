@@ -8,7 +8,7 @@
 |---|---|---|
 | DB | `supabase/migrations/20261217000000_recommend.sql` | `policy_rules` `recommend.scoring` 1행, `area_market_metrics`(공개 읽기·service_role 쓰기), `refresh_area_market_metrics(오늘)`(service_role), `user_preferences`(본인만), `recommend_complexes(…)`(로그인 사용자) |
 | DB(R1b) | `supabase/migrations/20261218000000_recommend_r1b.sql` | `recommend.scoring` 에 `turnover_min_households` 추가, `recommend_complexes` 교체(2개 이상만 시장 점수·100세대 미만 회전율 제외·응답 `marketCandidates`) |
-| 갱신 cron | `supabase/scripts/schedule_market_metrics.sql` | 매일 08:00 KST, 결과는 `ops_metrics` job `market_metrics` |
+| 갱신 cron | `supabase/scripts/schedule_market_metrics.sql` | 매일 08:00 KST, 이 실행에만 시간 제한 10분(DB 기본 2분, `20261219000000_market_metrics_timeout.sql`). 결과는 `ops_metrics` job `market_metrics` |
 | 정적 파일 | `public/geo/sigungu-adjacency-20261001.json`, `public/geo/stations-20260625.json` | 인접 구 표·근무지 역 목록. `scripts/recommend/build-geo.mjs` 로 한 번 만들어 커밋(API 호출 0건) |
 | 계산 규칙(앱) | `src/lib/recommend/` | `settings.ts`(저장 형태·RPC 인자), `budget.ts`(시군구별 최대 매수가), `card.ts`(칩·문구·기여 막대), `geo.ts`(인접 구 계산) |
 | 화면 | `src/screens/recommend/` | 시작 카드·질문 3단계·근무지 시트·결과·순서 시트·뺀 단지·설정 지우기 |
@@ -44,11 +44,12 @@
 |---|---|---|
 | 2026-12-04 16:28 | BANB-128 | `20261217000000_recommend.sql` 적용, 첫 갱신 142초, 60,896행, 5,376 kB, cron jobid 14 |
 | 2026-12-04 16:46 | BANB-131 | `20261218000000_recommend_r1b.sql` 적용(`supabase db push`), `turnover_min_households` 100. 시장 점수 있는 평형 37,318 / 60,896(61.3%), RPC 후보 전체 936 / 873ms |
+| 2026-12-05 11:55 | BANB-132 | 12-05 08:00 cron 이 DB 기본 제한 2분에 걸려 실패 → `20261219000000_market_metrics_timeout.sql` 적용(cron 명령에 `set local statement_timeout = '10min'`). 수동 갱신 134초(전고점 112초), 60,906행 |
 
 ## 등록·확인
 
 1. QA 통과 후 머지 직전: 마이그레이션 적용 → 첫 갱신을 한 번 직접 돌린다.
-   `select public.log_ops_metric('market_metrics', null, (r ->> 'rows_written')::integer, 0, r) from (select public.refresh_area_market_metrics((now() at time zone 'Asia/Seoul')::date) as r) x;`
+   `set statement_timeout = '10min';` 뒤에 `select public.log_ops_metric('market_metrics', null, (r ->> 'rows_written')::integer, 0, r) from (select public.refresh_area_market_metrics((now() at time zone 'Asia/Seoul')::date) as r) x;`
 2. `supabase/scripts/schedule_market_metrics.sql` 실행(cron 등록).
 3. 다음 날 08:10 KST 이후 확인: `cron.job_run_details` 성공 + `ops_metrics` 의 `market_metrics` 새 행(`upserted_count` = 평형 수, `detail.ms`) + `area_market_metrics.computed_at` 이 오늘.
 
