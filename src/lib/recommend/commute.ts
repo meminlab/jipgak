@@ -135,7 +135,8 @@ export interface PairReq {
   work: TransitWork
 }
 export interface CommuteResponse {
-  status: 'ok' | 'quota' | 'cap' | 'night'
+  /** error = 서버의 호출 수 기록 DB 오류(BANB-136). 한도가 아니므로 한도 안내를 띄우지 않고 그 쌍만 숨긴다 */
+  status: 'ok' | 'quota' | 'cap' | 'night' | 'error'
   results: { complexId: number; work: TransitWork; state: 'ok' | 'no_route' | 'error' | 'quota' | 'cap'; minutes?: number }[]
 }
 export type Memory = Map<string, { state: 'ok'; minutes: number } | { state: 'no_route' }>

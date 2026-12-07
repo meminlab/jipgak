@@ -121,6 +121,10 @@ describe('overallStatus', () => {
     expect(overallStatus([{ state: 'ok' }, { state: 'cap' }])).toBe('cap')
     expect(overallStatus([{ state: 'error' }, { state: 'no_route' }])).toBe('ok')
   })
+  it('호출 수 기록 DB 오류로 멈췄으면 error(BANB-136). 카카오 쌍별 오류만으로는 ok', () => {
+    expect(overallStatus([{ state: 'ok' }, { state: 'error' }], true)).toBe('error')
+    expect(overallStatus([{ state: 'error' }], false)).toBe('ok')
+  })
 })
 
 // ---------------------------------------------------------------------------
@@ -217,6 +221,27 @@ describe('runPairs (QA Q-01·Q-02·Q-04~Q-06·G-03·S-10·S-11·F-05)', () => {
     expect(r.results[0].state).toBe('cap')
     expect(f.counter.calls).toBe(800)
     expect(f.urls).toHaveLength(1)
+  })
+
+  it('호출 수 기록 DB 오류 → 카카오 호출 0건, 모든 쌍 error, 요청 상태 error(cap 아님, BANB-136)', async () => {
+    const f = fake({})
+    f.deps.claim = async () => ({ granted: false, reason: 'error' })
+    const r = await runPairs([P(1), P(2, '0201'), P(3)], f.deps)
+    expect(r.results.map((x) => x.state)).toEqual(['error', 'error', 'error'])
+    expect(f.urls).toHaveLength(0)
+    expect(r.calls).toBe(0)
+    expect(r.dbError).toBe(true)
+    expect(overallStatus(r.results, r.dbError)).toBe('error')
+  })
+
+  it('중간에 DB 오류 → 앞 쌍 값은 그대로, 남은 쌍은 부르지 않고 error(BANB-136)', async () => {
+    const f = fake({})
+    let n = 0
+    f.deps.claim = async () => (n++ === 0 ? { granted: true, reason: null } : { granted: false, reason: 'error' })
+    const r = await runPairs([P(1), P(2), P(3)], f.deps)
+    expect(r.results.map((x) => x.state)).toEqual(['ok', 'error', 'error'])
+    expect(f.urls).toHaveLength(1)
+    expect(overallStatus(r.results, r.dbError)).toBe('error')
   })
 
   it('calls 795 + 10쌍 → 5쌍만 부르고 나머지 cap(Q-06)', async () => {

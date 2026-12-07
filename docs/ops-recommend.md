@@ -60,7 +60,7 @@
 카카오맵 대중교통 길찾기(무료 하루 1,000건, 넘으면 `400 / -10`, 유료 설정 전에는 과금 없음). 앱 상한은 **하루 800건(KST, 실패 호출 포함)**. 비즈월렛·유료 설정은 하지 않는다.
 
 - Edge Function `commute-time`(verify_jwt = true + 함수 안에서 사용자 토큰 확인 → anon 키만이면 401). secret `KAKAO_REST_KEY`(주소 좌표와 같은 키). 결과 시간은 DB 에 저장하지 않는다.
-- 부르기 전에 `claim_api_call('kakao_transit', 서울 날짜, 800)` 로 1건 받는다(행 잠금이라 동시 요청도 800을 넘지 않음). 상한이면 부르지 않고 `cap`.
+- 부르기 전에 `claim_api_call('kakao_transit', 서울 날짜, 800)` 로 1건 받는다(행 잠금이라 동시 요청도 800을 넘지 않음). 상한이면 부르지 않고 `cap`. `claim_api_call` 이 DB 오류면 부르지 않고 `error`(로그 `db_error: true`, 화면은 그 쌍만 숨기고 한도 안내 없음).
 - `-10` 을 받으면 `mark_api_quota_exhausted` → 그날 남은 요청은 부르지 않고 `quota`. 다음 날(KST)은 0부터 다시 센다.
 - 밤 0:00~5:30(KST)에는 부르지 않는다(`night`, DB 도 안 건드림).
 - 로그(Edge Function Logs): 요청마다 `{"job":"commute_time","day":…,"pairs":…,"calls":…,"status":…,"errors":["HTTP 500","timeout",…]}` 한 줄. 키·URL·카카오 응답 원문·분은 남기지 않는다.
