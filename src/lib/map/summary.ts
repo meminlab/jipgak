@@ -35,6 +35,8 @@ export interface ComplexSummary {
   hallwayType: string | null // K-apt 원문(필터에서 normalizeHallway)
   heatingType: string | null // K-apt 난방 원문(필터에서 normalizeHeating, BANB-94)
   parkingSpaces: number | null // 총 주차대수(K-apt 우선, 없으면 건축물대장, BANB-123)
+  floorAreaRatio?: number | string | null // 용적률 원값(건축물대장, BANB-107). 필터는 정수 % 내림(BANB-108). null = 값 없음·조회 전
+  buildingCoverageRatio?: number | string | null // 건폐율 원값. 같은 규칙
   areas: AreaSummary[]
 }
 

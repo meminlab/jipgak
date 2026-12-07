@@ -330,7 +330,7 @@ export async function fetchRegionComplexes(
 }
 
 const MAP_COLUMNS =
-  'id, name, lat, lng, sigungu_code, umd_name, approved_on, build_year, households, hallway_type, heating_type, parking_spaces, ledger_households, ledger_parking_spaces, area_types(id, exclusive_area, supply_area, latest_price, latest_date, jeonse_ratio, jeonse_gap, rent_yield_tenths)'
+  'id, name, lat, lng, sigungu_code, umd_name, approved_on, build_year, households, hallway_type, heating_type, parking_spaces, ledger_households, ledger_parking_spaces, floor_area_ratio, building_coverage_ratio, area_types(id, exclusive_area, supply_area, latest_price, latest_date, jeonse_ratio, jeonse_gap, rent_yield_tenths)'
 
 /**
  * 화면 경계 안의 좌표 있는 단지 + 평형 요약값(area_types 요약 컬럼만).
@@ -371,6 +371,8 @@ export async function fetchComplexesInBounds(
         hallwayType: r.hallway_type,
         heatingType: r.heating_type,
         parkingSpaces: counts.parkingSpaces,
+        floorAreaRatio: r.floor_area_ratio,
+        buildingCoverageRatio: r.building_coverage_ratio,
         areas: r.area_types.map((a) => ({
           id: a.id,
           exclusiveArea: Number(a.exclusive_area),

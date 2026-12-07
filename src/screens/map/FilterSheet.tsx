@@ -1,6 +1,6 @@
 /**
  * 지도 상세 필터 시트(BANB-93, BANB-92 F1·F2, 시안 BANB-97 B안 — 칩 + 슬라이더 혼합형).
- * 한 장짜리 세로 스크롤: 금액 → 평형 → 세대수 → 입주년차 → 전세(전세가율·갭가격) → 월세수익률(BANB-99) → 세대당 주차 → 복도유형 → 난방 방식(BANB-94).
+ * 한 장짜리 세로 스크롤: 금액 → 평형 → 세대수 → 입주년차 → 용적률·건폐율(BANB-108) → 전세(전세가율·갭가격) → 월세수익률(BANB-99) → 세대당 주차 → 복도유형 → 난방 방식(BANB-94).
  *   - 항목마다 제목 + 요약(슬라이더 위 크게) + 슬라이더 + 빠른 선택 칩. 맨 위 바로가기(금액·평형 / 단지 / 전월세 / 구조).
  *   - 값을 바꾸면 아래 [N곳 보기] 숫자만 바뀐다. 누르면 적용하고 닫힌다. 그냥 닫으면 바꾼 값은 버린다(적용 전엔 지도 그대로).
  *   - 하단 [초기화]는 시트 값만 되돌린다(적용은 [N곳 보기]).
@@ -15,6 +15,8 @@ import type { AreaUnit } from '../../lib/areaUnit'
 import {
   ageText,
   bucketSummary,
+  buildingCoverageText,
+  floorAreaRatioText,
   DEFAULT_FILTER,
   HALLWAY_TYPES,
   hallwaySummary,
@@ -24,13 +26,17 @@ import {
   gapText,
   householdText,
   isAgeOn,
+  isBuildingCoverageOn,
+  isFloorAreaRatioOn,
   isGapOn,
   isHouseholdsOn,
   isJeonseOn,
   isJeonseRatioOn,
+  isRatiosOn,
   isRentYieldOn,
   jeonseRatioText,
   jeonseSheetSummary,
+  ratiosSheetSummary,
   rentYieldText,
   type HallwayType,
   type HeatingType,
@@ -50,7 +56,13 @@ import {
   areaTicks,
   bucketsToPos,
   bucketText,
+  BUILDING_COVERAGE_AXIS,
+  BUILDING_COVERAGE_TICKS,
+  buildingCoveragePosText,
   edgeToPos,
+  FLOOR_AREA_RATIO_AXIS,
+  FLOOR_AREA_RATIO_TICKS,
+  floorAreaRatioPosText,
   GAP_AXIS,
   GAP_PRESETS,
   GAP_TICKS,
@@ -88,7 +100,7 @@ import {
   rentYieldPosText,
 } from '../../lib/map/range'
 
-export type FilterSection = 'price' | 'area' | 'households' | 'age' | 'jeonse' | 'rentYield' | 'parking' | 'hallway' | 'heating'
+export type FilterSection = 'price' | 'area' | 'households' | 'age' | 'ratios' | 'jeonse' | 'rentYield' | 'parking' | 'hallway' | 'heating'
 
 /** 시트의 지금 값으로 계산한 결과. 단지를 불러오는 중이면 null */
 export interface SheetEval {
@@ -116,11 +128,11 @@ interface Props {
 
 const ANCHORS: { label: string; sections: FilterSection[] }[] = [
   { label: '금액·평형', sections: ['price', 'area'] },
-  { label: '단지', sections: ['households', 'age'] },
+  { label: '단지', sections: ['households', 'age', 'ratios'] },
   { label: '전월세', sections: ['jeonse', 'rentYield'] },
   { label: '구조', sections: ['parking', 'hallway', 'heating'] },
 ]
-const ORDER: FilterSection[] = ['price', 'area', 'households', 'age', 'jeonse', 'rentYield', 'parking', 'hallway', 'heating']
+const ORDER: FilterSection[] = ['price', 'area', 'households', 'age', 'ratios', 'jeonse', 'rentYield', 'parking', 'hallway', 'heating']
 
 /** 처음 그릴 시트 값: 내 자금이 없으면 "내 예산까지"는 끈 상태로 보여 준다(적용하면 꺼진 값으로 저장 — 기존 금액 시트와 같음) */
 function initialDraft(f: MapFilter, canJudge: boolean): MapFilter {
@@ -133,6 +145,7 @@ function finalize(d: MapFilter): MapFilter {
     ...d,
     includeUnknownHouseholds: isHouseholdsOn(d) ? d.includeUnknownHouseholds : false,
     includeUnknownAge: isAgeOn(d) ? d.includeUnknownAge : false,
+    includeUnknownRatios: isRatiosOn(d) ? d.includeUnknownRatios : false,
     includeUnknownParking: d.minParking !== null ? d.includeUnknownParking : false,
     includeUnknownHallway: d.hallways.length > 0 ? d.includeUnknownHallway : false,
     hallways: HALLWAY_TYPES.filter((h) => d.hallways.includes(h)),
@@ -223,6 +236,7 @@ export default function FilterSheet({ filter, unit, canJudge, budgetLine, sectio
   // ---- 세대수·입주년차·주차
   const hhOn = isHouseholdsOn(draft)
   const ageOn = isAgeOn(draft)
+  const ratiosOn = isRatiosOn(draft)
   const jeonseOn = isJeonseOn(draft)
   const rentOn = isRentYieldOn(draft)
   const negOnly = draft.gapNegativeOnly
@@ -394,6 +408,46 @@ export default function FilterSheet({ filter, unit, canJudge, budgetLine, sectio
               ))}
             </Presets>
             {unknownLine('age', '입주년차', ageOn, draft.includeUnknownAge, (v) => set({ includeUnknownAge: v }))}
+          </Section>
+
+          {/* 용적률·건폐율(BANB-108): 단지 단위, 미확인 토글 1개(한 묶음) */}
+          <Section
+            refCb={(el) => (secRefs.current.ratios = el)}
+            title="용적률·건폐율"
+            note="건축물대장 기준"
+            summary={ratiosSheetSummary(draft) ?? '전체'}
+            on={ratiosOn}
+          >
+            <p className="fs-subhead">
+              용적률 <span className={`v num${isFloorAreaRatioOn(draft) ? ' on' : ''}`}>{floorAreaRatioText(draft, 'long') ?? '전체'}</span>
+            </p>
+            <RangeSlider
+              label="용적률"
+              scale={FLOOR_AREA_RATIO_AXIS.scale}
+              value={edgeToPos(FLOOR_AREA_RATIO_AXIS, draft.floorAreaRatioMin, draft.floorAreaRatioMax)}
+              onChange={(p) => {
+                const v = posToEdge(FLOOR_AREA_RATIO_AXIS, p)
+                set({ floorAreaRatioMin: v.min, floorAreaRatioMax: v.max })
+              }}
+              ticks={FLOOR_AREA_RATIO_TICKS}
+              valueText={(p) => floorAreaRatioPosText(p)}
+            />
+            <p className="fs-subhead next">
+              건폐율 <span className={`v num${isBuildingCoverageOn(draft) ? ' on' : ''}`}>{buildingCoverageText(draft, 'long') ?? '전체'}</span>
+            </p>
+            <RangeSlider
+              label="건폐율"
+              scale={BUILDING_COVERAGE_AXIS.scale}
+              value={edgeToPos(BUILDING_COVERAGE_AXIS, draft.buildingCoverageMin, draft.buildingCoverageMax)}
+              onChange={(p) => {
+                const v = posToEdge(BUILDING_COVERAGE_AXIS, p)
+                set({ buildingCoverageMin: v.min, buildingCoverageMax: v.max })
+              }}
+              ticks={BUILDING_COVERAGE_TICKS}
+              valueText={(p) => buildingCoveragePosText(p)}
+            />
+            <p className="fs-cap">오래된 단지는 값이 없는 경우가 많아요</p>
+            {unknownLine('ratios', '용적률·건폐율', ratiosOn, draft.includeUnknownRatios, (v) => set({ includeUnknownRatios: v }))}
           </Section>
 
           {/* 전세(BANB-99): 전세가율·갭가격 한 묶음, 미확인 토글 1개 */}

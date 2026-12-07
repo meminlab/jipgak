@@ -15,6 +15,8 @@ import {
   gapAmountLabel,
   HOUSEHOLD_OPTIONS,
   JEONSE_RATIO_OPTIONS,
+  FLOOR_AREA_RATIO_OPTIONS,
+  BUILDING_COVERAGE_OPTIONS,
   RENT_YIELD_OPTIONS,
   PARKING_OPTIONS,
   PRICE_MAX,
@@ -298,6 +300,9 @@ function edgeAxis(options: readonly number[]): EdgeAxis {
 export const JEONSE_RATIO_AXIS = edgeAxis(JEONSE_RATIO_OPTIONS)
 export const GAP_AXIS = edgeAxis(GAP_OPTIONS)
 export const RENT_YIELD_AXIS = edgeAxis(RENT_YIELD_OPTIONS)
+/** 용적률·건폐율(BANB-108): 같은 손잡이 한계·null 저장(명세 F7 "세대수와 같음") */
+export const FLOOR_AREA_RATIO_AXIS = edgeAxis(FLOOR_AREA_RATIO_OPTIONS)
+export const BUILDING_COVERAGE_AXIS = edgeAxis(BUILDING_COVERAGE_OPTIONS)
 
 /** 저장값 → 위치. 눈금 밖 값은 readMapFilter 가 걸러 오지만, 들어오면 끝(제한 없음)으로 */
 export function edgeToPos(axis: EdgeAxis, min: number | null, max: number | null): RangePos {
@@ -329,7 +334,21 @@ export const RENT_YIELD_TICKS: readonly TickLabel[] = RENT_YIELD_OPTIONS.map((v,
   label: i === RENT_YIELD_OPTIONS.length - 1 ? `${v}%` : String(v),
 }))
 
+/** 용적률·건폐율 눈금 라벨: 마지막 눈금에만 % (100 150 200 250 300%) */
+const pctTicks = (options: readonly number[]): readonly TickLabel[] =>
+  options.map((v, i) => ({ pos: i + 1, label: i === options.length - 1 ? `${v}%` : String(v) }))
+export const FLOOR_AREA_RATIO_TICKS = pctTicks(FLOOR_AREA_RATIO_OPTIONS)
+export const BUILDING_COVERAGE_TICKS = pctTicks(BUILDING_COVERAGE_OPTIONS)
+
 /** 손잡이 읽기 값(aria-valuetext) */
+export function floorAreaRatioPosText(pos: number): string {
+  const v = FLOOR_AREA_RATIO_OPTIONS[pos - 1]
+  return v === undefined ? '제한 없음' : `${v}%`
+}
+export function buildingCoveragePosText(pos: number): string {
+  const v = BUILDING_COVERAGE_OPTIONS[pos - 1]
+  return v === undefined ? '제한 없음' : `${v}%`
+}
 export function jeonseRatioPosText(pos: number): string {
   const v = JEONSE_RATIO_OPTIONS[pos - 1]
   return v === undefined ? '제한 없음' : `${v}%`
