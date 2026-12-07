@@ -46,6 +46,7 @@
 | 2026-12-04 16:28 | BANB-128 | `20261217000000_recommend.sql` 적용, 첫 갱신 142초, 60,896행, 5,376 kB, cron jobid 14 |
 | 2026-12-04 16:46 | BANB-131 | `20261218000000_recommend_r1b.sql` 적용(`supabase db push`), `turnover_min_households` 100. 시장 점수 있는 평형 37,318 / 60,896(61.3%), RPC 후보 전체 936 / 873ms |
 | 2026-12-05 11:55 | BANB-132 | 12-05 08:00 cron 이 DB 기본 제한 2분에 걸려 실패 → `20261219000000_market_metrics_timeout.sql` 적용(cron 명령에 `set local statement_timeout = '10min'`). 수동 갱신 134초(전고점 112초), 60,906행 |
+| 2026-12-07 09:55 | BANB-134 | `20261220000000_api_daily_calls.sql` 적용(`supabase db push`), Edge Function `commute-time` 첫 배포(v1, verify_jwt = true). 적용 직후 `api_daily_calls` 0행 |
 
 ## 등록·확인
 
