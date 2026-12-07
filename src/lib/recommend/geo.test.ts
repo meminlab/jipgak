@@ -6,7 +6,8 @@ import { describe, expect, it } from 'vitest'
 import boundary from '../../../public/geo/sigungu-boundary-20261001.json'
 import adjacencyFile from '../../../public/geo/sigungu-adjacency-20261001.json'
 import stationsFile from '../../../public/geo/stations-20260625.json'
-import { adjacencyOf, sharedBorderLengths, sigunguAt, type BoundaryFeature, type Position } from './geo'
+import stationPoints from '../../../supabase/functions/commute-time/station-points.json'
+import { adjacencyOf, centerOf, sharedBorderLengths, sigunguAt, type BoundaryFeature, type Position } from './geo'
 
 // 위도 37.5°에서 경도 0.01° ≈ 884m, 위도 0.01° ≈ 1,112m
 const square = (code: string, x0: number, y0: number, x1: number, y1: number): BoundaryFeature => ({
@@ -115,3 +116,29 @@ describe('정적 파일', () => {
     expect(st.filter((s) => s.name === '이촌역')).toHaveLength(1) // 4호선·경의중앙선 한 역
   })
 })
+
+describe('역·동 대표 좌표(출퇴근 시간 도착지, BANB-134 QA G-01·G-02·G-04)', () => {
+  it('centerOf: 평균(소수 6자리), 좌표 없는 점은 뺀다', () => {
+    expect(centerOf([{ lat: 37.5, lng: 127.0 }, { lat: 37.52, lng: 127.02 }, { lat: null, lng: null }])).toEqual({ lat: 37.51, lng: 127.01 })
+    expect(centerOf([{ lat: null, lng: 127 }])).toBeNull()
+    expect(centerOf([])).toBeNull()
+  })
+  it('환승역(강남: 2호선 + 신분당선 원본 좌표 평균) · 단일역(가능) 손계산과 같다', () => {
+    const pts: Record<string, number[]> = stationPoints.points
+    // 원본(역사정보 2026-06-25): 0222 강남 2호선 37.49805, 127.02795 / D007 강남 신분당선 37.4973854397871, 127.02787893753
+    expect(pts['0222']).toEqual([37.497718, 127.027914])
+    // 0132 시청 1호선 37.565211, 126.977207 / 0201 시청 2호선 37.563534, 126.975271
+    expect(pts['0132'][1]).toBe(126.976239)
+    expect(Math.abs(pts['0132'][0] - 37.5643725)).toBeLessThan(1e-6)
+    // 1907 가능역 경원선 37.748362, 127.044251 (단일)
+    expect(pts['1907']).toEqual([37.748362, 127.044251])
+  })
+  it('근무지 역 목록의 모든 역 ID 에 대표 좌표가 있다(누락 0)', () => {
+    const pts: Record<string, number[]> = stationPoints.points
+    const missing = stationsFile.stations.filter((s) => !pts[s.id])
+    expect(missing).toEqual([])
+    expect(Object.keys(pts).length).toBe(stationsFile.stations.length)
+    expect(stationPoints.basis_date).toBe(stationsFile.basis_date)
+  })
+})
+

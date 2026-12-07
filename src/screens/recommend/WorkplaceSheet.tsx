@@ -7,21 +7,11 @@
 import { Check, Info, Search, X } from 'lucide-react'
 import { useEffect, useId, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { uniqueUmds, type UmdOption } from '../../lib/map/regions'
-import { fetchRegionComplexes } from '../../lib/repo'
+import type { UmdOption } from '../../lib/map/regions'
 import { searchStations, WHO_LABEL, type Who, type Work } from '../../lib/recommend/settings'
 import type { GeoData } from './Questions'
+import { umdsOf } from './umds'
 
-const umdCache = new Map<string, Promise<UmdOption[]>>()
-function umdsOf(sigungu: string): Promise<UmdOption[]> {
-  let p = umdCache.get(sigungu)
-  if (!p) {
-    p = fetchRegionComplexes(sigungu).then(uniqueUmds)
-    p.catch(() => umdCache.delete(sigungu))
-    umdCache.set(sigungu, p)
-  }
-  return p
-}
 
 function placeText(geo: GeoData, code: string): string {
   const p = geo.place.get(code)
