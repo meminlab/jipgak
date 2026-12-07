@@ -82,6 +82,8 @@ export interface ScoringView {
   thinMinTrades: number
   /** 세대수가 이보다 적은 단지는 회전율을 뺀다(R1b) */
   turnoverMinHouseholds: number
+  /** RPC 가 돌려주는 결과 최대 개수(recommend.scoring limit) */
+  limit: number
 }
 
 export const DEFAULT_SCORING: ScoringView = {
@@ -93,6 +95,7 @@ export const DEFAULT_SCORING: ScoringView = {
   ],
   thinMinTrades: 2,
   turnoverMinHouseholds: 100,
+  limit: 100,
 }
 
 export function parseScoring(value: unknown): ScoringView {
@@ -101,6 +104,7 @@ export function parseScoring(value: unknown): ScoringView {
     station?: { walk?: unknown }
     market?: { thin_min_trades?: unknown }
     turnover_min_households?: unknown
+    limit?: unknown
   } | null
   const weights = Array.isArray(v?.weights) && v.weights.every((w) => typeof w === 'number') ? (v.weights as number[]) : DEFAULT_SCORING.weights
   const walkRaw = v?.station?.walk
@@ -111,12 +115,24 @@ export function parseScoring(value: unknown): ScoringView {
     : DEFAULT_SCORING.walk
   const thin = v?.market?.thin_min_trades
   const hh = v?.turnover_min_households
+  const limit = v?.limit
   return {
     weights,
     walk: walk.length ? walk : DEFAULT_SCORING.walk,
     thinMinTrades: typeof thin === 'number' ? thin : DEFAULT_SCORING.thinMinTrades,
     turnoverMinHouseholds: typeof hh === 'number' ? hh : DEFAULT_SCORING.turnoverMinHouseholds,
+    limit: typeof limit === 'number' && limit > 0 ? limit : DEFAULT_SCORING.limit,
   }
+}
+
+/**
+ * 결과 머리 요약 `N개`(BANB-140): 뺀 단지를 제외한 후보 수.
+ * RPC 결과가 limit 보다 적게 왔으면 후보가 전부 온 것이라 보이는 수(뺀 단지 제외)가 정확한 수다.
+ * limit 개 꽉 찼으면 앱만으로는 정확한 수를 몰라 `candidates`(빼기 전)를 그대로 쓴다.
+ * 적은 결과 안내 줄(`N곳`·1~9 판정)도 이 수를 쓴다.
+ */
+export function resultCount(candidates: number, received: number, shown: number, limit: number): number {
+  return received < limit ? shown : candidates
 }
 
 // ---------------------------------------------------------------------------

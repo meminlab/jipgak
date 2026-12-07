@@ -9,6 +9,7 @@ import {
   marketExplain,
   marketFact,
   parseScoring,
+  resultCount,
   prefBars,
   prefExplain,
   prefFact,
@@ -16,6 +17,7 @@ import {
   DEFAULT_SCORING,
   type RecommendItem,
 } from './card'
+import { fewResultsLine } from './settings'
 
 function item(over: Partial<RecommendItem> = {}): RecommendItem {
   return {
@@ -249,7 +251,39 @@ describe('기여 막대·설명', () => {
       walk: [{ maxMin: 7, score: 90 }],
       thinMinTrades: 3,
       turnoverMinHouseholds: 150,
+      limit: 100,
     })
     expect(parseScoring({}).turnoverMinHouseholds).toBe(100)
+    expect(parseScoring({ limit: 50 }).limit).toBe(50)
+    expect(parseScoring({ limit: 0 }).limit).toBe(100)
+  })
+})
+
+describe('결과 요약 수(BANB-140)', () => {
+  const few = (n: number) => fewResultsLine(300, n)
+  it('9개에서 1곳 빼기 → 요약 8개·안내 8곳', () => {
+    const n = resultCount(9, 9, 8, 100)
+    expect(n).toBe(8)
+    expect(few(n)).toBe('300세대 이상 후보가 8곳이에요.')
+  })
+  it('10개에서 1곳 빼기 → 요약 9개·안내 9곳', () => {
+    expect(few(resultCount(10, 10, 10, 100))).toBeNull()
+    const n = resultCount(10, 10, 9, 100)
+    expect(n).toBe(9)
+    expect(few(n)).toBe('300세대 이상 후보가 9곳이에요.')
+  })
+  it('다시 불러온 뒤(RPC 가 뺀 단지를 이미 제외)도 같은 수', () => {
+    expect(resultCount(9, 8, 8, 100)).toBe(8)
+  })
+  it('결과 100개 꽉 참 → candidates 유지·안내 줄 없음', () => {
+    expect(resultCount(250, 100, 99, 100)).toBe(250)
+    expect(few(resultCount(250, 100, 5, 100))).toBeNull()
+  })
+  it('뺀 단지 되살리기 → 원래 수', () => {
+    expect(resultCount(9, 9, 9, 100)).toBe(9)
+  })
+  it('limit 은 설정값을 따른다', () => {
+    expect(resultCount(80, 50, 49, 50)).toBe(80)
+    expect(resultCount(80, 49, 48, 50)).toBe(48)
   })
 })

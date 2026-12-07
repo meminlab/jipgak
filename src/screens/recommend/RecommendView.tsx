@@ -14,7 +14,7 @@ import { buildPolicy, lookup, type Policy } from '../../lib/calc/policy'
 import { groupRegions, shortSido, type SigunguRow } from '../../lib/map/regions'
 import { buyerProfileOf, type FundsData } from '../../lib/myFunds'
 import { budgetLimits } from '../../lib/recommend/budget'
-import { DEFAULT_SCORING, parseScoring, type RecommendResult } from '../../lib/recommend/card'
+import { DEFAULT_SCORING, parseScoring, resultCount, type RecommendResult } from '../../lib/recommend/card'
 import { commuteLine, commuteNotices, commuteTargets, hasGuOnlyTransit, isTopCard, topComplexIds, type CommuteTarget } from '../../lib/recommend/commute'
 import {
   activeCommuters,
@@ -361,8 +361,9 @@ export default function RecommendView({ userId, unit, onOpenDetail, onOpenCondit
     return '초등학교 거리 · 1km 안 학원 수'
   }
   const data = result.state === 'ready' ? result.data : null
-  const n = data?.candidates ?? null
   const items = shownItems
+  // 결과 머리 요약 N개 = 뺀 단지를 제외한 후보 수(BANB-140). 적은 결과 안내 줄도 같은 수
+  const n = data ? resultCount(data.candidates, data.items.length, items.length, scoring.limit) : null
   const placeName = (t: CommuteTarget) => ('station' in t.work ? (geo?.stations.get(t.work.station)?.name ?? null) : dongNames[t.key] || null)
   const namesReady = targets.every((t) => 'station' in t.work || t.key in dongNames)
   const commuteOf = (index: number, complexId: number) => {
@@ -374,8 +375,8 @@ export default function RecommendView({ userId, unit, onOpenDetail, onOpenCondit
     result.state === 'ready' && items.length > 0
       ? commuteNotices({ targets: targets.length, guOnly: hasGuOnlyTransit(s), limited: commuteLookup.limited, night: commuteLookup.night })
       : []
-  // 적은 결과 안내(BANB-138): 세대수 거르기가 켜져 있고 보이는 결과가 1~9개
-  const fewLine = result.state === 'ready' ? fewResultsLine(s.minHouseholds, items.length) : null
+  // 적은 결과 안내(BANB-138): 세대수 거르기가 켜져 있고 요약 N개가 1~9개
+  const fewLine = n !== null ? fewResultsLine(s.minHouseholds, n) : null
   const changeHouseholds = s.minHouseholds > 0 && (
     <button type="button" className="linkbtn brand" onClick={() => setAsking(true)}>
       세대수 바꾸기
