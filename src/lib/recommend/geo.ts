@@ -126,3 +126,24 @@ export function sigunguAt(features: readonly BoundaryFeature[], lng: number, lat
   hits.sort()
   return hits[0] ?? null
 }
+
+/**
+ * 대표 좌표 = 점들의 단순 평균(소수 6자리 반올림). 출퇴근 시간 조회(BANB-134)의 도착지에 쓴다.
+ *   - 역: 같은 역으로 묶은 원본 좌표들(이름 + 500m, BANB-113)의 평균
+ *   - 동: 그 동 단지 좌표의 평균(Edge Function 이 같은 규칙으로 계산 — supabase/functions/_shared/commute.ts averagePoint)
+ * 좌표가 없는(null·숫자 아님) 점은 뺀다. 남는 점이 없으면 null.
+ */
+export function centerOf(points: readonly { lat: number | null; lng: number | null }[]): { lat: number; lng: number } | null {
+  let lat = 0
+  let lng = 0
+  let n = 0
+  for (const p of points) {
+    if (typeof p.lat !== 'number' || typeof p.lng !== 'number' || !Number.isFinite(p.lat) || !Number.isFinite(p.lng)) continue
+    lat += p.lat
+    lng += p.lng
+    n++
+  }
+  if (n === 0) return null
+  const r6 = (v: number) => Math.round(v * 1e6) / 1e6
+  return { lat: r6(lat / n), lng: r6(lng / n) }
+}

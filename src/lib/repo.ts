@@ -19,6 +19,7 @@ import type { AssetRow, AssetValues, FundsData, LoanRow, LoanValues } from './my
 import type { ProfileRow, ProfileValues } from './profileForm'
 import type { Database, Json } from './database.types'
 import type { RecommendResult } from './recommend/card'
+import type { CommuteResponse, PairReq as CommutePairReq } from './recommend/commute'
 import { parseSettings, serializeSettings, type RecommendParams, type RecommendSettings, type StationOption } from './recommend/settings'
 import { getSupabase } from './supabase'
 
@@ -689,6 +690,17 @@ export async function requestSupplyArea(complexId: number): Promise<SupplyAreaRe
   const { data, error } = await db().functions.invoke<SupplyAreaResult>('supply-area', { body: { complexId } })
   if (error) throw new RepoError(error.message)
   return data ?? { status: 'unknown' }
+}
+
+/**
+ * 추천 카드 출퇴근 시간(BANB-134). Edge Function commute-time 이 카카오맵 대중교통 길찾기를 서버에서 부른다(키는 서버에만).
+ * 좌표는 보내지 않는다(단지 ID·근무지 ID 만). 결과는 저장하지 않고 화면 메모리에만 둔다(lib/recommend/commute.ts).
+ */
+export async function fetchCommuteTimes(pairs: readonly CommutePairReq[]): Promise<CommuteResponse> {
+  const { data, error } = await db().functions.invoke<CommuteResponse>('commute-time', { body: { pairs } })
+  if (error) throw new RepoError(error.message)
+  if (!data || !Array.isArray(data.results)) throw new RepoError('출퇴근 시간 응답 형식이 달라요')
+  return data
 }
 
 // ---------------------------------------------------------------------------

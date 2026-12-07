@@ -15,6 +15,7 @@ import { groupRegions, shortSido, type SigunguRow } from '../../lib/map/regions'
 import { buyerProfileOf, type FundsData } from '../../lib/myFunds'
 import { budgetLimits } from '../../lib/recommend/budget'
 import { DEFAULT_SCORING, parseScoring, type RecommendResult } from '../../lib/recommend/card'
+import { commuteLine, commuteNotices, commuteTargets, hasGuOnlyTransit, isTopCard, topComplexIds, type CommuteTarget } from '../../lib/recommend/commute'
 import {
   activeCommuters,
   effectivePrefs,
@@ -46,6 +47,8 @@ import {
 } from '../../lib/repo'
 import Questions, { type GeoData } from './Questions'
 import { ClearSheet, ExcludedSheet, OrderSheet, PriorityChips, ResultCard } from './ResultParts'
+import { useCommuteLookup } from './useCommute'
+import { umdsOf } from './umds'
 
 interface Props {
   userId: string
@@ -208,6 +211,30 @@ export default function RecommendView({ userId, unit, onOpenDetail, onOpenCondit
     [budget, emptyGeo],
   )
 
+  // ---- 출퇴근 시간(위 5곳 카드, BANB-134) — 순위·점수와 무관하게 표시만 ----
+  const targets = useMemo<CommuteTarget[]>(() => (s ? commuteTargets(s) : []), [s])
+  const shownItems = useMemo(
+    () => (result.state === 'ready' && s ? result.data.items.filter((it) => !s.excluded.includes(it.complexId)) : []),
+    [result, s],
+  )
+  const commuteLookup = useCommuteLookup(topComplexIds(shownItems), targets)
+  /** 동 근무지 이름(키 → 이름, 못 찾으면 '') */
+  const [dongNames, setDongNames] = useState<Record<string, string>>({})
+  useEffect(() => {
+    let alive = true
+    for (const t of targets) {
+      if ('station' in t.work || t.key in dongNames) continue
+      const { sigungu, umd } = t.work
+      umdsOf(sigungu)
+        .then((list) => alive && setDongNames((cur) => ({ ...cur, [t.key]: list.find((u) => u.code === umd)?.name ?? '' })))
+        .catch(() => alive && setDongNames((cur) => ({ ...cur, [t.key]: '' })))
+    }
+    return () => {
+      alive = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 대상이 바뀔 때만 이름을 찾는다
+  }, [targets])
+
   // ---- 뺀 단지 시트 ----
   useEffect(() => {
     if (sheet !== 'excluded' || !s) return
@@ -334,7 +361,18 @@ export default function RecommendView({ userId, unit, onOpenDetail, onOpenCondit
   }
   const data = result.state === 'ready' ? result.data : null
   const n = data?.candidates ?? null
-  const items = data ? data.items.filter((it) => !s.excluded.includes(it.complexId)) : []
+  const items = shownItems
+  const placeName = (t: CommuteTarget) => ('station' in t.work ? (geo?.stations.get(t.work.station)?.name ?? null) : dongNames[t.key] || null)
+  const namesReady = targets.every((t) => 'station' in t.work || t.key in dongNames)
+  const commuteOf = (index: number, complexId: number) => {
+    if (!isTopCard(index) || !commuteLookup.watches(complexId)) return undefined
+    const line = commuteLine(commuteLookup.cellsFor(complexId), targets, placeName)
+    return line?.kind === 'text' && !namesReady ? ({ kind: 'loading' } as const) : line
+  }
+  const notices =
+    result.state === 'ready' && items.length > 0
+      ? commuteNotices({ targets: targets.length, guOnly: hasGuOnlyTransit(s), limited: commuteLookup.limited, night: commuteLookup.night })
+      : []
   const metricsDate = data?.metricsAt ? new Date(new Date(data.metricsAt).getTime() + 9 * 3600_000).toISOString().slice(0, 10) : null
 
   const exclude = (complexId: number) => {
@@ -421,7 +459,7 @@ export default function RecommendView({ userId, unit, onOpenDetail, onOpenCondit
               </p>
             )}
             <ul className={busy ? 'lcards rc-cards busy' : 'lcards rc-cards'}>
-              {items.map((it) => (
+              {items.map((it, i) => (
                 <li key={it.id}>
                   <ResultCard
                     it={it}
@@ -432,6 +470,7 @@ export default function RecommendView({ userId, unit, onOpenDetail, onOpenCondit
                     unit={unit}
                     todayYear={todayYear}
                     place={geo?.place.get(it.sigunguCode)?.name ?? ''}
+                    commute={commuteOf(i, it.complexId)}
                     onOpenDetail={() => onOpenDetail(it.complexId, it.id)}
                     onExclude={() => exclude(it.complexId)}
                   />
@@ -486,6 +525,15 @@ export default function RecommendView({ userId, unit, onOpenDetail, onOpenCondit
           출처: 국토교통부 실거래가 · 공공데이터포털(도시철도역사·초중등학교·도시공원·상가정보·대규모점포)
           {metricsDate && ` · 기준일 ${metricsDate}`}
         </p>
+        {notices.length > 0 && (
+          <div className="rc-notes">
+            {notices.map((t) => (
+              <p key={t} className="caption">
+                {t}
+              </p>
+            ))}
+          </div>
+        )}
         <button type="button" className="linkbtn rc-clear" onClick={() => setSheet('clear')}>
           내 추천 설정 지우기
         </button>
