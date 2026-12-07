@@ -684,6 +684,13 @@ table.tr tr.cancel s { text-decoration: line-through; }
 .fs-chips.presets { margin-top: 10px; }
 .fs-chip { min-height: 40px; padding: 0 14px; border-radius: var(--r-full); border: 1px solid var(--ink-200); background: var(--surface); color: var(--ink-700); font-size: 13px; font-weight: 600; white-space: nowrap; }
 .fs-chip.on { border-color: var(--brand-600); background: var(--brand-50); color: var(--brand-700); }
+.fs-chip:disabled { border-color: var(--ink-100); background: var(--ink-100); color: var(--ink-400); cursor: not-allowed; }
+/* 전세 항목(BANB-99): 한 항목 안 소제목(전세가율·갭가격) + 오른쪽 작은 요약 */
+.fs-subhead { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 8px; font-size: 13px; font-weight: 600; color: var(--ink-700); }
+.fs-subhead.next { margin-top: 18px; }
+.fs-subhead .v { font-size: 13px; font-weight: 700; color: var(--ink-400); }
+.fs-subhead .v.on { color: var(--brand-700); }
+.fs-cap { margin-top: 8px; font-size: 12px; font-weight: 500; color: var(--ink-500); }
 .fs-switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; margin: 6px 0 4px; border-radius: var(--r-md); background: var(--ink-100); }
 .fs-switch.on { background: var(--brand-50); }
 .fs-switch .t { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -723,6 +730,7 @@ table.tr tr.cancel s { text-decoration: line-through; }
 .rs-thumb.off::after { border-color: var(--ink-400); }
 .rs-thumb.dis::after { border-color: var(--ink-200); background: var(--ink-100); box-shadow: none; }
 .rs-thumb.dis { cursor: not-allowed; }
+.rs.dis .rs-track { cursor: not-allowed; }
 .rs-thumb:focus-visible::after { box-shadow: 0 0 0 4px rgba(31, 122, 92, 0.22), 0 2px 6px rgba(20, 24, 28, 0.18); }
 .rs-labels { position: relative; height: 16px; font-size: 11px; font-weight: 500; color: var(--ink-500); font-variant-numeric: tabular-nums; }
 .rs-labels span { position: absolute; transform: translateX(-50%); white-space: nowrap; }

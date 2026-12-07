@@ -24,12 +24,14 @@ interface Props {
   single?: boolean
   /** 상한 손잡이만 비활성("내 예산까지" 켬). 하한은 계속 움직인다 */
   upperDisabled?: boolean
+  /** 슬라이더 전체 비활성("마이너스 갭만 보기" 켬, BANB-99). 값은 그대로 보여 주고 조작만 막는다 */
+  disabled?: boolean
 }
 
 /** 이만큼(px) 움직여야 끌기로 본다(탭과 구분) */
 const DRAG_SLOP = 4
 
-export default function RangeSlider({ label, scale, value, onChange, ticks, valueText, single, upperDisabled }: Props) {
+export default function RangeSlider({ label, scale, value, onChange, ticks, valueText, single, upperDisabled, disabled }: Props) {
   const trackRef = useRef<HTMLDivElement>(null)
   const loRef = useRef<HTMLSpanElement>(null)
   const hiRef = useRef<HTMLSpanElement>(null)
@@ -61,7 +63,7 @@ export default function RangeSlider({ label, scale, value, onChange, ticks, valu
   }
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0) return
+    if (e.button !== 0 || disabled) return
     drag.current = { id: e.pointerId, thumb: pickThumb(stepAt(e.clientX)), startX: e.clientX, moved: false }
     e.currentTarget.setPointerCapture?.(e.pointerId)
   }
@@ -124,7 +126,7 @@ export default function RangeSlider({ label, scale, value, onChange, ticks, valu
   )
 
   return (
-    <div className="rs">
+    <div className={`rs${disabled ? ' dis' : ''}`}>
       <div
         className="rs-track"
         ref={trackRef}
@@ -135,14 +137,14 @@ export default function RangeSlider({ label, scale, value, onChange, ticks, valu
       >
         <div className="rs-rail" />
         <div
-          className={`rs-fill${allRange || upperDisabled ? '' : ' on'}${upperDisabled ? ' budget' : ''}`}
+          className={`rs-fill${allRange || upperDisabled || disabled ? '' : ' on'}${upperDisabled ? ' budget' : ''}`}
           style={{ left: `${pct(fillFrom)}%`, width: `${pct(fillTo) - pct(fillFrom)}%` }}
         />
         {ticks.map((t) => (
           <i key={t.pos} className="rs-tick" style={{ left: `${pct(t.pos)}%` }} aria-hidden />
         ))}
-        {thumbEl('lo', value.lo, false)}
-        {!single && thumbEl('hi', upperDisabled ? last : value.hi, upperDisabled === true)}
+        {thumbEl('lo', value.lo, disabled === true)}
+        {!single && thumbEl('hi', upperDisabled ? last : value.hi, upperDisabled === true || disabled === true)}
       </div>
       <div className="rs-labels" aria-hidden>
         {ticks.map((t) => (

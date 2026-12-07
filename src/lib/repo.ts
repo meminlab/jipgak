@@ -329,7 +329,7 @@ export async function fetchRegionComplexes(
 }
 
 const MAP_COLUMNS =
-  'id, name, lat, lng, sigungu_code, umd_name, approved_on, build_year, households, hallway_type, heating_type, parking_spaces, ledger_households, ledger_parking_spaces, area_types(id, exclusive_area, supply_area, latest_price, latest_date)'
+  'id, name, lat, lng, sigungu_code, umd_name, approved_on, build_year, households, hallway_type, heating_type, parking_spaces, ledger_households, ledger_parking_spaces, area_types(id, exclusive_area, supply_area, latest_price, latest_date, jeonse_ratio, jeonse_gap, rent_yield_tenths)'
 
 /**
  * 화면 경계 안의 좌표 있는 단지 + 평형 요약값(area_types 요약 컬럼만).
@@ -376,6 +376,9 @@ export async function fetchComplexesInBounds(
           supplyArea: a.supply_area === null ? null : Number(a.supply_area),
           latestPrice: a.latest_price,
           latestDate: a.latest_date,
+          jeonseRatio: a.jeonse_ratio,
+          jeonseGap: a.jeonse_gap,
+          rentYieldTenths: a.rent_yield_tenths,
         })),
       })
     }

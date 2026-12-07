@@ -19,6 +19,9 @@ import {
   activeCount,
   ageSummary,
   applyMapFilter,
+  gapSummary,
+  jeonseRatioSummary,
+  rentYieldSummary,
   bucketSummary,
   clusterCounts,
   DEFAULT_FILTER,
@@ -543,13 +546,16 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
       { section: 'area', label: '평형', on: bucketSummary(applied.buckets, unit) },
       { section: 'households', label: '세대수', on: householdSummary(applied) },
       { section: 'age', label: '입주년차', on: ageSummary(applied) },
+      { section: 'jeonse', label: '전세가율', on: jeonseRatioSummary(applied) },
+      { section: 'jeonse', label: '갭가격', on: gapSummary(applied) },
+      { section: 'rentYield', label: '월세수익률', on: rentYieldSummary(applied) },
       { section: 'parking', label: '세대당 주차', on: parkingSummary(applied) },
       { section: 'hallway', label: '복도유형', on: hallwaySummary(applied) },
       { section: 'heating', label: '난방 방식', on: heatingSummary(applied) },
     ] satisfies { section: FilterSection; label: string; on: string | null }[]
   ).filter((c) => c.on !== null)
   const onCount = activeCount(applied)
-  // K-apt 동기화(BANB-67) 전 대비: 켜진 세대수·입주년차·주차·복도·난방 조건에서 불러온 단지 절반 이상이 미확인이면 한 줄 안내(BANB-84 S1)
+  // K-apt 동기화(BANB-67) 전 대비: 켜진 세대수·입주년차·주차·복도·난방·전세·월세 조건에서 불러온 단지 절반 이상이 미확인이면 한 줄 안내(BANB-84 S1)
   const showManyUnknown = fetchState.state === 'ready' && manyUnknown(complexes, applied, todayYear)
   const status = (() => {
     if (sdk.state !== 'ready') return null
@@ -634,7 +640,7 @@ export default function MapScreen({ kakaoKey, active, onOpenConditions, onOpenDe
           )}
           {chips.map((c) => (
             <button
-              key={c.section}
+              key={c.label}
               type="button"
               className="chip float brand"
               aria-haspopup="dialog"

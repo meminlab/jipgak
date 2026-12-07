@@ -1,7 +1,7 @@
 /**
  * 지도 상세 필터 시트(BANB-93, BANB-92 F1·F2, 시안 BANB-97 B안 — 칩 + 슬라이더 혼합형).
- * 한 장짜리 세로 스크롤: 금액 → 평형 → 세대수 → 입주년차 → 세대당 주차 → 복도유형 → 난방 방식(BANB-94).
- *   - 항목마다 제목 + 요약(슬라이더 위 크게) + 슬라이더 + 빠른 선택 칩. 맨 위 바로가기(금액·평형 / 단지 / 구조).
+ * 한 장짜리 세로 스크롤: 금액 → 평형 → 세대수 → 입주년차 → 전세(전세가율·갭가격) → 월세수익률(BANB-99) → 세대당 주차 → 복도유형 → 난방 방식(BANB-94).
+ *   - 항목마다 제목 + 요약(슬라이더 위 크게) + 슬라이더 + 빠른 선택 칩. 맨 위 바로가기(금액·평형 / 단지 / 전월세 / 구조).
  *   - 값을 바꾸면 아래 [N곳 보기] 숫자만 바뀐다. 누르면 적용하고 닫힌다. 그냥 닫으면 바꾼 값은 버린다(적용 전엔 지도 그대로).
  *   - 하단 [초기화]는 시트 값만 되돌린다(적용은 [N곳 보기]).
  *   - 모바일 바텀시트(최대 85%), PC ≥768 오른쪽 400px 고정 패널(CSS).
@@ -21,9 +21,17 @@ import {
   heatingChipLabel,
   heatingSummary,
   HEATING_TYPES,
+  gapText,
   householdText,
   isAgeOn,
+  isGapOn,
   isHouseholdsOn,
+  isJeonseOn,
+  isJeonseRatioOn,
+  isRentYieldOn,
+  jeonseRatioText,
+  jeonseSheetSummary,
+  rentYieldText,
   type HallwayType,
   type HeatingType,
   type MapFilter,
@@ -42,17 +50,27 @@ import {
   areaTicks,
   bucketsToPos,
   bucketText,
+  edgeToPos,
+  GAP_AXIS,
+  GAP_PRESETS,
+  GAP_TICKS,
+  gapPosText,
   HOUSEHOLD_PRESETS,
   HOUSEHOLD_SCALE,
   HOUSEHOLD_TICKS,
   householdPosText,
   householdsToPos,
+  JEONSE_RATIO_AXIS,
+  JEONSE_RATIO_PRESETS,
+  JEONSE_RATIO_TICKS,
+  jeonseRatioPosText,
   PARKING_SIZE,
   PARKING_TICKS,
   parkingPosText,
   parkingToPos,
   posToAge,
   posToBuckets,
+  posToEdge,
   posToHouseholds,
   posToParking,
   posToPrice,
@@ -64,9 +82,13 @@ import {
   priceRangeText,
   priceToPos,
   priceUpperText,
+  RENT_YIELD_AXIS,
+  RENT_YIELD_PRESETS,
+  RENT_YIELD_TICKS,
+  rentYieldPosText,
 } from '../../lib/map/range'
 
-export type FilterSection = 'price' | 'area' | 'households' | 'age' | 'parking' | 'hallway' | 'heating'
+export type FilterSection = 'price' | 'area' | 'households' | 'age' | 'jeonse' | 'rentYield' | 'parking' | 'hallway' | 'heating'
 
 /** 시트의 지금 값으로 계산한 결과. 단지를 불러오는 중이면 null */
 export interface SheetEval {
@@ -95,9 +117,10 @@ interface Props {
 const ANCHORS: { label: string; sections: FilterSection[] }[] = [
   { label: '금액·평형', sections: ['price', 'area'] },
   { label: '단지', sections: ['households', 'age'] },
+  { label: '전월세', sections: ['jeonse', 'rentYield'] },
   { label: '구조', sections: ['parking', 'hallway', 'heating'] },
 ]
-const ORDER: FilterSection[] = ['price', 'area', 'households', 'age', 'parking', 'hallway', 'heating']
+const ORDER: FilterSection[] = ['price', 'area', 'households', 'age', 'jeonse', 'rentYield', 'parking', 'hallway', 'heating']
 
 /** 처음 그릴 시트 값: 내 자금이 없으면 "내 예산까지"는 끈 상태로 보여 준다(적용하면 꺼진 값으로 저장 — 기존 금액 시트와 같음) */
 function initialDraft(f: MapFilter, canJudge: boolean): MapFilter {
@@ -115,6 +138,9 @@ function finalize(d: MapFilter): MapFilter {
     hallways: HALLWAY_TYPES.filter((h) => d.hallways.includes(h)),
     includeUnknownHeating: d.heatings.length > 0 ? d.includeUnknownHeating : false,
     heatings: HEATING_TYPES.filter((h) => d.heatings.includes(h)),
+    // 전세·월세(BANB-99). "마이너스 갭만"을 켜도 갭 슬라이더 값은 그대로 저장한다(F6 보충 Q12)
+    includeUnknownJeonse: isJeonseOn(d) ? d.includeUnknownJeonse : false,
+    includeUnknownRentYield: isRentYieldOn(d) ? d.includeUnknownRentYield : false,
   }
 }
 
@@ -197,6 +223,9 @@ export default function FilterSheet({ filter, unit, canJudge, budgetLine, sectio
   // ---- 세대수·입주년차·주차
   const hhOn = isHouseholdsOn(draft)
   const ageOn = isAgeOn(draft)
+  const jeonseOn = isJeonseOn(draft)
+  const rentOn = isRentYieldOn(draft)
+  const negOnly = draft.gapNegativeOnly
   const toggleHallway = (h: HallwayType) =>
     set({ hallways: draft.hallways.includes(h) ? draft.hallways.filter((v) => v !== h) : [...draft.hallways, h] })
   const toggleHeating = (h: HeatingType) =>
@@ -367,6 +396,117 @@ export default function FilterSheet({ filter, unit, canJudge, budgetLine, sectio
             {unknownLine('age', '입주년차', ageOn, draft.includeUnknownAge, (v) => set({ includeUnknownAge: v }))}
           </Section>
 
+          {/* 전세(BANB-99): 전세가율·갭가격 한 묶음, 미확인 토글 1개 */}
+          <Section
+            refCb={(el) => (secRefs.current.jeonse = el)}
+            title="전세"
+            note="최근 6개월 실거래 기준"
+            summary={jeonseSheetSummary(draft) ?? '전체'}
+            on={jeonseOn}
+          >
+            <p className="fs-subhead">
+              전세가율 <span className={`v num${isJeonseRatioOn(draft) ? ' on' : ''}`}>{jeonseRatioText(draft, 'long') ?? '전체'}</span>
+            </p>
+            <RangeSlider
+              label="전세가율"
+              scale={JEONSE_RATIO_AXIS.scale}
+              value={edgeToPos(JEONSE_RATIO_AXIS, draft.jeonseRatioMin, draft.jeonseRatioMax)}
+              onChange={(p) => {
+                const v = posToEdge(JEONSE_RATIO_AXIS, p)
+                set({ jeonseRatioMin: v.min, jeonseRatioMax: v.max })
+              }}
+              ticks={JEONSE_RATIO_TICKS}
+              valueText={(p) => jeonseRatioPosText(p)}
+            />
+            <Presets>
+              {JEONSE_RATIO_PRESETS.map((p) => (
+                <Preset
+                  key={p.label}
+                  on={draft.jeonseRatioMin === p.min && draft.jeonseRatioMax === p.max}
+                  onClick={() => set({ jeonseRatioMin: p.min, jeonseRatioMax: p.max })}
+                >
+                  {p.label}
+                </Preset>
+              ))}
+            </Presets>
+            <p className="fs-subhead next">
+              갭가격 <span className={`v num${isGapOn(draft) ? ' on' : ''}`}>{gapText(draft, 'long') ?? '전체'}</span>
+            </p>
+            <RangeSlider
+              label="갭가격"
+              scale={GAP_AXIS.scale}
+              value={edgeToPos(GAP_AXIS, draft.gapMin, draft.gapMax)}
+              onChange={(p) => {
+                const v = posToEdge(GAP_AXIS, p)
+                set({ gapMin: v.min, gapMax: v.max })
+              }}
+              ticks={GAP_TICKS}
+              valueText={(p) => gapPosText(p)}
+              disabled={negOnly}
+            />
+            <Presets>
+              {GAP_PRESETS.map((p) => (
+                <Preset
+                  key={p.label}
+                  on={!negOnly && draft.gapMin === p.min && draft.gapMax === p.max}
+                  disabled={negOnly}
+                  onClick={() => set({ gapMin: p.min, gapMax: p.max })}
+                >
+                  {p.label}
+                </Preset>
+              ))}
+            </Presets>
+            <div className={`fs-switch${negOnly ? ' on' : ''}`}>
+              <div className="t">
+                <b>마이너스 갭만 보기</b>
+                <span>전세가가 매매가보다 높은 평형만</span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={negOnly}
+                aria-label="마이너스 갭만 보기"
+                className={`toggle sm${negOnly ? ' on' : ''}`}
+                onClick={() => set({ gapNegativeOnly: !negOnly })}
+              />
+            </div>
+            {unknownLine('jeonse', '전세', jeonseOn, draft.includeUnknownJeonse, (v) => set({ includeUnknownJeonse: v }))}
+          </Section>
+
+          {/* 월세수익률(BANB-99) */}
+          <Section
+            refCb={(el) => (secRefs.current.rentYield = el)}
+            title="월세수익률"
+            note="최근 6개월 실거래 기준"
+            summary={rentYieldText(draft, 'long') ?? '전체'}
+            on={rentOn}
+          >
+            <RangeSlider
+              label="월세수익률"
+              scale={RENT_YIELD_AXIS.scale}
+              value={edgeToPos(RENT_YIELD_AXIS, draft.rentYieldMin, draft.rentYieldMax)}
+              onChange={(p) => {
+                const v = posToEdge(RENT_YIELD_AXIS, p)
+                set({ rentYieldMin: v.min, rentYieldMax: v.max })
+              }}
+              ticks={RENT_YIELD_TICKS}
+              valueText={(p) => rentYieldPosText(p)}
+            />
+            <Presets>
+              {RENT_YIELD_PRESETS.map((p) => (
+                <Preset
+                  key={p.label}
+                  on={draft.rentYieldMin === p.min && draft.rentYieldMax === p.max}
+                  onClick={() => set({ rentYieldMin: p.min, rentYieldMax: p.max })}
+                >
+                  {p.label}
+                </Preset>
+              ))}
+            </Presets>
+            <p className="fs-cap">연 월세 ÷ (매매가 − 보증금), 세전·비용 제외</p>
+            {unknownLine('rentYield', '월세', rentOn, draft.includeUnknownRentYield, (v) => set({ includeUnknownRentYield: v }))}
+          </Section>
+
           {/* 세대당 주차 */}
           <Section
             refCb={(el) => (secRefs.current.parking = el)}
@@ -472,10 +612,23 @@ function Presets({ children }: { children: ReactNode }) {
   return <div className="fs-chips presets">{children}</div>
 }
 
-function Preset({ on, onClick, role, children }: { on: boolean; onClick: () => void; role?: 'checkbox'; children: ReactNode }) {
+function Preset({
+  on,
+  onClick,
+  role,
+  disabled,
+  children,
+}: {
+  on: boolean
+  onClick: () => void
+  role?: 'checkbox'
+  disabled?: boolean
+  children: ReactNode
+}) {
   return (
     <button
       type="button"
+      disabled={disabled}
       className={`fs-chip${on ? ' on' : ''}`}
       role={role}
       aria-checked={role ? on : undefined}

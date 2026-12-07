@@ -189,8 +189,8 @@ describe('S1-U. 미확인 처리', () => {
     const filter = f({ minHouseholds: 500, minParking: 1.0 })
     const r = applyMapFilter([Z], filter, null)
     expect(r.views).toHaveLength(0)
-    expect(r.unknownExcluded).toEqual({ households: 0, age: 0, parking: 0, hallway: 0, heating: 0 })
-    expect(unknownCounts([Z], filter, null)).toEqual({ households: 0, age: 0, parking: 0, hallway: 0, heating: 0 })
+    expect(r.unknownExcluded).toEqual({ households: 0, age: 0, parking: 0, hallway: 0, heating: 0, jeonse: 0, rentYield: 0 })
+    expect(unknownCounts([Z], filter, null)).toEqual({ households: 0, age: 0, parking: 0, hallway: 0, heating: 0, jeonse: 0, rentYield: 0 })
   })
   it('U-06 세대수 토글만 켬 → 주차 N 에 셈, 지도에는 숨김', () => {
     const filter = f({ minHouseholds: 500, includeUnknownHouseholds: true, minParking: 1.0 })
@@ -207,7 +207,7 @@ describe('S1-U. 미확인 처리', () => {
   it('U-08 주차 통과 + 복도 null → 복도 N 에만 셈', () => {
     const W = complex({ households: 1000, parkingSpaces: 1500, hallwayType: null })
     const filter = f({ minParking: 1.2, hallways: ['계단식'] })
-    expect(applyMapFilter([W], filter, null).unknownExcluded).toEqual({ households: 0, age: 0, parking: 0, hallway: 1, heating: 0 })
+    expect(applyMapFilter([W], filter, null).unknownExcluded).toEqual({ households: 0, age: 0, parking: 0, hallway: 1, heating: 0, jeonse: 0, rentYield: 0 })
   })
   it('U-09·U-10 세 조건 모두 켜짐: 조건마다 자기 N, 토글은 독립', () => {
     const hhU = complex({ households: null, parkingSpaces: null }) // 세대수·주차 둘 다 미확인 → 안 셈
@@ -217,14 +217,14 @@ describe('S1-U. 미확인 처리', () => {
     const hwOnly2 = complex({ hallwayType: null })
     const cs = [hhU, hhOnly, pkOnly, hwOnly, hwOnly2]
     const filter = f({ minHouseholds: 500, minParking: 1.0, hallways: ['계단식'] })
-    expect(applyMapFilter(cs, filter, null).unknownExcluded).toEqual({ households: 0, age: 0, parking: 1, hallway: 2, heating: 0 })
+    expect(applyMapFilter(cs, filter, null).unknownExcluded).toEqual({ households: 0, age: 0, parking: 1, hallway: 2, heating: 0, jeonse: 0, rentYield: 0 })
     // 복도 토글만 켜면 복도 N(2)만큼 늘고, 주차 N 은 그대로
     const hwOn = { ...filter, includeUnknownHallway: true }
     const r = applyMapFilter(cs, hwOn, null)
     expect(r.views.map((v) => v.complex.id)).toEqual([hwOnly.id, hwOnly2.id])
-    expect(r.unknownExcluded).toEqual({ households: 0, age: 0, parking: 1, hallway: 0, heating: 0 })
+    expect(r.unknownExcluded).toEqual({ households: 0, age: 0, parking: 1, hallway: 0, heating: 0, jeonse: 0, rentYield: 0 })
     // 입주년차 N 은 조건과 무관하게 센다(시트는 조건이 켜졌을 때만 보여 줌). 표본은 연도가 없어 hwOnly·hwOnly2 가 들어감
-    expect(unknownCounts(cs, hwOn, null)).toEqual({ households: 0, age: 2, parking: 1, hallway: 2, heating: 0 })
+    expect(unknownCounts(cs, hwOn, null)).toEqual({ households: 0, age: 2, parking: 1, hallway: 2, heating: 0, jeonse: 0, rentYield: 0 })
   })
   it('U-11 세대수 0: 세대수 조건에선 탈락(미확인 아님), 주차 조건에선 미확인', () => {
     expect(applyMapFilter([P5], f({ minHouseholds: 100 }), null).unknownExcluded.households).toBe(0)
@@ -278,6 +278,15 @@ describe('S1-L. 이 기기 저장값', () => {
       includeUnknownHallway: false,
       heatings: [],
       includeUnknownHeating: false,
+      jeonseRatioMin: null,
+      jeonseRatioMax: null,
+      gapMin: null,
+      gapMax: null,
+      gapNegativeOnly: false,
+      includeUnknownJeonse: false,
+      rentYieldMin: null,
+      rentYieldMax: null,
+      includeUnknownRentYield: false,
     })
   })
   it('L-02 새 값 저장 → 다시 읽기 = 같은 값', () => {

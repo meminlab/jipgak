@@ -10,12 +10,17 @@
  *   - 세대당 주차(BANB-84 S1): parking_spaces ÷ households ≥ 최소값(반올림 전 값으로 비교). 주차·세대수가 비었거나 세대수 0이면 미확인
  *   - 복도유형(S1): 계단식·복도식·혼합식 중 고른 것. 그 밖의 값(빈 값·"기타"·변형)은 미확인
  *   - 난방(BANB-94): 지역난방·개별난방·중앙난방 중 고른 것. 앞뒤 공백 정리 후 정확히 같을 때만, 그 밖은 미확인
+ *   - 전세(BANB-99, 평형 단위): 전세가율(area_types.jeonse_ratio, 정수 %)·갭(jeonse_gap, 만원) 범위, 또는 "마이너스 갭만"(갭 < 0)
+ *   - 월세수익률(BANB-99, 평형 단위): rent_yield_tenths(0.1% 단위 정수) 범위. DB 계산값을 그대로 비교해 표시값 = 판정값(부동소수 없음)
  * 금액·평형 조건이 하나라도 켜지면 거래 없는 평형은 탈락한다.
- * 미확인 처리는 다섯 조건(세대수·입주년차·주차·복도·난방)이 같다: 조건마다 "미확인 단지도 보기" 토글, "미확인 N곳" = 그 조건만 미확인이라 빠진 단지 수.
+ * 금액·평형·예산·전세·월세 조건은 한 평형이 동시에 만족해야 한다(BANB-92 F6).
+ * 미확인 처리는 일곱 조건(세대수·입주년차·주차·복도·난방·전세·월세수익률)이 같다: 조건마다 "미확인 단지도 보기" 토글, "미확인 N곳" = 그 조건만 미확인이라 빠진 단지 수.
+ *   전세·월세는 평형 단위 미확인(F6 보충 Q13): 모든 조건을 만족하는 평형이 없고, 알려진 조건은 모두 만족하면서 전세(또는 월세)만 미확인인 평형이 있으면
+ *   그 단지는 미확인. 단지의 미확인 조건 = 그런 평형들의 미확인 조건 합집합 + 단지 단위 미확인 조건.
  * 마커 대표 평형·색은 조건을 통과한 평형만으로 viewComplex 규칙을 적용한다(결정 기록 Q1).
  */
 import type { AreaUnit } from '../areaUnit'
-import { ageYears, viewComplexOf, type ComplexSummary, type ComplexView, type Judge, type TradedArea } from './summary'
+import { ageYears, viewComplexOf, type AreaSummary, type ComplexSummary, type ComplexView, type Judge, type TradedArea } from './summary'
 
 // ---------------------------------------------------------------------------
 // 선택지
@@ -46,6 +51,13 @@ export const AGE_MIN_OPTIONS: readonly number[] = AGE_OPTIONS.filter((v) => v > 
 
 /** 세대당 주차 최소값 선택지(하나만 고름) */
 export const PARKING_OPTIONS: readonly number[] = [0.8, 1.0, 1.2, 1.5]
+
+/** 전세가율 눈금(%, BANB-99): 제한 없음 · 40 … 90 · 제한 없음. 하한·상한 모두 이 값만 저장한다 */
+export const JEONSE_RATIO_OPTIONS: readonly number[] = [40, 50, 60, 70, 80, 90]
+/** 갭가격 눈금(만원): 제한 없음(마이너스 포함) · 0 · 5천만 · 1억 · 2억 · 3억 · 5억 · 제한 없음 */
+export const GAP_OPTIONS: readonly number[] = [0, 5000, 10000, 20000, 30000, 50000]
+/** 월세수익률 눈금(%): 제한 없음 · 2 … 6 · 제한 없음 */
+export const RENT_YIELD_OPTIONS: readonly number[] = [2, 3, 4, 5, 6]
 
 /** 복도유형 선택지. 순서 = 화면·칩 요약 순서(고정, QA Q6) */
 export const HALLWAY_TYPES = ['계단식', '복도식', '혼합식'] as const
@@ -120,6 +132,20 @@ export interface MapFilter {
   /** 난방(여러 개, HEATING_TYPES 순서, BANB-94). 빈 배열 = 조건 없음 */
   heatings: HeatingType[]
   includeUnknownHeating: boolean
+  /** 전세가율 하한·상한(%, BANB-99). null = 제한 없음 */
+  jeonseRatioMin: number | null
+  jeonseRatioMax: number | null
+  /** 갭가격 하한·상한(만원). 하한 null = 제한 없음(마이너스 포함) */
+  gapMin: number | null
+  gapMax: number | null
+  /** 켜면 갭 < 0만(gapMin·gapMax 는 남겨 두고 판정에서 무시) */
+  gapNegativeOnly: boolean
+  /** 전세가율·갭 한 묶음의 미확인 토글 */
+  includeUnknownJeonse: boolean
+  /** 월세수익률 하한·상한(%). null = 제한 없음 */
+  rentYieldMin: number | null
+  rentYieldMax: number | null
+  includeUnknownRentYield: boolean
 }
 
 export const DEFAULT_FILTER: MapFilter = {
@@ -138,6 +164,15 @@ export const DEFAULT_FILTER: MapFilter = {
   includeUnknownHallway: false,
   heatings: [],
   includeUnknownHeating: false,
+  jeonseRatioMin: null,
+  jeonseRatioMax: null,
+  gapMin: null,
+  gapMax: null,
+  gapNegativeOnly: false,
+  includeUnknownJeonse: false,
+  rentYieldMin: null,
+  rentYieldMax: null,
+  includeUnknownRentYield: false,
 }
 
 /** 키는 v1 그대로 둔다. 새 항목은 추가만 하고, 없으면 기본값으로 읽는다(옛 값 호환, QA L-01). */
@@ -155,13 +190,33 @@ export function isAgeOn(f: MapFilter): boolean {
   return f.minAge !== null || f.maxAge !== null
 }
 
-/** 켜진 항목 수(칩 줄 [필터 N]). 금액·평형·세대수·입주년차·주차·복도·난방 각 1 */
+export function isJeonseRatioOn(f: MapFilter): boolean {
+  return f.jeonseRatioMin !== null || f.jeonseRatioMax !== null
+}
+
+export function isGapOn(f: MapFilter): boolean {
+  return f.gapNegativeOnly || f.gapMin !== null || f.gapMax !== null
+}
+
+/** 전세 묶음(전세가율·갭) 중 하나라도 켜짐 */
+export function isJeonseOn(f: MapFilter): boolean {
+  return isJeonseRatioOn(f) || isGapOn(f)
+}
+
+export function isRentYieldOn(f: MapFilter): boolean {
+  return f.rentYieldMin !== null || f.rentYieldMax !== null
+}
+
+/** 켜진 항목 수(칩 줄 [필터 N]) = 요약 칩 수. 금액·평형·세대수·입주년차·전세가율·갭·월세수익률·주차·복도·난방 각 1 */
 export function activeCount(f: MapFilter): number {
   return [
     isPriceOn(f),
     f.buckets.length > 0,
     isHouseholdsOn(f),
     isAgeOn(f),
+    isJeonseRatioOn(f),
+    isGapOn(f),
+    isRentYieldOn(f),
     f.minParking !== null,
     f.hallways.length > 0,
     f.heatings.length > 0,
@@ -190,9 +245,15 @@ export function effectiveFilter(f: MapFilter, canJudge: boolean): MapFilter {
 // 판정
 // ---------------------------------------------------------------------------
 
+/** 단지 단위로 미확인이 정해지는 조건 */
+export type ComplexUnknownKind = 'households' | 'age' | 'parking' | 'hallway' | 'heating'
+/** 평형 단위로 미확인이 정해지는 조건(BANB-99). jeonse = 전세가율·갭 한 묶음 */
+export type AreaUnknownKind = 'jeonse' | 'rentYield'
 /** 미확인이 생길 수 있는 조건 */
-export type UnknownKind = 'households' | 'age' | 'parking' | 'hallway' | 'heating'
-export const UNKNOWN_KINDS: readonly UnknownKind[] = ['households', 'age', 'parking', 'hallway', 'heating']
+export type UnknownKind = ComplexUnknownKind | AreaUnknownKind
+export const COMPLEX_UNKNOWN_KINDS: readonly ComplexUnknownKind[] = ['households', 'age', 'parking', 'hallway', 'heating']
+export const AREA_UNKNOWN_KINDS: readonly AreaUnknownKind[] = ['jeonse', 'rentYield']
+export const UNKNOWN_KINDS: readonly UnknownKind[] = [...COMPLEX_UNKNOWN_KINDS, ...AREA_UNKNOWN_KINDS]
 export type UnknownCounts = Record<UnknownKind, number>
 
 export interface FilterResult {
@@ -209,29 +270,88 @@ function isTraded(a: ComplexSummary['areas'][number]): a is TradedArea {
   return a.latestPrice !== null && a.latestDate !== null
 }
 
+/** 평형의 전세(전세가율·갭) 또는 월세수익률 값이 없는지(DB 요약 null = 창 안 거래 0건 또는 매매 0건) */
+export function isAreaUnknown(a: AreaSummary, kind: AreaUnknownKind): boolean {
+  if (kind === 'jeonse') return a.jeonseRatio == null || a.jeonseGap == null
+  return a.rentYieldTenths == null
+}
+
+function areaCondOf(f: MapFilter, kind: AreaUnknownKind): { on: boolean; includeUnknown: boolean } {
+  return kind === 'jeonse'
+    ? { on: isJeonseOn(f), includeUnknown: f.includeUnknownJeonse }
+    : { on: isRentYieldOn(f), includeUnknown: f.includeUnknownRentYield }
+}
+
+/** 값이 있는 평형의 전세·월세 조건 통과(양 끝 포함). 월세수익률은 0.1% 단위 정수끼리 비교 */
+function areaKnownPass(a: AreaSummary, f: MapFilter, kind: AreaUnknownKind): boolean {
+  if (kind === 'rentYield') {
+    return inRange(a.rentYieldTenths!, f.rentYieldMin === null ? null : f.rentYieldMin * 10, f.rentYieldMax === null ? null : f.rentYieldMax * 10)
+  }
+  if (isJeonseRatioOn(f) && !inRange(a.jeonseRatio!, f.jeonseRatioMin, f.jeonseRatioMax)) return false
+  if (f.gapNegativeOnly) return a.jeonseGap! < 0
+  return inRange(a.jeonseGap!, f.gapMin, f.gapMax)
+}
+
+/** 평형 조건 결과: 모두 만족하는 평형이 있으면 view, 없고 미확인만 남은 평형이 있으면 그 미확인 조건, 그 밖은 null(탈락) */
+type AreaOutcome = { view: ComplexView } | { unknown: AreaUnknownKind[] } | null
+
+function areaOutcome(complex: ComplexSummary, f: MapFilter, judge: Judge | null): AreaOutcome {
+  const priceCond = isPriceOn(f) || f.buckets.length > 0
+  const kinds = AREA_UNKNOWN_KINDS.filter((k) => areaCondOf(f, k).on)
+  if (!priceCond && kinds.length === 0) return { view: viewComplexOf(complex, complex.areas, judge) }
+  const buckets = new Set(f.buckets)
+  const passed: AreaSummary[] = []
+  const unknownAreas: { area: AreaSummary; kinds: AreaUnknownKind[] }[] = []
+  for (const a of complex.areas) {
+    if (
+      priceCond &&
+      !(
+        isTraded(a) &&
+        (f.priceMin === null || a.latestPrice >= f.priceMin) &&
+        (typeof f.priceMax !== 'number' || a.latestPrice <= f.priceMax) &&
+        (buckets.size === 0 || buckets.has(bucketOf(a.exclusiveArea)))
+      )
+    )
+      continue
+    const missing: AreaUnknownKind[] = []
+    let failed = false
+    for (const k of kinds) {
+      if (isAreaUnknown(a, k)) {
+        if (!areaCondOf(f, k).includeUnknown) missing.push(k)
+      } else if (!areaKnownPass(a, f, k)) {
+        failed = true
+        break
+      }
+    }
+    if (failed) continue
+    if (missing.length === 0) passed.push(a)
+    else unknownAreas.push({ area: a, kinds: missing })
+  }
+  // "내 예산까지": judge 가 없으면 effectiveFilter 로 걸러지지만 방어적으로 예산 조건 미적용
+  const budget = f.priceMax === 'budget' && judge !== null
+  if (passed.length > 0) {
+    const view = viewComplexOf(complex, passed, judge)
+    // 통과 평형 중 예산 안 평형이 있어야 보인다. 있으면 viewComplexOf 가 이미 예산 안 평형을 대표로 골랐다.
+    if (!budget || view.inBudget === true) return { view }
+  }
+  const inBudget = (a: AreaSummary) => {
+    if (!isTraded(a)) return false
+    const need = judge!(complex, a)
+    return need.balanceWon !== null && need.balanceWon >= 0
+  }
+  const left = budget ? unknownAreas.filter((u) => inBudget(u.area)) : unknownAreas
+  if (left.length === 0) return null
+  return { unknown: AREA_UNKNOWN_KINDS.filter((k) => left.some((u) => u.kinds.includes(k))) }
+}
+
 /**
- * 단지 하나에 평형 조건(금액·평형·예산)을 적용해 화면용 판정을 만든다. 통과하는 평형이 없으면 null.
+ * 단지 하나에 평형 조건(금액·평형·예산·전세·월세)을 적용해 화면용 판정을 만든다. 모든 조건을 만족하는 평형이 없으면 null
+ * (전세·월세 미확인 토글이 꺼져 있어 미확인 평형만 남은 경우도 null).
  * judge 는 마커 색·필요 자금 계산용(내 조건 없으면 null). "내 예산까지"는 judge 가 있을 때만 의미가 있다.
  */
 export function viewFiltered(complex: ComplexSummary, f: MapFilter, judge: Judge | null): ComplexView | null {
-  const areaCond = isPriceOn(f) || f.buckets.length > 0
-  if (!areaCond) return viewComplexOf(complex, complex.areas, judge)
-  const buckets = new Set(f.buckets)
-  const passed = complex.areas.filter(
-    (a): a is TradedArea =>
-      isTraded(a) &&
-      (f.priceMin === null || a.latestPrice >= f.priceMin) &&
-      (typeof f.priceMax !== 'number' || a.latestPrice <= f.priceMax) &&
-      (buckets.size === 0 || buckets.has(bucketOf(a.exclusiveArea))),
-  )
-  if (passed.length === 0) return null
-  const view = viewComplexOf(complex, passed, judge)
-  if (f.priceMax === 'budget') {
-    if (judge === null) return view // effectiveFilter 로 걸러지지만 방어적으로: 판정 불가면 예산 조건 미적용
-    // 통과 평형 중 예산 안 평형이 있어야 보인다. 있으면 viewComplexOf 가 이미 예산 안 평형을 대표로 골랐다.
-    return view.inBudget === true ? view : null
-  }
-  return view
+  const o = areaOutcome(complex, f, judge)
+  return o !== null && 'view' in o ? o.view : null
 }
 
 /**
@@ -284,7 +404,7 @@ export function kstYear(now: Date = new Date()): number {
 }
 
 /** 이 단지의 그 항목 값이 미확인인지(조건 값과 무관). todayYear 는 입주년차 판정용 */
-export function isUnknown(c: ComplexSummary, kind: UnknownKind, todayYear: number = kstYear()): boolean {
+export function isUnknown(c: ComplexSummary, kind: ComplexUnknownKind, todayYear: number = kstYear()): boolean {
   switch (kind) {
     case 'households':
       return c.households === null
@@ -300,7 +420,7 @@ export function isUnknown(c: ComplexSummary, kind: UnknownKind, todayYear: numbe
 }
 
 /** 조건이 켜져 있는지, 토글 상태 */
-function condOf(f: MapFilter, kind: UnknownKind): { on: boolean; includeUnknown: boolean } {
+function condOf(f: MapFilter, kind: ComplexUnknownKind): { on: boolean; includeUnknown: boolean } {
   switch (kind) {
     case 'households':
       return { on: isHouseholdsOn(f), includeUnknown: f.includeUnknownHouseholds }
@@ -321,7 +441,7 @@ function inRange(v: number, min: number | null, max: number | null): boolean {
 }
 
 /** 값이 확인된 단지의 조건 통과 여부(isUnknown 이 false 일 때만 부른다) */
-function knownPass(c: ComplexSummary, f: MapFilter, kind: UnknownKind, todayYear: number): boolean {
+function knownPass(c: ComplexSummary, f: MapFilter, kind: ComplexUnknownKind, todayYear: number): boolean {
   switch (kind) {
     case 'households':
       return inRange(c.households!, f.minHouseholds, f.maxHouseholds)
@@ -337,14 +457,14 @@ function knownPass(c: ComplexSummary, f: MapFilter, kind: UnknownKind, todayYear
 }
 
 /** 조건 하나의 판정: 통과 / 탈락 / 미확인(토글 꺼짐). 조건이 꺼졌거나 미확인+토글 켜짐이면 통과 */
-function condPass(c: ComplexSummary, f: MapFilter, kind: UnknownKind, todayYear: number): boolean | 'unknown' {
+function condPass(c: ComplexSummary, f: MapFilter, kind: ComplexUnknownKind, todayYear: number): boolean | 'unknown' {
   const { on, includeUnknown } = condOf(f, kind)
   if (!on) return true
   if (isUnknown(c, kind, todayYear)) return includeUnknown ? true : 'unknown'
   return knownPass(c, f, kind, todayYear)
 }
 
-const zeroCounts = (): UnknownCounts => ({ households: 0, age: 0, parking: 0, hallway: 0, heating: 0 })
+const zeroCounts = (): UnknownCounts => ({ households: 0, age: 0, parking: 0, hallway: 0, heating: 0, jeonse: 0, rentYield: 0 })
 
 /**
  * 화면 안 단지 전체에 필터를 적용한다. f 는 effectiveFilter 를 거친 값을 넘긴다.
@@ -361,16 +481,17 @@ export function applyMapFilter(
   for (const c of complexes) {
     const unknowns: UnknownKind[] = []
     let failed = false
-    for (const kind of UNKNOWN_KINDS) {
+    for (const kind of COMPLEX_UNKNOWN_KINDS) {
       const r = condPass(c, f, kind, todayYear)
       if (r === false) failed = true
       else if (r === 'unknown') unknowns.push(kind)
     }
     if (failed) continue
-    const view = viewFiltered(c, f, judge)
-    if (view === null) continue
-    if (unknowns.length === 0) views.push(view)
-    else if (unknowns.length === 1) unknownExcluded[unknowns[0]]++
+    const o = areaOutcome(c, f, judge)
+    if (o === null) continue
+    if ('unknown' in o) unknowns.push(...o.unknown)
+    else if (unknowns.length === 0) views.push(o.view)
+    if (unknowns.length === 1) unknownExcluded[unknowns[0]]++
   }
   return { views, unknownExcluded }
 }
@@ -387,9 +508,20 @@ export function unknownCount(
   todayYear: number = kstYear(),
 ): number {
   let n = 0
+  if (kind === 'jeonse' || kind === 'rentYield') {
+    // 평형 단위: 그 조건의 토글을 끈 채로 판정해 미확인 조건이 정확히 그것 하나인 단지(조건이 꺼져 있으면 0)
+    if (!areaCondOf(f, kind).on) return 0
+    const g: MapFilter = kind === 'jeonse' ? { ...f, includeUnknownJeonse: false } : { ...f, includeUnknownRentYield: false }
+    for (const c of complexes) {
+      if (COMPLEX_UNKNOWN_KINDS.some((k) => condPass(c, g, k, todayYear) !== true)) continue
+      const o = areaOutcome(c, g, judge)
+      if (o !== null && 'unknown' in o && o.unknown.length === 1 && o.unknown[0] === kind) n++
+    }
+    return n
+  }
   for (const c of complexes) {
     if (!isUnknown(c, kind, todayYear)) continue
-    if (UNKNOWN_KINDS.some((k) => k !== kind && condPass(c, f, k, todayYear) !== true)) continue
+    if (COMPLEX_UNKNOWN_KINDS.some((k) => k !== kind && condPass(c, f, k, todayYear) !== true)) continue
     if (viewFiltered(c, f, judge) !== null) n++
   }
   return n
@@ -413,13 +545,19 @@ export function unknownHouseholdCount(complexes: readonly ComplexSummary[], f: M
 
 /**
  * "단지 정보를 모으는 중이라 미확인이 많아요" 안내(BANB-85 Q2):
- * 분모 = 불러온 영역 단지 전체, 분자 = 켜진 세대수·입주년차·주차·복도·난방 조건 중 하나라도 미확인인 단지(토글 무관, 한 단지는 1번).
+ * 분모 = 불러온 영역 단지 전체, 분자 = 켜진 세대수·입주년차·주차·복도·난방·전세·월세수익률 조건 중 하나라도 미확인인 단지(토글 무관, 한 단지는 1번).
+ * 전세·월세는 평형 단위 값이라, 그 값이 있는 평형이 하나도 없는 단지를 미확인으로 센다(BANB-99 개발 결정).
  * 조건이 모두 꺼졌거나 단지가 없으면 띄우지 않는다. 절반 이상(≥ 50%)이면 띄운다.
  */
 export function manyUnknown(complexes: readonly ComplexSummary[], f: MapFilter, todayYear: number = kstYear()): boolean {
-  const kinds = UNKNOWN_KINDS.filter((k) => condOf(f, k).on)
-  if (kinds.length === 0 || complexes.length === 0) return false
-  const n = complexes.filter((c) => kinds.some((k) => isUnknown(c, k, todayYear))).length
+  const kinds = COMPLEX_UNKNOWN_KINDS.filter((k) => condOf(f, k).on)
+  const areaKinds = AREA_UNKNOWN_KINDS.filter((k) => areaCondOf(f, k).on)
+  if ((kinds.length === 0 && areaKinds.length === 0) || complexes.length === 0) return false
+  const n = complexes.filter(
+    (c) =>
+      kinds.some((k) => isUnknown(c, k, todayYear)) ||
+      areaKinds.some((k) => c.areas.every((a) => isAreaUnknown(a, k))),
+  ).length
   return n * 2 >= complexes.length
 }
 
@@ -520,6 +658,73 @@ export function ageSummary(f: MapFilter): string | null {
   return ageText(f, 'short')
 }
 
+/** 범위 요약 공통(BANB-92 F6 보충 표). long = 시트 항목 요약, short = 칩(prefix 붙음) */
+function rangeSummary(
+  lo: number | null,
+  hi: number | null,
+  label: (v: number) => string,
+  form: 'long' | 'short',
+  prefix: string,
+): string | null {
+  if (lo === null && hi === null) return null
+  const p = form === 'short' ? `${prefix} ` : ''
+  if (lo !== null && hi === null) return form === 'long' ? `${label(lo)} 이상` : `${p}${label(lo)}+`
+  if (lo === null) return form === 'long' ? `${label(hi!)} 이하` : `${p}~${label(hi!)}`
+  if (lo === hi) return `${p}${label(lo)}`
+  return `${p}${stripUnit(label(lo), label(hi!))}~${label(hi!)}`
+}
+
+/** "60%"~"80%" → "60~80%", "5천만"~"1억" → "5천만~1억"(단위가 같을 때만 앞쪽 단위를 뺀다) */
+function stripUnit(a: string, b: string): string {
+  const unit = (v: string) => (v.endsWith('천만') ? '천만' : v.endsWith('억') ? '억' : v.endsWith('%') ? '%' : '')
+  const ua = unit(a)
+  return ua !== '' && ua === unit(b) ? a.slice(0, a.length - ua.length) : a
+}
+
+const pct = (v: number) => `${v}%`
+
+/** 갭 금액 표기(눈금 값): 0 → "0", 5000 → "5천만", 10000 → "1억", 50000 → "5억" */
+export function gapAmountLabel(v: number): string {
+  if (v === 0) return '0'
+  return v % 10000 === 0 ? `${v / 10000}억` : `${v / 1000}천만`
+}
+
+/** 전세가율 요약: `60% 이상` / `전세가율 60%+`, `70% 이하` / `전세가율 ~70%`, `60~80%` / `전세가율 60~80%`, 같은 값 `60%` */
+export function jeonseRatioText(f: MapFilter, form: 'long' | 'short'): string | null {
+  return rangeSummary(f.jeonseRatioMin, f.jeonseRatioMax, pct, form, '전세가율')
+}
+
+/** 갭 요약: `1억 이상` / `갭 1억+`, `1억 이하` / `갭 ~1억`, `0~1억` / `갭 0~1억`, 스위치 `마이너스 갭만` / `마이너스 갭` */
+export function gapText(f: MapFilter, form: 'long' | 'short'): string | null {
+  if (f.gapNegativeOnly) return form === 'long' ? '마이너스 갭만' : '마이너스 갭'
+  return rangeSummary(f.gapMin, f.gapMax, gapAmountLabel, form, '갭')
+}
+
+/** 월세수익률 요약: `3% 이상` / `월세수익률 3%+`, `5% 이하` / `월세수익률 ~5%`, `3~5%` / `월세수익률 3~5%` */
+export function rentYieldText(f: MapFilter, form: 'long' | 'short'): string | null {
+  return rangeSummary(f.rentYieldMin, f.rentYieldMax, pct, form, '월세수익률')
+}
+
+export function jeonseRatioSummary(f: MapFilter): string | null {
+  return jeonseRatioText(f, 'short')
+}
+export function gapSummary(f: MapFilter): string | null {
+  return gapText(f, 'short')
+}
+export function rentYieldSummary(f: MapFilter): string | null {
+  return rentYieldText(f, 'short')
+}
+
+/** 시트 "전세" 항목 큰 요약(시안 B안): `전세가율 60% 이상 · 갭 3억 이하` / `마이너스 갭만`. 둘 다 꺼지면 null */
+export function jeonseSheetSummary(f: MapFilter): string | null {
+  const r = jeonseRatioText(f, 'long')
+  const g = gapText(f, 'long')
+  const parts = [r === null ? null : `전세가율 ${r}`, g === null ? null : f.gapNegativeOnly ? g : `갭 ${g}`].filter(
+    (v): v is string => v !== null,
+  )
+  return parts.length === 0 ? null : parts.join(' · ')
+}
+
 /** 주차 선택지 표기 "1.0대": 선택지와 칩이 같은 표기(QA Q5) */
 export function parkingOptionLabel(v: number): string {
   return `${v.toFixed(1)}대`
@@ -556,6 +761,9 @@ export function filterSummary(f: MapFilter, unit: AreaUnit): string | null {
     bucketSummary(f.buckets, unit),
     householdSummary(f),
     ageSummary(f),
+    jeonseRatioSummary(f),
+    gapSummary(f),
+    rentYieldSummary(f),
     parkingSummary(f),
     hallwaySummary(f),
     heatingSummary(f),
@@ -672,6 +880,10 @@ export function readMapFilter(obj: unknown): ReadFilter {
     upper('maxHouseholds', HOUSEHOLD_OPTIONS),
   )
   const [minAge, maxAge] = range(lower('minAge', AGE_MIN_OPTIONS, 1), upper('maxAge', AGE_OPTIONS))
+  // 전세·월세(BANB-99): 눈금 값만, 하한 > 상한이면 그 항목만 기본값
+  const [jeonseRatioMin, jeonseRatioMax] = range(upper('jeonseRatioMin', JEONSE_RATIO_OPTIONS), upper('jeonseRatioMax', JEONSE_RATIO_OPTIONS))
+  const [gapMin, gapMax] = range(upper('gapMin', GAP_OPTIONS), upper('gapMax', GAP_OPTIONS))
+  const [rentYieldMin, rentYieldMax] = range(upper('rentYieldMin', RENT_YIELD_OPTIONS), upper('rentYieldMax', RENT_YIELD_OPTIONS))
   return {
     filter: {
       priceMin,
@@ -693,6 +905,15 @@ export function readMapFilter(obj: unknown): ReadFilter {
       includeUnknownHallway: pick('includeUnknownHallway', isBool, false),
       heatings,
       includeUnknownHeating: pick('includeUnknownHeating', isBool, false),
+      jeonseRatioMin,
+      jeonseRatioMax,
+      gapMin,
+      gapMax,
+      gapNegativeOnly: pick('gapNegativeOnly', isBool, false),
+      includeUnknownJeonse: pick('includeUnknownJeonse', isBool, false),
+      rentYieldMin,
+      rentYieldMax,
+      includeUnknownRentYield: pick('includeUnknownRentYield', isBool, false),
     },
     broken,
     widened,
