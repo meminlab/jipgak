@@ -939,6 +939,8 @@ table.tr tr.cancel s { text-decoration: line-through; }
 .rc-again { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; font-size: 14px; flex: none; }
 .rc-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; margin-bottom: 8px; border-radius: var(--r-md); background: var(--ink-100); font-size: 13px; color: var(--ink-700); }
 .rc-banner .linkbtn { flex: none; min-height: 44px; font-size: 14px; }
+.rc-empty-hh { display: flex; justify-content: center; margin-top: 4px; }
+.rc-empty-hh .linkbtn { min-height: 44px; padding: 0 12px; font-size: 14px; }
 .rc-chips { margin-top: 0; padding-top: 6px; }
 /* 넘치면 오른쪽 끝을 흐리게(밀어서 더 보기) */
 .rc-chips.more { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent); }

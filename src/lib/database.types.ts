@@ -496,7 +496,7 @@ isOneToOne: false
 { Args: { "p": Json }; Returns: boolean
                            },
 "recommend_complexes":
-{ Args: { "p_buckets"?: (string)[],"p_budget"?: Json,"p_commuters"?: Json,"p_excluded"?: (number)[],"p_prefs"?: (string)[],"p_regions"?: (string)[] }; Returns: Json
+{ Args: { "p_buckets"?: (string)[],"p_budget"?: Json,"p_commuters"?: Json,"p_excluded"?: (number)[],"p_min_households"?: number,"p_prefs"?: (string)[],"p_regions"?: (string)[] }; Returns: Json
                            },
 "recommend_filters_ok":
 { Args: { "p": Json }; Returns: boolean

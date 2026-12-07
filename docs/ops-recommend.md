@@ -8,6 +8,7 @@
 |---|---|---|
 | DB | `supabase/migrations/20261217000000_recommend.sql` | `policy_rules` `recommend.scoring` 1행, `area_market_metrics`(공개 읽기·service_role 쓰기), `refresh_area_market_metrics(오늘)`(service_role), `user_preferences`(본인만), `recommend_complexes(…)`(로그인 사용자) |
 | DB(R1b) | `supabase/migrations/20261218000000_recommend_r1b.sql` | `recommend.scoring` 에 `turnover_min_households` 추가, `recommend_complexes` 교체(2개 이상만 시장 점수·100세대 미만 회전율 제외·응답 `marketCandidates`) |
+| DB(최소 세대수) | `supabase/migrations/20261221000000_recommend_min_households.sql` | `recommend_filters_ok` 에 `min_households` 허용, `recommend_complexes` 7인자로 교체(`p_min_households`, 옛 6인자 삭제). 기본 300 은 앱 상수 `settings.ts` `DEFAULT_MIN_HOUSEHOLDS`(policy_rules 아님) |
 | 갱신 cron | `supabase/scripts/schedule_market_metrics.sql` | 매일 08:00 KST, 이 실행에만 시간 제한 10분(DB 기본 2분, `20261219000000_market_metrics_timeout.sql`). 결과는 `ops_metrics` job `market_metrics` |
 | 정적 파일 | `public/geo/sigungu-adjacency-20261001.json`, `public/geo/stations-20260625.json` | 인접 구 표·근무지 역 목록. `scripts/recommend/build-geo.mjs` 로 한 번 만들어 커밋(API 호출 0건) |
 | 계산 규칙(앱) | `src/lib/recommend/` | `settings.ts`(저장 형태·RPC 인자), `budget.ts`(시군구별 최대 매수가), `card.ts`(칩·문구·기여 막대), `geo.ts`(인접 구 계산) |

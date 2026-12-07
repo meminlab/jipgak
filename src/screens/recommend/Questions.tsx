@@ -1,6 +1,6 @@
 /**
  * 추천 질문 3단계(시안 BANB-125 ③·④·⑤) — 탭 위를 덮는 전체 화면.
- *   1/3 거르기: 평형 칩(여러 개) + 예산 안 단지만
+ *   1/3 거르기: 평형 칩(여러 개) + 세대수 칩(하나, BANB-138) + 예산 안 단지만
  *   2/3 출퇴근(선택): 사람 카드(최대 2명) · 대중교통/자차 · 근무지(역 또는 구·동)
  *   3/3 중요한 순서(선택): 누른 순서대로 번호, 손잡이로 순서 바꾸기, 선호 지역 구 칩(최대 5)
  * 아래 고정 [이전][다음 · 후보 N개]. 마지막은 [결과 보기 N개]. 건너뛰기 = 지금까지 고른 것으로 바로 결과.
@@ -13,6 +13,7 @@ import type { SidoGroup } from '../../lib/map/regions'
 import { formatManwon } from '../../lib/money'
 import {
   activeCommuters,
+  HOUSEHOLD_MIN_OPTIONS,
   MAX_COMMUTERS,
   MAX_REGIONS,
   pickPref,
@@ -70,8 +71,8 @@ export default function Questions({ initial, seedMoney, geo, countOf, onOpenCond
   const [note, setNote] = useState<string | null>(null)
   const budgetOk = seedMoney !== null
 
-  // 후보 수: 평형·예산이 바뀔 때만 다시 센다
-  const countKey = `${s.buckets.join(',')}|${s.budget && budgetOk}`
+  // 후보 수: 평형·세대수·예산이 바뀔 때만 다시 센다
+  const countKey = `${s.buckets.join(',')}|${s.minHouseholds}|${s.budget && budgetOk}`
   useEffect(() => {
     let alive = true
     const id = window.setTimeout(() => {
@@ -84,7 +85,7 @@ export default function Questions({ initial, seedMoney, geo, countOf, onOpenCond
       alive = false
       window.clearTimeout(id)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- countKey 가 평형·예산을 담는다
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- countKey 가 평형·세대수·예산을 담는다
   }, [countKey])
 
   // 뒤로 가기(브라우저·안드로이드)로 닫기. 열 때 기록을 하나 쌓고, 닫거나 끝낼 때 그 기록을 되돌린다
@@ -159,6 +160,22 @@ export default function Questions({ initial, seedMoney, geo, countOf, onOpenCond
               })}
             </div>
             <p className="caption rq-hint">안 고르면 모든 평형을 봐요.</p>
+            <div className="rq-sec">
+              <h3 id="rq-hh">세대수</h3>
+              <span className="caption">고른 세대수 이상만 봐요</span>
+            </div>
+            <div className="rq-chips" role="radiogroup" aria-labelledby="rq-hh">
+              {HOUSEHOLD_MIN_OPTIONS.map((v) => {
+                const on = s.minHouseholds === v
+                return (
+                  <button key={v} type="button" role="radio" aria-checked={on} className={on ? 'rq-chip on' : 'rq-chip'} onClick={() => setS({ ...s, minHouseholds: v })}>
+                    {on && <Check aria-hidden size={16} strokeWidth={2.25} />}
+                    {v === 0 ? '제한 없음' : v.toLocaleString('ko-KR')}
+                  </button>
+                )
+              })}
+            </div>
+            {s.minHouseholds > 0 && <p className="caption rq-hint">세대수를 모르는 단지는 빠져요.</p>}
             <div className="rq-sec">
               <h3>예산</h3>
             </div>

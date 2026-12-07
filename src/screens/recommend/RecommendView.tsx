@@ -21,6 +21,7 @@ import {
   effectivePrefs,
   emptySettings,
   excludeComplex,
+  fewResultsLine,
   filterSummary,
   MAX_EXCLUDED,
   movePref,
@@ -313,7 +314,7 @@ export default function RecommendView({ userId, unit, onOpenDetail, onOpenCondit
               <span className="rq-num num">1</span>
               <span>
                 거르기
-                <small>평형 · 예산 안만</small>
+                <small>평형 · 세대수 · 예산 안만</small>
               </span>
             </li>
             <li>
@@ -373,6 +374,13 @@ export default function RecommendView({ userId, unit, onOpenDetail, onOpenCondit
     result.state === 'ready' && items.length > 0
       ? commuteNotices({ targets: targets.length, guOnly: hasGuOnlyTransit(s), limited: commuteLookup.limited, night: commuteLookup.night })
       : []
+  // 적은 결과 안내(BANB-138): 세대수 거르기가 켜져 있고 보이는 결과가 1~9개
+  const fewLine = result.state === 'ready' ? fewResultsLine(s.minHouseholds, items.length) : null
+  const changeHouseholds = s.minHouseholds > 0 && (
+    <button type="button" className="linkbtn brand" onClick={() => setAsking(true)}>
+      세대수 바꾸기
+    </button>
+  )
   const metricsDate = data?.metricsAt ? new Date(new Date(data.metricsAt).getTime() + 9 * 3600_000).toISOString().slice(0, 10) : null
 
   const exclude = (complexId: number) => {
@@ -395,6 +403,12 @@ export default function RecommendView({ userId, unit, onOpenDetail, onOpenCondit
             <SlidersHorizontal aria-hidden size={18} strokeWidth={1.75} /> 조건 다시 고르기
           </button>
         </div>
+        {fewLine && (
+          <div className="rc-banner rc-few" role="status">
+            <span className="num">{fewLine}</span>
+            {changeHouseholds}
+          </div>
+        )}
         {s.budget && profile !== undefined && !ready && (
           <div className="rc-banner">
             <span>내 자금을 넣으면 예산 안 단지만 보여 드려요</span>
@@ -450,6 +464,7 @@ export default function RecommendView({ userId, unit, onOpenDetail, onOpenCondit
             <button type="button" className="btn secondary" onClick={() => setAsking(true)}>
               조건 다시 고르기
             </button>
+            {changeHouseholds && <div className="rc-empty-hh">{changeHouseholds}</div>}
           </div>
         ) : (
           <>

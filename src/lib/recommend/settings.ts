@@ -2,7 +2,7 @@
  * 추천 설정(명세 A2 v4 "저장", user_preferences) — 순수 함수. 화면·저장소와 무관하게 테스트한다.
  *
  * 저장 형태(DB 검사 제약과 같다)
- *   filters      {buckets: ['p20', …], budget: true}
+ *   filters      {buckets: ['p20', …], budget: true, min_households: 300}  (min_households 0 = 제한 없음, 키 없는 옛 행 = 300)
  *   commuters    [{who: 'me'|'spouse', mode: 'transit'|'car', work: {station: 'KRIC 역번호'} | {sigungu: '11680', umd?: '10100'}}] 최대 2명
  *   preferences  {order: [켜진 선호, 중요한 순], off: [고른 뒤 끈 선호], regions: ['11680', …] 최대 5}
  *   excluded_complex_ids  최대 100
@@ -27,6 +27,8 @@ export interface Commuter {
 export interface RecommendSettings {
   buckets: BucketKey[]
   budget: boolean
+  /** 최소 세대수(BANB-138). 0 = 제한 없음, 그 밖에는 HOUSEHOLD_MIN_OPTIONS 값 */
+  minHouseholds: number
   commuters: Commuter[]
   /** 켜진 선호(중요한 순) */
   order: PrefKey[]
@@ -35,6 +37,13 @@ export interface RecommendSettings {
   regions: string[]
   excluded: number[]
 }
+
+/** 최소 세대수 선택지(지도 세대수 하한 눈금과 같은 값, 0 = 제한 없음). DB 검사 제약·RPC 허용 값과 같다 */
+export const HOUSEHOLD_MIN_OPTIONS: readonly number[] = [0, 100, 300, 500, 1000, 2000]
+/** 최소 세대수 기본값(BANB-137 클라이언트 요청). 키가 없는 옛 행·허용 밖 값도 이 값으로 읽는다. 기준은 이 상수 1곳 */
+export const DEFAULT_MIN_HOUSEHOLDS = 300
+/** 적은 결과 안내 줄을 띄우는 결과 수 상한(1~이 값) */
+export const FEW_RESULTS_MAX = 9
 
 export const MAX_COMMUTERS = 2
 export const MAX_REGIONS = 5
@@ -49,7 +58,7 @@ export const PREF_LABEL: Record<PrefKey, string> = {
 export const WHO_LABEL: Record<Who, string> = { me: '나', spouse: '배우자' }
 
 export function emptySettings(): RecommendSettings {
-  return { buckets: [], budget: true, commuters: [], order: [], off: [], regions: [], excluded: [] }
+  return { buckets: [], budget: true, minHouseholds: DEFAULT_MIN_HOUSEHOLDS, commuters: [], order: [], off: [], regions: [], excluded: [] }
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -80,6 +89,8 @@ export function parseSettings(
     const b = row.filters.buckets
     if (Array.isArray(b)) s.buckets = uniq(b.filter((k): k is BucketKey => BUCKET_KEYS.includes(k as BucketKey)))
     if (typeof row.filters.budget === 'boolean') s.budget = row.filters.budget
+    const mh = row.filters.min_households
+    if (typeof mh === 'number' && HOUSEHOLD_MIN_OPTIONS.includes(mh)) s.minHouseholds = mh
   }
   if (Array.isArray(row.commuters)) {
     const seen = new Set<Who>()
@@ -106,7 +117,7 @@ export function parseSettings(
 /** 설정 → DB 행(근무지 없는 출퇴근 카드는 뺀다) */
 export function serializeSettings(s: RecommendSettings) {
   return {
-    filters: { buckets: BUCKET_KEYS.filter((k) => s.buckets.includes(k)), budget: s.budget },
+    filters: { buckets: BUCKET_KEYS.filter((k) => s.buckets.includes(k)), budget: s.budget, min_households: s.minHouseholds },
     commuters: s.commuters.filter((c) => c.work !== null).map((c) => ({ who: c.who, mode: c.mode, work: c.work })),
     preferences: { order: s.order, off: s.off.filter((k) => !s.order.includes(k)), regions: s.regions.slice(0, MAX_REGIONS) },
     excluded_complex_ids: s.excluded.slice(0, MAX_EXCLUDED),
@@ -221,6 +232,8 @@ export interface RecommendParams {
   p_regions: string[]
   p_commuters: { same: string; adjacent: string[] }[]
   p_excluded: number[]
+  /** 0 = 거르기 없음 */
+  p_min_households: number
 }
 
 /**
@@ -246,10 +259,25 @@ export function recommendParams(
     p_regions: prefs.includes('region') ? s.regions : [],
     p_commuters: prefs.includes('commute') ? commuters : [],
     p_excluded: s.excluded,
+    p_min_households: s.minHouseholds,
   }
 }
 
-/** 결과 머리 요약: "20·30평대 · 예산 안" (평형을 안 고르면 "전체 평형") */
+/** 최소 세대수 칩 짧은 형식(지도 세대수 칩과 같은 문자열): "300세대+", 제한 없음이면 null */
+export function householdShort(min: number): string | null {
+  return min > 0 ? `${min.toLocaleString('ko-KR')}세대+` : null
+}
+
+/**
+ * 적은 결과 안내 줄(BANB-138 8절): 최소 세대수가 켜져 있고 보이는 결과가 1~9개면 "300세대 이상 후보가 N곳이에요."
+ * N = 화면에 실제로 보이는 결과 수(뺀 단지 반영, 결정 HQ1). 그 밖에는 null
+ */
+export function fewResultsLine(min: number, shown: number): string | null {
+  if (min <= 0 || shown < 1 || shown > FEW_RESULTS_MAX) return null
+  return `${min.toLocaleString('ko-KR')}세대 이상 후보가 ${shown.toLocaleString('ko-KR')}곳이에요.`
+}
+
+/** 결과 머리 요약: "20·30평대 · 예산 안 · 300세대+" (평형을 안 고르면 "전체 평형", 세대수 제한 없음이면 생략) */
 export function filterSummary(s: RecommendSettings, budgetApplied: boolean): string {
   const picked = BUCKET_KEYS.filter((k) => s.buckets.includes(k))
   let size = '전체 평형'
@@ -259,5 +287,5 @@ export function filterSummary(s: RecommendSettings, budgetApplied: boolean): str
     const others = nums.filter((n) => !/^\d+$/.test(n))
     size = [...(others[0] === '10평대 이하' ? ['10평대 이하'] : []), ...(plain.length ? [`${plain.join('·')}평대`] : []), ...(others.includes('50평대+') ? ['50평대+'] : [])].join(' · ')
   }
-  return budgetApplied ? `${size} · 예산 안` : size
+  return [size, ...(budgetApplied ? ['예산 안'] : []), ...(householdShort(s.minHouseholds) ? [householdShort(s.minHouseholds)!] : [])].join(' · ')
 }
