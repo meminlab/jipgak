@@ -12,6 +12,7 @@
 | 정적 파일 | `public/geo/sigungu-adjacency-20261001.json`, `public/geo/stations-20260625.json` | 인접 구 표·근무지 역 목록. `scripts/recommend/build-geo.mjs` 로 한 번 만들어 커밋(API 호출 0건) |
 | 계산 규칙(앱) | `src/lib/recommend/` | `settings.ts`(저장 형태·RPC 인자), `budget.ts`(시군구별 최대 매수가), `card.ts`(칩·문구·기여 막대), `geo.ts`(인접 구 계산) |
 | 화면 | `src/screens/recommend/` | 시작 카드·질문 3단계·근무지 시트·결과·순서 시트·뺀 단지·설정 지우기 |
+| 출퇴근 시간(BANB-134) | `supabase/functions/commute-time/` · `supabase/functions/_shared/commute.ts` · `supabase/migrations/20261220000000_api_daily_calls.sql` · `src/lib/recommend/commute.ts` | 위 5곳 카드 대중교통 시간(카카오맵, 표시만). 역 대표 좌표 `commute-time/station-points.json` 은 `build-geo.mjs` 가 같이 만든다 |
 
 ## 점수 설정 (`policy_rules` key `recommend.scoring`, region_scope `all`)
 
@@ -35,7 +36,7 @@
 
 - 반기 요약(`area_type_halves`, 7년보다 오래된 거래)은 **직거래가 섞여 있다** — 수집 원본(`trades_history_staging`)에 직거래 칸이 없어 해제만 빼고 요약했다. 7년 안 원본은 직거래·해제를 뺀다.
 - 세대수가 없는 단지(`households`·`ledger_households` 모두 없음)는 회전율이 빠진다. 운영 2026-12-04 기준 평형 60,896개 중 회전율 있는 평형 약 32,400개.
-- 거리는 모두 직선거리 추정이다(경로 API 호출 없음).
+- 점수에 쓰는 거리는 모두 직선거리 추정이다(경로 API 는 카드 표시용 출퇴근 시간에만 쓴다, BANB-134).
 - 역이 속한 구는 역 주소 기준(주소가 개편 전 이름이면 경계 파일 기준). 원본 주소가 틀린 역은 `build-geo.mjs` `SIGUNGU_FIXES` 로 고친다(미금역).
 
 ## 운영 적용 기록
@@ -52,6 +53,31 @@
    `set statement_timeout = '10min';` 뒤에 `select public.log_ops_metric('market_metrics', null, (r ->> 'rows_written')::integer, 0, r) from (select public.refresh_area_market_metrics((now() at time zone 'Asia/Seoul')::date) as r) x;`
 2. `supabase/scripts/schedule_market_metrics.sql` 실행(cron 등록).
 3. 다음 날 08:10 KST 이후 확인: `cron.job_run_details` 성공 + `ops_metrics` 의 `market_metrics` 새 행(`upserted_count` = 평형 수, `detail.ms`) + `area_market_metrics.computed_at` 이 오늘.
+
+## 출퇴근 시간 (BANB-134)
+
+카카오맵 대중교통 길찾기(무료 하루 1,000건, 넘으면 `400 / -10`, 유료 설정 전에는 과금 없음). 앱 상한은 **하루 800건(KST, 실패 호출 포함)**. 비즈월렛·유료 설정은 하지 않는다.
+
+- Edge Function `commute-time`(verify_jwt = true + 함수 안에서 사용자 토큰 확인 → anon 키만이면 401). secret `KAKAO_REST_KEY`(주소 좌표와 같은 키). 결과 시간은 DB 에 저장하지 않는다.
+- 부르기 전에 `claim_api_call('kakao_transit', 서울 날짜, 800)` 로 1건 받는다(행 잠금이라 동시 요청도 800을 넘지 않음). 상한이면 부르지 않고 `cap`.
+- `-10` 을 받으면 `mark_api_quota_exhausted` → 그날 남은 요청은 부르지 않고 `quota`. 다음 날(KST)은 0부터 다시 센다.
+- 밤 0:00~5:30(KST)에는 부르지 않는다(`night`, DB 도 안 건드림).
+- 로그(Edge Function Logs): 요청마다 `{"job":"commute_time","day":…,"pairs":…,"calls":…,"status":…,"errors":["HTTP 500","timeout",…]}` 한 줄. 키·URL·카카오 응답 원문·분은 남기지 않는다.
+
+**호출 수 확인**
+
+```sql
+select day, calls, quota_exhausted_at from public.api_daily_calls where api = 'kakao_transit' order by day desc limit 14;
+```
+
+**상한·`-10` 대응**
+
+- 화면은 시간 줄만 숨기고 `오늘은 출퇴근 시간 조회 한도를 다 써서 숨겼어요.` 를 보여 준다. 추천 결과·점수는 그대로라 급히 할 일은 없다.
+- `calls` 가 자주 800에 닿으면: 쓰임새(사용자 수·칩 변경 횟수)를 보고 기획과 상위 개수·상한을 정한다. 1,000건을 넘기려면 유료 설정이 필요하므로 클라이언트 승인(비용) 없이 올리지 않는다.
+- `quota_exhausted_at` 이 있는데 `calls` 가 800보다 훨씬 적으면: 같은 카카오 앱 키를 다른 곳에서 쓰는지(주소 좌표 `sync-complexes` 는 주소검색이라 쿼터가 다름) 카카오 개발자 콘솔 사용량을 확인한다.
+- 그날만 다시 열어야 할 때(예: 카카오 쪽 일시 오류로 잘못 멈춤): `update public.api_daily_calls set quota_exhausted_at = null where api = 'kakao_transit' and day = (now() at time zone 'Asia/Seoul')::date;`
+
+**배포(QA 통과 후 머지 직전)**: 마이그레이션 적용(`supabase db push`) → `supabase functions deploy commute-time` → 추천 화면에서 1회 조회 → 위 SQL 로 `calls` 가 늘었는지 확인.
 
 ## 정적 파일 다시 만들기
 

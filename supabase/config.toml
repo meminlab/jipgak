@@ -418,6 +418,10 @@ verify_jwt = true
 [functions.collect-ratios]
 verify_jwt = false
 
+# 추천 카드 출퇴근 시간 (BANB-134). 추천 화면이 로그인 사용자 JWT 로 부른다(함수 안에서 사용자 토큰인지 한 번 더 확인).
+[functions.commute-time]
+verify_jwt = true
+
 [analytics]
 enabled = true
 port = 55427

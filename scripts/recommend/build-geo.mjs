@@ -10,6 +10,9 @@
 // 만드는 것 (public/geo/)
 //   sigungu-adjacency-<경계 기준일>.json : 시군구 코드 → 인접 시군구 코드(경계를 200m 이상 선으로 공유, 대칭)
 //   stations-<역 기준일>.json            : 근무지 역 고르기 목록 [{id, name, lines, sigungu}] — 수집 시군구 안 역만
+// 만드는 것 (supabase/functions/commute-time/)
+//   station-points.json                  : 역 ID → 대표 좌표 [위도, 경도](묶은 원본 좌표 평균, BANB-134). 출퇴근 시간 Edge Function 이
+//                                          역 ID 로 도착지를 찾는다(브라우저가 좌표를 보내지 않게). 브라우저 번들에는 안 들어간다.
 //
 // - 경계: public/geo/sigungu-boundary-20261001.json(지도 규제 레이어와 같은 파일). 계산 규칙은 src/lib/recommend/geo.ts.
 // - 역: 국가철도공단 역사정보 파일(.cache/location/stations.xlsx, scripts/location/compute.mjs 가 받는 파일과 같음, API 호출 0건).
@@ -21,7 +24,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { readFirstSheet } from '../location/xlsx.mjs'
 import { groupStations, stationKey, validPoint } from '../../src/lib/location/geo.ts'
-import { adjacencyOf, sharedBorderLengths, sigunguAt, MIN_SHARED_M } from '../../src/lib/recommend/geo.ts'
+import { adjacencyOf, centerOf, sharedBorderLengths, sigunguAt, MIN_SHARED_M } from '../../src/lib/recommend/geo.ts'
 
 const args = process.argv.slice(2)
 const opt = (name, def) => {
@@ -106,6 +109,7 @@ for (const r of rows.slice(1)) {
 const stationDate = dates.filter(Boolean).sort().at(-1)
 const groups = groupStations(raw)
 const stations = []
+const points = {}
 let outside = 0
 let byAddress = 0
 let byPolygon = 0
@@ -129,6 +133,8 @@ for (const g of groups) {
   else byPolygon++
   if (address && polygon && address !== polygon) disagree.push(`${g.name}(${codes[0]}) 주소 ${address} · 경계 ${polygon}`)
   stations.push({ id: codes[0], name: g.name, lines: g.lines, sigungu })
+  const c = centerOf(g.members)
+  points[codes[0]] = [c.lat, c.lng]
 }
 stations.sort((a, b) => a.name.localeCompare(b.name, 'ko') || a.id.localeCompare(b.id))
 const ids = new Set()
@@ -146,3 +152,12 @@ const stFile = `public/geo/stations-${stationDate.replaceAll('-', '')}.json`
 writeFileSync(stFile, JSON.stringify(stOut) + '\n')
 console.log(`역: 원본 ${raw.length}행 → 묶음 ${groups.length}곳 → 수집 시군구 안 ${stations.length}곳(주소 ${byAddress} · 경계 ${byPolygon}, 밖 ${outside}곳 뺌) → ${stFile}`)
 for (const d of disagree) console.log(`  주소와 경계가 다름 → 주소: ${d}`)
+
+// 3) 역 대표 좌표(출퇴근 시간 Edge Function 용, BANB-134)
+const ptOut = {
+  basis_date: stationDate,
+  source: `${stFile} 와 같은 묶음. 대표 좌표 = 묶은 원본 좌표 평균(소수 6자리). 국가철도공단 도시광역철도 역사정보`,
+  points: Object.fromEntries(stations.map((s) => [s.id, points[s.id]])),
+}
+writeFileSync('supabase/functions/commute-time/station-points.json', JSON.stringify(ptOut) + '\n')
+console.log(`역 대표 좌표: ${Object.keys(ptOut.points).length}곳 → supabase/functions/commute-time/station-points.json`)

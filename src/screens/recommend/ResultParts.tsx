@@ -5,6 +5,7 @@ import { Briefcase, ChartColumn, ChevronDown, ChevronUp, CircleMinus, EyeOff, Gr
 import { useCallback, useEffect, useId, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { AreaUnit } from '../../lib/areaUnit'
+import type { CommuteLine } from '../../lib/recommend/commute'
 import { areaTexts } from '../../lib/list/rows'
 import { ageYears } from '../../lib/map/summary'
 import { formatManwon } from '../../lib/money'
@@ -116,11 +117,13 @@ interface CardProps {
   unit: AreaUnit
   todayYear: number
   place: string
+  /** 출퇴근 시간 한 줄(위 5곳만, BANB-134). 없으면 줄을 그리지 않는다 */
+  commute?: CommuteLine
   onOpenDetail: () => void
   onExclude: () => void
 }
 
-export function ResultCard({ it, prefs, commuters, marketCandidates, scoring, unit, todayYear, place, onOpenDetail, onExclude }: CardProps) {
+export function ResultCard({ it, prefs, commuters, marketCandidates, scoring, unit, todayYear, place, commute, onOpenDetail, onExclude }: CardProps) {
   const [open, setOpen] = useState<PrefKey | 'market' | null>(null)
   const chips = cardChips(it, prefs)
   const who = commuters.map((c) => c.who)
@@ -175,6 +178,7 @@ export function ResultCard({ it, prefs, commuters, marketCandidates, scoring, un
         </span>
         {it.jeonseRatio !== null && <span className="rc-jeonse">전세가율 {it.jeonseRatio}%</span>}
       </div>
+      {commute && <CommuteRow line={commute} />}
       <div className="rc-evs">
         {chips.evidence.map(chipEl)}
         {chips.weak && (
@@ -196,6 +200,24 @@ export function ResultCard({ it, prefs, commuters, marketCandidates, scoring, un
         <CompareToggle complexId={it.complexId} areaTypeId={it.id} size="sm" label={label} />
       </div>
     </article>
+  )
+}
+
+/** 출퇴근 시간 한 줄. 불러오는 중에는 같은 자리에 회색 문구(높이 유지) */
+export function CommuteRow({ line }: { line: NonNullable<CommuteLine> }) {
+  if (line.kind === 'loading') {
+    return (
+      <p className="rc-commute loading">
+        <TrainFront aria-hidden size={16} strokeWidth={1.75} />
+        <span>출퇴근 시간 확인 중…</span>
+      </p>
+    )
+  }
+  return (
+    <p className="rc-commute num">
+      <TrainFront aria-hidden size={16} strokeWidth={1.75} />
+      <span>{line.text}</span>
+    </p>
   )
 }
 

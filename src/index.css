@@ -1092,3 +1092,10 @@ table.tr tr.cancel s { text-decoration: line-through; }
   .rc-summary { flex-direction: column; align-items: flex-start; }
   .rq-sheet.modal-sheet { max-width: 480px; }
 }
+
+/* 추천 카드 출퇴근 시간 한 줄(BANB-134): 근거 칩 위. 불러오는 중에도 같은 높이 */
+.rc-commute { display: flex; align-items: flex-start; gap: 6px; min-height: 20px; font-size: 13px; line-height: 1.5; color: var(--ink-700); }
+.rc-commute svg { flex: none; margin-top: 2px; color: var(--ink-500); }
+.rc-commute.loading { color: var(--ink-500); }
+.rc-notes { margin-top: 10px; display: flex; flex-direction: column; gap: 4px; }
+.rc-notes .caption { font-size: 12px; line-height: 1.6; }
