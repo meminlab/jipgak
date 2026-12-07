@@ -4,12 +4,13 @@
 //   추천 결과 위 5곳 카드가 부른다(로그인 사용자 JWT). 한 번에 최대 10쌍(중복은 1번만).
 //   좌표는 받지 않는다 — 단지 좌표는 complexes, 역은 station-points.json(build-geo.mjs 가 만듦), 동은 그 동 단지 좌표 평균.
 //
-// 응답 200 { "status": "ok"|"quota"|"cap"|"night", "results": [{ complexId, work, state: ok|no_route|error|quota|cap, minutes? }] }
+// 응답 200 { "status": "ok"|"quota"|"cap"|"night"|"error", "results": [{ complexId, work, state: ok|no_route|error|quota|cap, minutes? }] }
+//   status error = 호출 수 기록 DB(claim_api_call) 오류라 부르지 못함(BANB-136). 한도(cap)와 구분해 화면이 한도 안내를 띄우지 않게 한다
 //   401 = 로그인 토큰 아님(anon 키만, 만료·위조), 400 = 본문 형식·11쌍 이상
 //
 // 지키는 것
 //   - 밤 0:00~5:30(KST) → 부르지 않고 night (DB 도 건드리지 않음)
-//   - 부르기 전에 api_daily_calls 에서 1건 받는다(claim_api_call, 하루 800건, KST). 상한이면 cap, 그날 -10 을 받았으면 quota
+//   - 부르기 전에 api_daily_calls 에서 1건 받는다(claim_api_call, 하루 800건, KST). 상한이면 cap, 그날 -10 을 받았으면 quota, DB 오류면 error(부르지 않음)
 //   - 카카오 -10 → 소진 표시(mark_api_quota_exhausted) 후 남은 쌍은 부르지 않음
 //   - 결과 시간은 저장하지 않는다(응답으로만). 키·카카오 응답 원문은 응답·로그에 남기지 않는다
 //
@@ -64,7 +65,6 @@ Deno.serve(async (req) => {
   const key = Deno.env.get('KAKAO_REST_KEY')
   if (!key) return json(500, { error: 'KAKAO_REST_KEY not set' })
 
-  let dbError = false
   const summary = await runPairs(pairs, {
     async origins(ids) {
       const { data, error } = await db.from('complexes').select('id, lat, lng').in('id', ids)
@@ -94,10 +94,7 @@ Deno.serve(async (req) => {
     },
     async claim() {
       const { data, error } = await db.rpc('claim_api_call', { p_api: TRANSIT_API, p_day: clock.day, p_cap: TRANSIT_DAILY_CAP })
-      if (error) {
-        dbError = true
-        return { granted: false, reason: 'cap' } // 셀 수 없으면 부르지 않는다
-      }
+      if (error) return { granted: false, reason: 'error' } // 셀 수 없으면 부르지 않는다(한도가 아니므로 cap 이 아님)
       const r = data as { granted: boolean; reason: 'quota' | 'cap' | null }
       return { granted: r.granted === true, reason: r.reason }
     },
@@ -116,10 +113,10 @@ Deno.serve(async (req) => {
   })
   if (!summary) return json(500, { error: 'lookup failed' })
 
-  const status = overallStatus(summary.results)
+  const status = overallStatus(summary.results, summary.dbError)
   // 로그: 개수·상태·오류 종류만(키·URL·응답 원문·분 없음)
   console.log(
-    JSON.stringify({ job: 'commute_time', day: clock.day, pairs: pairs.length, calls: summary.calls, status, errors: summary.errors, db_error: dbError || undefined }),
+    JSON.stringify({ job: 'commute_time', day: clock.day, pairs: pairs.length, calls: summary.calls, status, errors: summary.errors, db_error: summary.dbError || undefined }),
   )
   return json(200, { status, results: summary.results })
 })

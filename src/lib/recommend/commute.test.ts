@@ -283,6 +283,32 @@ describe('CommuteLookup (QA C-01~C-08, L-04, L-05, S-04, S-12, Q-16)', () => {
     expect(lk.night).toBe(true)
   })
 
+  it('서버 status error(호출 수 기록 DB 오류) → 그 쌍은 숨김, 한도 안내 없음(BANB-136)', async () => {
+    const { lk, pending, answerAll } = setup()
+    lk.setView([1], [GANGNAM])
+    vi.advanceTimersByTime(1000)
+    answerAll(0)
+    await flushPromises()
+    lk.setView([1, 2, 3], [GANGNAM, CITYHALL])
+    vi.advanceTimersByTime(1000)
+    pending[1]({
+      status: 'error',
+      results: [
+        { complexId: 1, work: CITYHALL.work, state: 'ok', minutes: 55 },
+        { complexId: 2, work: GANGNAM.work, state: 'error' },
+        { complexId: 2, work: CITYHALL.work, state: 'error' },
+        { complexId: 3, work: GANGNAM.work, state: 'error' },
+        { complexId: 3, work: CITYHALL.work, state: 'error' },
+      ],
+    })
+    await flushPromises()
+    expect(lk.limited).toBe(false)
+    expect(lk.night).toBe(false)
+    expect(lk.cellsFor(2)).toEqual([{ state: 'error' }, { state: 'error' }])
+    expect(commuteLine(lk.cellsFor(2), [GANGNAM, CITYHALL], () => '강남')).toBeNull()
+    expect(commuteNotices({ targets: 2, guOnly: false, limited: lk.limited, night: lk.night })).toEqual([NOTICE_BASE])
+  })
+
   it('서버 실패(네트워크·500) → 그 쌍은 error, 안내 상태는 그대로(F-06)', async () => {
     const { lk, rejects } = setup()
     lk.setView([1], [GANGNAM])

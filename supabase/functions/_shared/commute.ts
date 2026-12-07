@@ -31,8 +31,11 @@ export interface PairResult extends Pair {
   minutes?: number
 }
 
-/** 요청 전체 상태: 한 쌍이라도 quota 면 quota, 아니고 cap 이 있으면 cap, 밤이면 night */
-export type OverallStatus = 'ok' | 'quota' | 'cap' | 'night'
+/**
+ * 요청 전체 상태: 한 쌍이라도 quota 면 quota, 아니고 cap 이 있으면 cap, 밤이면 night.
+ * error = 호출 수 기록 DB(claim_api_call)가 오류라 부르지 못함(BANB-136) — 화면은 한도 안내를 띄우지 않는다
+ */
+export type OverallStatus = 'ok' | 'quota' | 'cap' | 'night' | 'error'
 
 // ---------------------------------------------------------------------------
 // 시각
@@ -170,10 +173,11 @@ export function parseTransitResponse(httpStatus: number, text: string): TransitO
   return best === null ? { kind: 'no_route' } : { kind: 'ok', minutes: best }
 }
 
-/** 쌍별 결과 → 요청 전체 상태 */
-export function overallStatus(results: readonly { state: PairState }[]): OverallStatus {
+/** 쌍별 결과 → 요청 전체 상태. dbError = 호출 수 기록 DB 오류로 멈췄는지(RunSummary.dbError) */
+export function overallStatus(results: readonly { state: PairState }[], dbError = false): OverallStatus {
   if (results.some((r) => r.state === 'quota')) return 'quota'
   if (results.some((r) => r.state === 'cap')) return 'cap'
+  if (dbError) return 'error'
   return 'ok'
 }
 
@@ -186,8 +190,8 @@ export interface RunDeps {
   origins(ids: number[]): Promise<Map<number, Point>>
   /** 근무지 → 도착 좌표(없는 역·좌표 있는 단지 없는 동은 null) */
   destination(work: Work): Promise<Point | null>
-  /** 부르기 전에 1건 받기(DB claim_api_call) */
-  claim(): Promise<{ granted: boolean; reason: 'quota' | 'cap' | null }>
+  /** 부르기 전에 1건 받기(DB claim_api_call). DB 오류면 reason = error(셀 수 없으니 부르지 않는다) */
+  claim(): Promise<{ granted: boolean; reason: 'quota' | 'cap' | 'error' | null }>
   /** -10 을 받았을 때 그날 소진 표시 */
   markQuota(): Promise<void>
   /** 카카오 호출. 타임아웃·네트워크 오류는 throw */
@@ -203,12 +207,15 @@ export interface RunSummary {
   results: PairResult[]
   calls: number
   errors: string[]
+  /** 호출 수 기록 DB 오류로 멈췄는지(→ overallStatus 가 error) */
+  dbError: boolean
 }
 
 /**
  * 쌍을 하나씩(순서대로) 부른다. 동시에 부르지 않는 이유: `-10` 을 받으면 같은 요청의 남은 쌍을 부르지 않기 위해(QA Q-01).
  *   - 출발(단지)·도착 좌표가 없는 쌍 → no_route, 호출 없음(QA S-10·S-11·X-04)
  *   - claim 이 quota/cap → 그 쌍과 남은 쌍 모두 같은 상태(호출 없음, QA Q-02·Q-05·Q-06)
+ *   - claim 이 DB 오류 → 그 쌍과 남은 쌍 모두 error, dbError = true(호출 없음, BANB-136)
  *   - 카카오 -10 → 그 쌍 quota + 소진 표시 + 남은 쌍 quota
  */
 export async function runPairs(pairs: readonly Pair[], deps: RunDeps): Promise<RunSummary> {
@@ -216,14 +223,15 @@ export async function runPairs(pairs: readonly Pair[], deps: RunDeps): Promise<R
   const results: PairResult[] = []
   const errors: string[] = []
   let calls = 0
-  if (pairs.length === 0) return { results, calls, errors }
+  let dbError = false
+  if (pairs.length === 0) return { results, calls, errors, dbError }
   const origins = await deps.origins([...new Set(pairs.map((p) => p.complexId))])
   const dests = new Map<string, Point | null>()
   for (const p of pairs) {
     const k = workKey(p.work)
     if (!dests.has(k)) dests.set(k, await deps.destination(p.work))
   }
-  let stop: 'quota' | 'cap' | null = null
+  let stop: 'quota' | 'cap' | 'error' | null = null
   for (const p of pairs) {
     const from = origins.get(p.complexId)
     const to = dests.get(workKey(p.work)) ?? null
@@ -242,6 +250,10 @@ export async function runPairs(pairs: readonly Pair[], deps: RunDeps): Promise<R
     const c = await deps.claim()
     if (!c.granted) {
       stop = c.reason ?? 'cap'
+      if (stop === 'error') {
+        dbError = true
+        errors.push('db claim')
+      }
       results.push({ ...p, state: stop })
       continue
     }
@@ -264,5 +276,5 @@ export async function runPairs(pairs: readonly Pair[], deps: RunDeps): Promise<R
       results.push({ ...p, state: 'error' })
     }
   }
-  return { results, calls, errors }
+  return { results, calls, errors, dbError }
 }
