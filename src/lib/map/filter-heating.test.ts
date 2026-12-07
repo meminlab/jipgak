@@ -107,7 +107,7 @@ describe('F4-U·W. 미확인(난방 포함)', () => {
     const filter = f({ heatings: ['지역난방'], maxAge: 20 })
     const r = applyMapFilter([Y], filter, null, YEAR)
     expect(r.views).toHaveLength(0)
-    expect(r.unknownExcluded).toEqual({ households: 0, age: 0, parking: 0, hallway: 0, heating: 0 })
+    expect(r.unknownExcluded).toEqual({ households: 0, age: 0, parking: 0, hallway: 0, heating: 0, jeonse: 0, rentYield: 0 })
   })
   it('U-10 다섯 조건 모두 켬, 단지마다 한 조건만 미확인 → 각 항목에 자기 N, 토글 독립', () => {
     const cs = [
@@ -118,11 +118,11 @@ describe('F4-U·W. 미확인(난방 포함)', () => {
       complex({ heatingType: '' }),
     ]
     const filter = f({ minHouseholds: 500, maxAge: 30, minParking: 1.0, hallways: ['계단식'], heatings: ['지역난방'] })
-    expect(applyMapFilter(cs, filter, null, YEAR).unknownExcluded).toEqual({ households: 0, age: 1, parking: 1, hallway: 1, heating: 1 })
+    expect(applyMapFilter(cs, filter, null, YEAR).unknownExcluded).toEqual({ households: 0, age: 1, parking: 1, hallway: 1, heating: 1, jeonse: 0, rentYield: 0 })
     const heatOn = { ...filter, includeUnknownHeating: true }
     const r = applyMapFilter(cs, heatOn, null, YEAR)
     expect(r.views).toHaveLength(1)
-    expect(r.unknownExcluded).toEqual({ households: 0, age: 1, parking: 1, hallway: 1, heating: 0 })
+    expect(r.unknownExcluded).toEqual({ households: 0, age: 1, parking: 1, hallway: 1, heating: 0, jeonse: 0, rentYield: 0 })
   })
   it('W-05 난방만 켬, 10곳 중 5곳 미확인 → "미확인이 많아요"', () => {
     const cs = [...Array.from({ length: 5 }, () => complex()), ...Array.from({ length: 5 }, () => complex({ heatingType: null }))]

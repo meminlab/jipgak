@@ -16,6 +16,10 @@ export interface AreaSummary {
   supplyArea: number | null // 공급 ㎡ (건축물대장)
   latestPrice: number | null // 최근 1건(해제 제외) 만원
   latestDate: string | null // YYYY-MM-DD
+  /** 전월세 요약(BANB-98, area_types 계산값 그대로). 없거나 null = 미확인. 지도 필터(BANB-99)만 쓴다 */
+  jeonseRatio?: number | null // 전세가율 정수 %
+  jeonseGap?: number | null // 갭 만원(음수 = 마이너스 갭)
+  rentYieldTenths?: number | null // 월세수익률 0.1% 단위 정수
 }
 
 export interface ComplexSummary {

@@ -11,7 +11,11 @@ import {
   AGE_OPTIONS,
   BUCKETS,
   eokLabel,
+  GAP_OPTIONS,
+  gapAmountLabel,
   HOUSEHOLD_OPTIONS,
+  JEONSE_RATIO_OPTIONS,
+  RENT_YIELD_OPTIONS,
   PARKING_OPTIONS,
   PRICE_MAX,
   PRICE_STEP,
@@ -274,3 +278,86 @@ export const PARKING_TICKS: readonly TickLabel[] = [
 export function parkingPosText(pos: number): string {
   return pos === 0 ? '전체' : `${PARKING_OPTIONS[pos - 1].toFixed(1)}대 이상`
 }
+
+// ---------------------------------------------------------------------------
+// 전세가율·갭가격·월세수익률(BANB-99): 제한 없음 · 눈금 값들 · 제한 없음
+//   위치 0 = 하한 없음(null), 1..n = 눈금 값, n+1 = 상한 없음(null).
+//   하한은 오른쪽 끝(제한 없음)까지 못 가고, 상한은 왼쪽 끝까지 못 간다(세대수와 같은 손잡이 한계).
+// ---------------------------------------------------------------------------
+
+/** 양 끝이 "제한 없음"인 눈금 묶음 */
+export interface EdgeAxis {
+  options: readonly number[]
+  scale: SliderScale
+}
+
+function edgeAxis(options: readonly number[]): EdgeAxis {
+  return { options, scale: { size: options.length + 2, loMax: options.length, hiMin: 1 } }
+}
+
+export const JEONSE_RATIO_AXIS = edgeAxis(JEONSE_RATIO_OPTIONS)
+export const GAP_AXIS = edgeAxis(GAP_OPTIONS)
+export const RENT_YIELD_AXIS = edgeAxis(RENT_YIELD_OPTIONS)
+
+/** 저장값 → 위치. 눈금 밖 값은 readMapFilter 가 걸러 오지만, 들어오면 끝(제한 없음)으로 */
+export function edgeToPos(axis: EdgeAxis, min: number | null, max: number | null): RangePos {
+  const n = axis.options.length
+  const lo = min === null ? 0 : axis.options.indexOf(min) + 1
+  const hi = max === null ? n + 1 : axis.options.indexOf(max) + 1
+  return { lo, hi: hi === 0 ? n + 1 : hi }
+}
+
+export function posToEdge(axis: EdgeAxis, pos: RangePos): { min: number | null; max: number | null } {
+  const n = axis.options.length
+  return {
+    min: pos.lo <= 0 || pos.lo > n ? null : axis.options[pos.lo - 1],
+    max: pos.hi <= 0 || pos.hi > n ? null : axis.options[pos.hi - 1],
+  }
+}
+
+/** 눈금 라벨: 값이 있는 칸만(양 끝 "제한 없음"은 라벨 없음). 갭은 왼쪽 끝에 "–"(마이너스 포함) */
+export const JEONSE_RATIO_TICKS: readonly TickLabel[] = JEONSE_RATIO_OPTIONS.map((v, i) => ({
+  pos: i + 1,
+  label: i === JEONSE_RATIO_OPTIONS.length - 1 ? `${v}%` : String(v),
+}))
+export const GAP_TICKS: readonly TickLabel[] = [
+  { pos: 0, label: '–' },
+  ...GAP_OPTIONS.map((v, i) => ({ pos: i + 1, label: v === 5000 ? '5천' : gapAmountLabel(v) })),
+]
+export const RENT_YIELD_TICKS: readonly TickLabel[] = RENT_YIELD_OPTIONS.map((v, i) => ({
+  pos: i + 1,
+  label: i === RENT_YIELD_OPTIONS.length - 1 ? `${v}%` : String(v),
+}))
+
+/** 손잡이 읽기 값(aria-valuetext) */
+export function jeonseRatioPosText(pos: number): string {
+  const v = JEONSE_RATIO_OPTIONS[pos - 1]
+  return v === undefined ? '제한 없음' : `${v}%`
+}
+export function gapPosText(pos: number): string {
+  if (pos === 0) return '제한 없음(마이너스 포함)'
+  const v = GAP_OPTIONS[pos - 1]
+  return v === undefined ? '제한 없음' : v === 0 ? '0원' : gapAmountLabel(v)
+}
+export function rentYieldPosText(pos: number): string {
+  const v = RENT_YIELD_OPTIONS[pos - 1]
+  return v === undefined ? '제한 없음' : `${v}%`
+}
+
+/** 빠른 선택 칩(B안 시안) */
+export const JEONSE_RATIO_PRESETS: readonly { min: number | null; max: number | null; label: string }[] = [
+  { min: null, max: 50, label: '50% 이하' },
+  { min: 60, max: null, label: '60% 이상' },
+  { min: 70, max: null, label: '70% 이상' },
+  { min: 80, max: null, label: '80% 이상' },
+]
+export const GAP_PRESETS: readonly { min: number | null; max: number | null; label: string }[] = [
+  { min: null, max: 10000, label: '1억 이하' },
+  { min: null, max: 20000, label: '2억 이하' },
+  { min: null, max: 30000, label: '3억 이하' },
+]
+export const RENT_YIELD_PRESETS: readonly { min: number | null; max: number | null; label: string }[] = [
+  { min: 3, max: null, label: '3% 이상' },
+  { min: 4, max: null, label: '4% 이상' },
+  { min: 5, max: null, label: '5% 이상' },
+]
