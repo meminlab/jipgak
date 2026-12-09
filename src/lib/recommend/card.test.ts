@@ -260,7 +260,7 @@ describe('기여 막대·설명', () => {
 })
 
 describe('결과 요약 수(BANB-140)', () => {
-  const few = (n: number) => fewResultsLine(300, n)
+  const few = (n: number) => fewResultsLine(300, false, n)?.text ?? null
   it('9개에서 1곳 빼기 → 요약 8개·안내 8곳', () => {
     const n = resultCount(9, 9, 8, 100)
     expect(n).toBe(8)

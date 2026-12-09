@@ -73,13 +73,13 @@ select pg_temp.cx('HB', 1000); select pg_temp.at('hb', 'HB', 84.0, 0.75);
 -- ---------------------------------------------------------------------------
 select is((select count(*)::int from pg_proc where proname = 'recommend_complexes' and pronamespace = 'public'::regnamespace), 1,
   'HF-12 recommend_complexes 오버로드 1개');
-select has_function('public', 'recommend_complexes', array['text[]', 'jsonb', 'text[]', 'text[]', 'jsonb', 'integer[]', 'integer'],
-  'HF-12 7인자(p_min_households) 시그니처');
+select has_function('public', 'recommend_complexes', array['text[]', 'jsonb', 'text[]', 'text[]', 'jsonb', 'integer[]', 'integer', 'integer', 'integer'],
+  'HF-12 9인자(p_min_households + BANB-149 p_price_min·p_price_max) 시그니처');
 select hasnt_function('public', 'recommend_complexes', array['text[]', 'jsonb', 'text[]', 'text[]', 'jsonb', 'integer[]'],
   'HF-12 옛 6인자 시그니처 없음');
-select ok(not has_function_privilege('anon', 'public.recommend_complexes(text[], jsonb, text[], text[], jsonb, integer[], integer)', 'execute'),
+select ok(not has_function_privilege('anon', 'public.recommend_complexes(text[], jsonb, text[], text[], jsonb, integer[], integer, integer, integer)', 'execute'),
   'anon 추천 RPC 불가');
-select ok(has_function_privilege('authenticated', 'public.recommend_complexes(text[], jsonb, text[], text[], jsonb, integer[], integer)', 'execute'),
+select ok(has_function_privilege('authenticated', 'public.recommend_complexes(text[], jsonb, text[], text[], jsonb, integer[], integer, integer, integer)', 'execute'),
   '로그인 사용자 추천 RPC');
 select is((select count(*)::int from public.policy_rules where value::text like '%min_households%' and key <> 'recommend.scoring'), 0,
   'HF-13 policy_rules 에 최소 세대수 기준 없음');
