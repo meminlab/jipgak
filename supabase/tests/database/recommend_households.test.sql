@@ -36,22 +36,26 @@ returns integer language sql as $$
     returning id)
   insert into k select p_name, id from c returning id
 $$;
+-- 평형 타입 1개 + 시장 지표 + 그 단지 평형 그룹(BANB-144: 추천 후보는 그룹 단위, 타입 1개 그룹 id = 타입 id)
 create function pg_temp.at(p_name text, p_cx text, p_area numeric, p_defense numeric, p_price integer default 90000)
-returns void language sql as $$
-  with a as (
-    insert into public.area_types (complex_id, exclusive_area, latest_price, latest_date)
-    values ((select id from k where name = p_cx), p_area, p_price, date '2026-11-01')
-    returning id),
-  ins as (insert into k select p_name, id from a)
+returns void language plpgsql as $$
+declare v_id integer;
+begin
+  insert into public.area_types (complex_id, exclusive_area, latest_price, latest_date)
+  values ((select id from k where name = p_cx), p_area, p_price, date '2026-11-01')
+  returning id into v_id;
+  insert into k values (p_name, v_id);
   insert into public.area_market_metrics (area_type_id, current_price, peak_price, defense_ratio, valid_trades_12m, complex_turnover)
-  select id, 100000, 100000, p_defense, 5, 0.10 from a
-$$;
+  values (v_id, 100000, 100000, p_defense, 5, 0.10);
+  perform public.refresh_area_groups(array[(select id from k where name = p_cx)], date '2026-12-04');
+end $$;
 create function pg_temp.item(p_res jsonb, p_at text) returns jsonb language sql as $$
   select i from jsonb_array_elements(p_res -> 'items') i where (i ->> 'id')::int = (select id from k where name = p_at)
 $$;
+-- k 에는 단지(대문자)·평형(소문자) 이름이 같이 있고 id 순번이 따로라 겹칠 수 있다 → 평형 이름만 본다
 create function pg_temp.names(p_res jsonb) returns text[] language sql as $$
   select coalesce(array_agg(k.name order by k.name), '{}') from jsonb_array_elements(p_res -> 'items') e (i)
-  join k on k.id = (i ->> 'id')::int
+  join k on k.id = (i ->> 'id')::int and k.name ~ '^[a-z]'
 $$;
 
 select pg_temp.cx('H299', 299); select pg_temp.at('h299', 'H299', 84.0, 0.99); select pg_temp.at('h299b', 'H299', 59.0, 0.99);

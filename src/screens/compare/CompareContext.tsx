@@ -5,11 +5,12 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { loadCompare, saveCompare } from '../../lib/prefs'
-import { fetchAreaComplexIds } from '../../lib/repo'
+import { fetchAreaComplexIds, fetchAreaGroupIds } from '../../lib/repo'
 import {
   addedText,
   COMPARE_KEY,
   FULL_TEXT,
+  mergeSameGroup,
   parseCompare,
   pruneCompare,
   prunedText,
@@ -63,20 +64,24 @@ export function CompareProvider({ onOpen, children }: { onOpen: () => void; chil
   }, [])
 
   // 앱을 열 때 한 번: 없어진 단지·평형을 빼고 안내 1번(QA CR-01·02). 조회 실패면 아무것도 빼지 않는다(CR-04)
+  // 같은 평형 그룹 타입이 2개 담겨 있으면 먼저 담긴 1열로 합친다(BANB-144 명세 7절, 안내 없음)
   useEffect(() => {
     const start = itemsRef.current
     if (start.length === 0) return
     let alive = true
-    fetchAreaComplexIds(start.map((i) => i.areaTypeId))
-      .then((found) => {
+    const ids = start.map((i) => i.areaTypeId)
+    Promise.all([fetchAreaComplexIds(ids), fetchAreaGroupIds(ids).catch(() => new Map<number, number>())])
+      .then(([found, groups]) => {
         if (!alive) return
         // 확인한 원소만 판정한다(그사이 새로 담은 평형은 그대로 둔다)
-        const checked = new Set(start.map((i) => i.areaTypeId))
+        const checked = new Set(ids)
         const r = pruneCompare(itemsRef.current, (i) => !checked.has(i.areaTypeId) || found.get(i.areaTypeId) === i.complexId)
+        const m = mergeSameGroup(r.items, (id) => groups.get(id))
+        if (r.removed === 0 && m.merged === 0) return
+        itemsRef.current = m.items
+        setItems(m.items)
+        saveCompare(m.items)
         if (r.removed === 0) return
-        itemsRef.current = r.items
-        setItems(r.items)
-        saveCompare(r.items)
         seq.current += 1
         setToast({ id: seq.current, text: prunedText(r.removed), action: null })
       })
@@ -94,8 +99,8 @@ export function CompareProvider({ onOpen, children }: { onOpen: () => void; chil
   const api = useMemo<CompareApi>(
     () => ({
       items,
-      toggle: (item) => {
-        const r = toggleCompare(itemsRef.current, item)
+      toggle: (item, typeIds) => {
+        const r = toggleCompare(itemsRef.current, item, typeIds)
         if (r.result === 'full') {
           show(FULL_TEXT, { label: '비교함 열기', run: open })
           return
@@ -105,7 +110,11 @@ export function CompareProvider({ onOpen, children }: { onOpen: () => void; chil
         else setToast(null)
       },
       remove: (id) => commit(removeCompare(itemsRef.current, id)),
-      replace: (from, to) => commit(replaceCompareArea(itemsRef.current, from, to)),
+      replace: (from, to, toTypeIds) => commit(replaceCompareArea(itemsRef.current, from, to, toTypeIds)),
+      merge: (groupOf) => {
+        const r = mergeSameGroup(itemsRef.current, groupOf)
+        if (r.merged > 0) commit(r.items)
+      },
       prune: (exists) => {
         const r = pruneCompare(itemsRef.current, exists)
         if (r.removed === 0) return

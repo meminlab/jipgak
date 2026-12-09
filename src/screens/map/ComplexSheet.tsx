@@ -177,7 +177,7 @@ export default function ComplexSheet({
       )}
       {/* 비교 담기(BANB-112): 시트에 보이는 평형(rep)을 담는다. 상세 보기 왼쪽, 너비는 글자에 맞춤 */}
       <div className="sheet-actions">
-        {rep && <CompareToggle complexId={complex.id} areaTypeId={rep.id} size="lg" label={`${complex.name} ${sheetAreaLabel(rep, unit)}`} />}
+        {rep && <CompareToggle complexId={complex.id} areaTypeId={rep.id} typeIds={rep.typeIds} size="lg" label={`${complex.name} ${sheetAreaLabel(rep, unit)}`} />}
         <button type="button" className="btn secondary sheet-detail" onClick={onOpenDetail}>
           상세 보기 <ChevronRight aria-hidden size={18} strokeWidth={1.75} />
         </button>

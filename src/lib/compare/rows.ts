@@ -11,7 +11,7 @@
  */
 import { computeNeed, displayBalance, displayNeed, isProfileReady, type BuyerProfile } from '../calc/engine'
 import { regionOf, type Policy } from '../calc/policy'
-import type { AreaUnit } from '../areaUnit'
+import { floorM2, type AreaUnit } from '../areaUnit'
 import { m2 } from '../detail/area'
 import type { RentStats } from '../detail/rent'
 import { changeTenths, formatChange, recentRange, type Trade } from '../detail/stats'
@@ -49,9 +49,12 @@ export interface ColumnComplex extends CountOrigins {
   location: LocationMetrics | null
 }
 
+/** 열 평형 = 평형 그룹(BANB-144): exclusiveArea = 그룹 최소 전용, supplyArea = 평 표시용 공급, 값 = 합친 거래 */
 export interface ColumnArea {
   id: number
   exclusiveArea: number
+  /** 그룹 최대 전용(타입 2개 이상이면 범위 표기). 없으면 exclusiveArea */
+  exclusiveMax?: number
   supplyArea: number | null
   latestPrice: number | null
   latestDate: string | null
@@ -223,7 +226,7 @@ export const COMPARE_GROUPS: readonly GroupDef[] = [
       {
         id: 'area',
         label: '공급/전용',
-        cell: ({ area }) => ({ value: `${area.supplyArea !== null ? area.supplyArea.toFixed(2) : DASH}/${m2(area.exclusiveArea)}`, sub: area.supplyArea === null ? '공급 미확인' : null }),
+        cell: ({ area }) => ({ value: `${area.supplyArea !== null ? area.supplyArea.toFixed(2) : DASH}/${exRange(area)}`, sub: area.supplyArea === null ? '공급 미확인' : null }),
       },
       // BANB-123: 세대수·세대당 주차는 K-apt 가 없으면 건축물대장 값이라 K-apt 연결과 상관없이 보인다
       { id: 'households', label: '세대수', cell: ({ complex }) => text(householdsText(complex)) },
@@ -309,10 +312,23 @@ export function profileState(profile: BuyerProfile | null | undefined): 'loading
   return isProfileReady(profile) ? 'ready' : 'missing'
 }
 
-/** 열 머리 평형 표기: 평 모드 `34평` + 작게 `84.97㎡`, ㎡ 모드 `84.97㎡` + 작게 `공급 34평` */
-export function headArea(a: { exclusiveArea: number; supplyArea: number | null }, unit: AreaUnit): { title: string; small: string } {
-  if (unit === 'm2') return { title: m2(a.exclusiveArea), small: a.supplyArea !== null ? `공급 ${pyeongOf(a.supplyArea)}평` : '공급 미확인' }
+/** 전용 표기. 평형 그룹(타입 2개 이상)이면 범위 `59.99~60.00㎡` */
+function exRange(a: { exclusiveArea: number; exclusiveMax?: number }): string {
+  const max = a.exclusiveMax ?? a.exclusiveArea
+  return max > a.exclusiveArea ? `${a.exclusiveArea.toFixed(2)}~${m2(max)}` : m2(a.exclusiveArea)
+}
+
+/**
+ * 열 머리 평형 표기: 평 모드 `34평` + 작게 `84.97㎡`, ㎡ 모드 `84.97㎡` + 작게 `공급 34평`.
+ * 평형 그룹(타입 2개 이상, BANB-144): 작게 = 전용 범위, ㎡ 모드 제목 = 최소 전용 버림 `59㎡`(상세 탭과 같음)
+ */
+export function headArea(a: { exclusiveArea: number; exclusiveMax?: number; supplyArea: number | null }, unit: AreaUnit): { title: string; small: string } {
+  const multi = (a.exclusiveMax ?? a.exclusiveArea) > a.exclusiveArea
+  if (unit === 'm2') {
+    const supply = a.supplyArea !== null ? `공급 ${pyeongOf(a.supplyArea)}평` : '공급 미확인'
+    return multi ? { title: `${floorM2(a.exclusiveArea)}㎡`, small: `${exRange(a)} · ${supply}` } : { title: m2(a.exclusiveArea), small: supply }
+  }
   return a.supplyArea !== null
-    ? { title: `${pyeongOf(a.supplyArea)}평`, small: m2(a.exclusiveArea) }
-    : { title: `전용 ${pyeongOf(a.exclusiveArea)}평`, small: m2(a.exclusiveArea) }
+    ? { title: `${pyeongOf(a.supplyArea)}평`, small: exRange(a) }
+    : { title: `전용 ${pyeongOf(a.exclusiveArea)}평`, small: exRange(a) }
 }

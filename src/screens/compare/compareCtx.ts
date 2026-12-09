@@ -10,9 +10,12 @@ export interface Toast {
 
 export interface CompareApi {
   items: CompareItem[]
-  toggle: (item: CompareItem) => void
+  /** typeIds = 평형 그룹 구성 타입 id(BANB-144). 그룹 안 어느 타입이든 담겨 있으면 뺀다 */
+  toggle: (item: CompareItem, typeIds?: readonly number[]) => void
   remove: (areaTypeId: number) => void
-  replace: (fromAreaTypeId: number, toAreaTypeId: number) => void
+  replace: (fromAreaTypeId: number, toAreaTypeId: number, toTypeIds?: readonly number[]) => void
+  /** 같은 평형 그룹 열을 먼저 담긴 1개로 합친다(안내 없음, BANB-144 명세 7절) */
+  merge: (groupOf: (areaTypeId: number) => number | undefined) => void
   /** 없어진 평형 빼기(exists=false 만). 뺀 게 있으면 안내 1번 */
   prune: (exists: (item: CompareItem) => boolean) => void
   /** 비교 화면 열기 */

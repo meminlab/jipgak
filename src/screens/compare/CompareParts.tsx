@@ -20,11 +20,15 @@ export function CmpNo({ n, className }: { n: number; className?: string }) {
 export function CompareToggle({
   complexId,
   areaTypeId,
+  typeIds,
   size = 'md',
   label,
 }: {
   complexId: number
+  /** 평형 그룹 대표 타입 id(새로 담을 때 저장하는 id) */
   areaTypeId: number
+  /** 평형 그룹 구성 타입 id(BANB-144). 그중 하나라도 담겨 있으면 `비교 중` */
+  typeIds?: readonly number[]
   /** md = 상세 머리 36, lg = 지도 요약 시트 52, sm = 내 단지 목록 30(터치 영역 44) */
   size?: 'sm' | 'md' | 'lg'
   /** 스크린 리더용 대상 이름(예: `한빛마을 2단지 34평`) */
@@ -32,14 +36,15 @@ export function CompareToggle({
 }) {
   const cmp = useCompareOptional()
   if (!cmp) return null
-  const on = inCompare(cmp.items, areaTypeId)
+  const ids = typeIds ?? [areaTypeId]
+  const on = inCompare(cmp.items, ids)
   return (
     <button
       type="button"
       className={`cmp-tg ${size}${on ? ' on' : ''}`}
       aria-pressed={on}
       aria-label={label ? `${label} ${on ? '비교에서 빼기' : '비교에 담기'}` : undefined}
-      onClick={() => cmp.toggle({ complexId, areaTypeId })}
+      onClick={() => cmp.toggle({ complexId, areaTypeId }, ids)}
     >
       {on ? <Check aria-hidden size={size === 'lg' ? 18 : 16} strokeWidth={2.25} /> : <Plus aria-hidden size={size === 'lg' ? 18 : 16} strokeWidth={2.25} />}
       {on ? '비교 중' : '비교 담기'}
