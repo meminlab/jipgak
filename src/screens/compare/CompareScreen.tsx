@@ -8,7 +8,7 @@
  * 행은 lib/compare/rows 의 COMPARE_GROUPS 한곳에서만 정의한다.
  */
 import { AlertCircle, Check, ChevronDown, ChevronLeft, Columns2, X } from 'lucide-react'
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Disclaimer, UnitToggle } from '../../components/ui'
 import type { AreaUnit } from '../../lib/areaUnit'
@@ -313,7 +313,9 @@ export default function CompareScreen({ onBack, onOpenDetail, onOpenConditions }
                   </div>
                   {r && a ? (
                     <button type="button" className="ar" onClick={() => setPick(it)} aria-label={`평형 바꾸기, 지금 ${a.title}`}>
-                      {a.title} <small>{a.small}</small>
+                      <span className="ar-txt">
+                        {keepWords(a.title)} <small>{keepWords(a.small)}</small>
+                      </span>
                       <ChevronDown aria-hidden size={14} strokeWidth={2} />
                     </button>
                   ) : l?.state === 'error' ? (
@@ -424,6 +426,19 @@ export default function CompareScreen({ onBack, onOpenDetail, onOpenConditions }
 
 function loadsHaveError(items: readonly CompareItem[], loads: Record<number, ColLoad>): boolean {
   return items.some((it) => loads[it.areaTypeId]?.state === 'error')
+}
+
+/**
+ * 띄어쓰기에서만 줄을 바꾼다: 낱말마다 줄바꿈 금지(`25평`, `60.00㎡`가 `25`/`평`처럼 갈라지지 않게). 글자는 그대로 — BANB-150.
+ * `word-break: keep-all`만으로는 크롬이 숫자와 `㎡` 사이를 끊어서 낱말을 감싼다.
+ */
+function keepWords(text: string): ReactNode {
+  return text.split(' ').map((w, i) => (
+    <Fragment key={i}>
+      {i > 0 && ' '}
+      <span className="nw">{w}</span>
+    </Fragment>
+  ))
 }
 
 /** 묶음·행을 grid 에 그대로 펼치기 위한 껍데기(DOM 을 만들지 않음) */
