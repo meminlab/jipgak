@@ -51,8 +51,8 @@ select tables_are('public', array[
   'trades_archive', 'policy_rules', 'user_profile', 'user_complexes', 'user_area_notes', 'ops_metrics',
   'kapt_complexes', 'area_type_halves', 'trades_history_staging', 'user_saved_filters',
   'user_assets', 'user_loans', 'rent_trades', 'complex_location_metrics', 'area_market_metrics', 'user_preferences',
-  'api_daily_calls'
-], '명세 4절 테이블 + 시군구 매핑 + K-apt 원본(BANB-67) + 반기 요약·백필 임시 보관(BANB-71) + 저장 필터(BANB-89) + 내 자금(BANB-90) + 전월세 원본(BANB-98) + 입지 지표(BANB-113) + 시장 지표·추천 설정(BANB-128) + 외부 API 호출 수(BANB-134)가 모두 있다');
+  'api_daily_calls', 'area_groups'
+], '명세 4절 테이블 + 시군구 매핑 + K-apt 원본(BANB-67) + 반기 요약·백필 임시 보관(BANB-71) + 저장 필터(BANB-89) + 내 자금(BANB-90) + 전월세 원본(BANB-98) + 입지 지표(BANB-113) + 시장 지표·추천 설정(BANB-128) + 외부 API 호출 수(BANB-134) + 평형 그룹(BANB-143)이 모두 있다');
 
 select is(
   (select count(*)::int from pg_indexes where schemaname = 'public' and tablename = 'trades_recent'),

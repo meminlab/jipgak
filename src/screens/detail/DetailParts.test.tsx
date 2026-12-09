@@ -67,6 +67,20 @@ describe('TradesCard (L-01, L-03, L-05)', () => {
     expect(html).toContain('<s>8억 5,000만</s>')
     expect(html).toContain('직거래')
   })
+
+  it('AX-03 평형 그룹(타입 2개)이면 행마다 `전용 60.00`, 타입 1개면 표기 없음 (BANB-143)', () => {
+    const trades = [t('2026-09-12', 140000, { areaTypeId: 2 }), t('2026-03-19', 117000, { areaTypeId: 1 })]
+    const labels = new Map([
+      [1, '전용 59.99'],
+      [2, '전용 60.00'],
+    ])
+    const html = renderToStaticMarkup(<TradesCard trades={trades} today={TODAY} title="25평" lastCollected={null} typeLabels={labels} />)
+    expect(count(html, 'class="tr-type"')).toBe(2)
+    expect(html.indexOf('전용 60.00')).toBeLessThan(html.indexOf('전용 59.99'))
+    expect(renderToStaticMarkup(<TradesCard trades={trades} today={TODAY} title="34평" lastCollected={null} typeLabels={null} />)).not.toContain(
+      'tr-type',
+    )
+  })
 })
 
 const area: DetailArea = {

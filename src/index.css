@@ -479,6 +479,8 @@ table.tr th { font-size: 11px; color: var(--ink-500); font-weight: 600; text-ali
 table.tr td { padding: 9px 0; border-bottom: 1px solid var(--ink-100); vertical-align: middle; }
 table.tr td .badge { height: 20px; margin-left: 4px; font-size: 11px; }
 table.tr .r { text-align: right; }
+/* 평형 그룹 타입 2개 이상: 그 거래의 전용면적(BANB-143). 줄을 따로 써서 행마다 높이가 같게 */
+table.tr .tr-type { display: block; font-size: 11px; line-height: 14px; color: var(--ink-500); white-space: nowrap; }
 table.tr tr.cancel td { color: var(--ink-400); }
 table.tr tr.cancel s { text-decoration: line-through; }
 .btn.more { height: 44px; font-size: 14px; margin-top: 12px; }

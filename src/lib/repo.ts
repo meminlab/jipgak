@@ -330,10 +330,11 @@ export async function fetchRegionComplexes(
 }
 
 const MAP_COLUMNS =
-  'id, name, lat, lng, sigungu_code, umd_name, approved_on, build_year, households, hallway_type, heating_type, parking_spaces, ledger_households, ledger_parking_spaces, floor_area_ratio, building_coverage_ratio, area_types(id, exclusive_area, supply_area, latest_price, latest_date, jeonse_ratio, jeonse_gap, rent_yield_tenths)'
+  'id, name, lat, lng, sigungu_code, umd_name, approved_on, build_year, households, hallway_type, heating_type, parking_spaces, ledger_households, ledger_parking_spaces, floor_area_ratio, building_coverage_ratio, area_groups(rep_area_type_id, area_type_ids, exclusive_min, exclusive_max, display_supply_area, latest_price, latest_date, jeonse_ratio, jeonse_gap, rent_yield_tenths)'
 
 /**
- * 화면 경계 안의 좌표 있는 단지 + 평형 요약값(area_types 요약 컬럼만).
+ * 화면 경계 안의 좌표 있는 단지 + 평형 그룹 요약값(area_groups, BANB-143 — 같은 평형 타입을 합친 값).
+ * 평형 1개 = 그룹 1개: id = 대표 타입 id, 전용 = 그룹 최소 전용, 공급 = 평 표시용 공급(대표, 없으면 다른 타입).
  * maxRows 를 넘으면 truncated=true 로 돌려준다(화면은 "확대하면 더 보여요"를 띄운다).
  */
 export async function fetchComplexesInBounds(
@@ -373,16 +374,20 @@ export async function fetchComplexesInBounds(
         parkingSpaces: counts.parkingSpaces,
         floorAreaRatio: r.floor_area_ratio,
         buildingCoverageRatio: r.building_coverage_ratio,
-        areas: r.area_types.map((a) => ({
-          id: a.id,
-          exclusiveArea: Number(a.exclusive_area),
-          supplyArea: a.supply_area === null ? null : Number(a.supply_area),
-          latestPrice: a.latest_price,
-          latestDate: a.latest_date,
-          jeonseRatio: a.jeonse_ratio,
-          jeonseGap: a.jeonse_gap,
-          rentYieldTenths: a.rent_yield_tenths,
-        })),
+        areas: r.area_groups
+          .map((g) => ({
+            id: g.rep_area_type_id,
+            typeIds: g.area_type_ids,
+            exclusiveArea: Number(g.exclusive_min),
+            exclusiveMax: Number(g.exclusive_max),
+            supplyArea: g.display_supply_area === null ? null : Number(g.display_supply_area),
+            latestPrice: g.latest_price,
+            latestDate: g.latest_date,
+            jeonseRatio: g.jeonse_ratio,
+            jeonseGap: g.jeonse_gap,
+            rentYieldTenths: g.rent_yield_tenths,
+          }))
+          .sort((a, b) => a.exclusiveArea - b.exclusiveArea || a.id - b.id),
       })
     }
     if (data.length < PAGE) break
@@ -409,6 +414,21 @@ export interface DetailArea {
   earlyPeakDate: string | null
   /** 전월세 요약(BANB-98, DB 계산값 그대로). null = 미확인 */
   rent: RentStats
+}
+
+/**
+ * 평형 그룹(BANB-143): 같은 단지에서 전용 차이 1㎡ 미만 타입을 한 평형으로 묶은 값(area_groups).
+ * id = 대표 타입 id, exclusiveArea = 그룹 최소 전용, supplyArea = 평 표시용 공급(대표, 없으면 공급 있는 타입 중 거래 최다).
+ * 최근가·고점·전월세는 모든 타입 거래를 합친 값. supplySource 는 표시용(공급 있음 = ledger, 조회 안 한 타입이 있으면 null).
+ */
+export interface DetailGroup extends DetailArea {
+  typeIds: number[]
+  typeCount: number
+  exclusiveMax: number
+  supplyMin: number | null
+  supplyMax: number | null
+  /** 최근 7년 유효 거래 수(타입 합, 그룹 계산 시점) */
+  tradeCount7y: number
 }
 
 export interface ComplexDetail {
@@ -444,7 +464,10 @@ export interface ComplexDetail {
   hasCoords: boolean
   /** 입지 지표(BANB-113). null = 아직 계산 안 함 또는 좌표 없음 */
   location: LocationMetrics | null
+  /** 평형 타입(원본 area_types, 전용 오름차순). 비교 화면·단지 전체 평당가·공급면적 지연 수집이 쓴다 */
   areas: DetailArea[]
+  /** 평형 그룹(전용 오름차순). 단지 상세의 평형 탭은 이것을 쓴다(BANB-143) */
+  groups: DetailGroup[]
 }
 
 /** 입지 지표 컬럼(BANB-113·114, complex_location_metrics 1:1) */
@@ -459,7 +482,68 @@ export const DETAIL_COLUMNS =
   'sigungu_codes(sido_name, sigungu_name, is_capital_area), ' +
   `complex_location_metrics(${LOCATION_COLUMNS}), ` +
   'area_types(id, exclusive_area, supply_area, supply_area_source, latest_price, latest_date, peak_price, peak_date, early_peak_price, early_peak_date, ' +
+  'jeonse_price, jeonse_count, jeonse_ratio, jeonse_gap, rent_yield_tenths, rent_count), ' +
+  'area_groups(rep_area_type_id, area_type_ids, type_count, exclusive_min, exclusive_max, supply_min, supply_max, display_supply_area, ' +
+  'trade_count_7y, latest_price, latest_date, peak_price, peak_date, early_peak_price, early_peak_date, ' +
   'jeonse_price, jeonse_count, jeonse_ratio, jeonse_gap, rent_yield_tenths, rent_count)'
+
+interface GroupRowDb {
+  rep_area_type_id: number
+  area_type_ids: number[]
+  type_count: number
+  exclusive_min: number
+  exclusive_max: number
+  supply_min: number | null
+  supply_max: number | null
+  display_supply_area: number | null
+  trade_count_7y: number
+  latest_price: number | null
+  latest_date: string | null
+  peak_price: number | null
+  peak_date: string | null
+  early_peak_price: number | null
+  early_peak_date: string | null
+  jeonse_price: number | null
+  jeonse_count: number | null
+  jeonse_ratio: number | null
+  jeonse_gap: number | null
+  rent_yield_tenths: number | null
+  rent_count: number | null
+}
+
+const numOrNull = (v: number | string | null) => (v === null ? null : Number(v))
+
+/** 그룹 행 → 화면 값. 공급 출처는 구성 타입의 출처로 정한다(조회 안 한 타입이 있으면 null = "확인 중" 가능) */
+export function parseGroupRow(g: GroupRowDb, types: readonly DetailArea[]): DetailGroup {
+  const members = types.filter((t) => g.area_type_ids.includes(t.id))
+  const supplyArea = numOrNull(g.display_supply_area)
+  return {
+    id: g.rep_area_type_id,
+    typeIds: [...g.area_type_ids],
+    typeCount: g.type_count,
+    exclusiveArea: Number(g.exclusive_min),
+    exclusiveMax: Number(g.exclusive_max),
+    supplyArea,
+    supplyMin: numOrNull(g.supply_min),
+    supplyMax: numOrNull(g.supply_max),
+    supplySource: supplyArea !== null ? 'ledger' : members.some((t) => t.supplySource === null) ? null : 'not_found',
+    tradeCount7y: g.trade_count_7y,
+    latestPrice: g.latest_price,
+    latestDate: g.latest_date,
+    peakPrice: g.peak_price,
+    peakDate: g.peak_date,
+    earlyPeakPrice: g.early_peak_price,
+    earlyPeakDate: g.early_peak_date,
+    rent: {
+      jeonsePrice: g.jeonse_price,
+      jeonseCount: g.jeonse_count,
+      jeonseRatio: g.jeonse_ratio,
+      jeonseGap: g.jeonse_gap,
+      rentYieldTenths: g.rent_yield_tenths,
+      rentCount: g.rent_count,
+    },
+  }
+}
 
 interface DetailRow {
   id: number
@@ -504,6 +588,7 @@ interface DetailRow {
     rent_yield_tenths: number | null
     rent_count: number | null
   }[]
+  area_groups: GroupRowDb[]
 }
 
 export async function fetchComplexDetail(complexId: number): Promise<ComplexDetail | null> {
@@ -512,6 +597,28 @@ export async function fetchComplexDetail(complexId: number): Promise<ComplexDeta
   if (!data) return null
   const r = data as unknown as DetailRow
   const counts = mergeCounts(r)
+  const areas = r.area_types
+    .map((a): DetailArea => ({
+      id: a.id,
+      exclusiveArea: Number(a.exclusive_area),
+      supplyArea: a.supply_area === null ? null : Number(a.supply_area),
+      supplySource: a.supply_area_source === 'ledger' || a.supply_area_source === 'not_found' ? a.supply_area_source : null,
+      latestPrice: a.latest_price,
+      latestDate: a.latest_date,
+      peakPrice: a.peak_price,
+      peakDate: a.peak_date,
+      earlyPeakPrice: a.early_peak_price,
+      earlyPeakDate: a.early_peak_date,
+      rent: {
+        jeonsePrice: a.jeonse_price,
+        jeonseCount: a.jeonse_count,
+        jeonseRatio: a.jeonse_ratio,
+        jeonseGap: a.jeonse_gap,
+        rentYieldTenths: a.rent_yield_tenths,
+        rentCount: a.rent_count,
+      },
+    }))
+    .sort((a, b) => a.exclusiveArea - b.exclusiveArea || a.id - b.id)
   return {
     id: r.id,
     name: r.name,
@@ -537,33 +644,16 @@ export async function fetchComplexDetail(complexId: number): Promise<ComplexDeta
     matchStatus: r.match_status,
     hasCoords: r.lat !== null && r.lng !== null,
     location: parseLocationRow(Array.isArray(r.complex_location_metrics) ? (r.complex_location_metrics[0] ?? null) : r.complex_location_metrics),
-    areas: r.area_types
-      .map((a): DetailArea => ({
-        id: a.id,
-        exclusiveArea: Number(a.exclusive_area),
-        supplyArea: a.supply_area === null ? null : Number(a.supply_area),
-        supplySource:
-          a.supply_area_source === 'ledger' || a.supply_area_source === 'not_found' ? a.supply_area_source : null,
-        latestPrice: a.latest_price,
-        latestDate: a.latest_date,
-        peakPrice: a.peak_price,
-        peakDate: a.peak_date,
-        earlyPeakPrice: a.early_peak_price,
-        earlyPeakDate: a.early_peak_date,
-        rent: {
-          jeonsePrice: a.jeonse_price,
-          jeonseCount: a.jeonse_count,
-          jeonseRatio: a.jeonse_ratio,
-          jeonseGap: a.jeonse_gap,
-          rentYieldTenths: a.rent_yield_tenths,
-          rentCount: a.rent_count,
-        },
-      }))
+    areas,
+    groups: (r.area_groups ?? [])
+      .map((g) => parseGroupRow(g, areas))
       .sort((a, b) => a.exclusiveArea - b.exclusiveArea || a.id - b.id),
   }
 }
 
 export interface TradeRow {
+  /** 거래의 평형 타입(그룹 조회에서 행마다 전용 표기용, BANB-143) */
+  areaTypeId?: number
   date: string
   price: number
   floor: number | null
@@ -590,6 +680,39 @@ export async function fetchAreaTrades(areaTypeId: number, signal?: AbortSignal):
     for (const t of data) {
       if (t.contract_date === null || t.price === null) continue
       rows.push({
+        date: t.contract_date,
+        price: t.price,
+        floor: t.floor,
+        isDirect: t.is_direct ?? false,
+        isCancelled: t.is_cancelled ?? false,
+        dong: t.dong,
+      })
+    }
+    if (data.length < PAGE) return rows
+  }
+}
+
+/** 평형 그룹(여러 타입)의 7년 실거래를 합쳐서. 최근 계약일 순(같은 날이면 높은 가격). 행마다 타입 id 를 담는다(BANB-143). */
+export async function fetchGroupTrades(areaTypeIds: readonly number[], signal?: AbortSignal): Promise<TradeRow[]> {
+  const rows: TradeRow[] = []
+  if (areaTypeIds.length === 0) return rows
+  for (let from = 0; ; from += PAGE) {
+    let q = db()
+      .from('trades_7y')
+      .select('area_type_id, contract_date, price, floor, is_direct, is_cancelled, dong')
+      .in('area_type_id', [...areaTypeIds])
+      .order('contract_date', { ascending: false })
+      .order('price', { ascending: false })
+      .order('floor', { ascending: false, nullsFirst: false })
+      .order('area_type_id')
+      .range(from, from + PAGE - 1)
+    if (signal) q = q.abortSignal(signal)
+    const { data, error } = await q
+    if (error) throw new RepoError(error.message)
+    for (const t of data) {
+      if (t.contract_date === null || t.price === null) continue
+      rows.push({
+        areaTypeId: t.area_type_id ?? undefined,
         date: t.contract_date,
         price: t.price,
         floor: t.floor,
@@ -644,6 +767,23 @@ export interface HalfPoint {
 /** 장기 흐름 차트: 2006 상반기~현재 반기 요약(BANB-71 조회 함수). 요약 없는 평형은 빈 배열. */
 export async function fetchHalfSeries(areaTypeId: number, signal?: AbortSignal): Promise<HalfPoint[]> {
   let q = db().rpc('area_type_half_series', { p_area_type_id: areaTypeId })
+  if (signal) q = q.abortSignal(signal)
+  const { data, error } = await q
+  if (error) throw new RepoError(error.message)
+  return (data ?? []).map((h) => ({
+    half: (h.year - 2006) * 2 + (h.half - 1),
+    inProgress: h.in_progress,
+    count: h.trade_count,
+    maxPrice: h.max_price,
+    maxDate: h.max_date,
+    minPrice: h.min_price,
+    medianPrice: h.median_price,
+  }))
+}
+
+/** 장기 흐름 차트(그룹): 이 타입 id 가 든 평형 그룹의 합친 반기 요약(BANB-143). 그룹·거래가 없으면 빈 배열. */
+export async function fetchGroupHalfSeries(areaTypeId: number, signal?: AbortSignal): Promise<HalfPoint[]> {
+  let q = db().rpc('area_group_half_series', { p_area_type_id: areaTypeId })
   if (signal) q = q.abortSignal(signal)
   const { data, error } = await q
   if (error) throw new RepoError(error.message)

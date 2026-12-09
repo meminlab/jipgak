@@ -175,3 +175,40 @@ BANB-92 F6. 마이그레이션 `20261211000000_rent_trades.sql`, 함수는 같�
 | 시간 | 25,000건 처리 호출 1번 약 13초. `refresh_rent_window` 평형 16,923개 6.3초 |
 - 단지 없음은 7년간 매매가 없는 임대 전용 단지(행복주택·공공임대·신축 임대 등)가 대부분이다(마포 표본 127건 중 리마크빌마포 77·가좌행복주택 12 등). 평형 없음은 매매에 없는 면적이거나 면적이 정수(`59`)로 와서 0.01㎡ 단위로 안 맞는 경우다.
 - 갱신이 41%라 "갱신 제외" 규칙의 효과가 크다(빈 값이 대부분이면 다시 보기로 한 조건에 해당하지 않음).
+
+## 평형 그룹 (BANB-143)
+
+같은 단지에서 그룹 최소 전용과 1㎡ 미만 차이인 타입을 한 평형으로 묶은 계산값(`area_groups`, `supabase/migrations/20261222000000_area_groups.sql`). 원본(`area_types`·`trades_*`·`area_type_halves`·`user_*`)은 지우거나 옮기지 않는다.
+
+### 갱신 경로
+
+| 경로 | 그룹에서 다시 계산하는 것 |
+|---|---|
+| `refresh_area_type_summary` 끝(일일 수집·해제 반영·월 이관) | `refresh_area_groups(그 단지들)`: 구성·대표·표시 면적·최근가·6개월 범위·반기 요약·고점·7년 거래 수 |
+| `refresh_area_type_rent_stats` 끝(전월세 적재·매일 `refresh_rent_window`·위 매매 갱신) | `refresh_area_group_rent(그 단지들)`: 전세가·전세가율·갭·월세수익률 |
+| `save_supply_areas`(공급면적 지연 수집) | 그 단지 `refresh_area_groups`(평 표시·공급 범위) |
+
+- 백필 반기 마감(`finalize_history_half`)은 연결하지 않았다(백필 완료, 12-06). 다시 돌리면 끝에 `rebuild_area_groups`를 한 번 돌린다.
+- 운영 실측(12-09, 읽기 전용): 타입 60,931 → 그룹 46,165(합쳐지는 그룹 10,166, 단지 7,271). ㎡ 표시(최소 전용 버림)가 겹치는 그룹 0. 85㎡ 경계(최소 ≤ 85 < 최대)를 걸치는 그룹 2개 — 필요 자금 계산 면적은 그룹 최소 전용이다.
+- 시간(운영 실측 12-09): 전체 다시 계산 1,000단지당 1~12초(총 약 2분). 최근 3일 거래 단지 109곳 갱신 0.4초(캐시 찬 상태, 첫 호출 5.1초).
+- `20261222000001_area_groups_perf.sql`: 처음 버전은 고점·반기 최고가 날짜를 그룹마다 전체 집합에서 다시 찾아 1,000단지에 115초가 걸렸다(세 번째 배치 5분 초과). distinct on + 조인으로 바꿔 같은 결과로 11.5초(같은 배치를 다시 돌려 바뀐 행 0 확인).
+
+### 배포 (QA 통과 후, 머지 직전. BANB-123 마이그레이션 적용 뒤, 수집 cron 시간 피해서)
+
+1. `supabase db push`(이 마이그레이션). 적용 직후 `area_groups`는 비어 있다 — 새 화면은 3번이 끝난 뒤 배포(머지)한다. 옛 화면은 `area_types`만 읽어 영향 없음.
+2. 원본 보존 확인용 숫자를 적어 둔다: `select count(*), sum(id::bigint) from area_types;` · `user_complexes`·`user_area_notes` 행 수.
+3. 전체 그룹 계산을 나눠서(1회 1,000단지, 다음 `p_after` = 결과의 `next_after`, null 이면 끝):
+   ```sql
+   set statement_timeout = '5min';
+   select public.rebuild_area_groups(0, 1000);          -- → {"next_after": 1234, "ms": …}
+   select public.rebuild_area_groups(1234, 1000);       -- next_after 가 null 이 될 때까지
+   ```
+4. 확인: `select count(*), count(*) filter (where type_count > 1) from area_groups;`(≈ 46,165 / 10,166) · 2번 숫자 그대로 · `select * from area_groups where complex_id = 4147;`(3행, 59㎡ 최근가 2026-09-12 140000, 84㎡ 2026-10-07 153000).
+
+### 운영 적용 기록
+
+| 일시(KST) | 내용 |
+|---|---|
+| 2026-12-09 10:00 | `20261222000000_area_groups.sql` 적용(`supabase db push`). rebuild 배치 1·2(1,000단지씩) 115초·100초, 배치 3 은 5분 초과로 롤백 |
+| 2026-12-09 10:06 | `20261222000001_area_groups_perf.sql` 적용. 배치 1 다시 실행 11.5초·바뀐 행 0(결과 같음) → 단지 2,027~ 끝까지 17배치 88초 |
+| 2026-12-09 10:10 | 확인: 그룹 46,165(여러 타입 10,166), 단지 18,807/18,807, 그룹에 안 든 타입 0. 원본 그대로(`area_types` 60,931·`area_type_halves` 60,874·`trades_recent` 506,280·`user_complexes` 5 — 행 수·id 합 적용 전과 같음). 4147: 59㎡ 114630 대표·2026-09-12 14억 / 84㎡ 59587 대표·2026-10-07 15억 3,000 / 105㎡ |
