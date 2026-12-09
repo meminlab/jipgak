@@ -25,12 +25,23 @@ import { disclaimerText } from '../lib/calc/notices'
 import { buildPolicy, defaultInterestRatePct, type Policy } from '../lib/calc/policy'
 import { dbUsageView } from '../lib/dbUsage'
 import { formatManwon } from '../lib/money'
-import { fundsSummary, loanFromRow, type AssetRow, type FundsData, type FundsSummary, type LoanRow } from '../lib/myFunds'
+import {
+  fundsSummary,
+  householdIncome,
+  loanFromRow,
+  needsIncomeSplitNotice,
+  type AssetRow,
+  type FundsData,
+  type FundsSummary,
+  type LoanRow,
+} from '../lib/myFunds'
+import { loadIncomeSplitDismissed, saveIncomeSplitDismissed } from '../lib/prefs'
 import {
   formatMoneyInput,
   formatRateInput,
   formFromRow,
   setHouseCount,
+  setSpouseIncome,
   validateForm,
   type ProfileErrors,
   type ProfileForm,
@@ -38,6 +49,7 @@ import {
 import { fetchDbUsage, fetchFunds, fetchPolicyRules, fundsErrorText, saveAsset, saveProfile } from '../lib/repo'
 import AccountCard from './funds/AccountCard'
 import AssetSheet from './funds/AssetSheet'
+import CalcStepsCard from './funds/CalcStepsCard'
 import LoanSheet from './funds/LoanSheet'
 import SummaryCard from './funds/SummaryCard'
 
@@ -199,6 +211,8 @@ export default function FundsScreen({ userId, email, onSignedOut }: FundsScreenP
   const [sheet, setSheet] = useState<Sheet>(null)
   /** 자산 행 체크(매수에 사용) 저장 실패 안내 */
   const [rowError, setRowError] = useState<string | null>(null)
+  /** 옛 사용자 "부부 합산 나눠 주세요" 안내를 닫았는지(기기 저장, BANB-147) */
+  const [splitDismissed, setSplitDismissed] = useState<boolean>(() => loadIncomeSplitDismissed())
 
   const apply = useCallback((r: Loaded) => {
     if (r.state === 'ready') {
@@ -318,6 +332,9 @@ export default function FundsScreen({ userId, email, onSignedOut }: FundsScreenP
       {load.state === 'ready' && (
         <div className="funds-grid">
           <div className="funds-aside">
+            {summary && policy && summary.hasAssets && (
+              <CalcStepsCard data={funds} summary={summary} policy={policy} income={householdIncome(funds.profile)} />
+            )}
             {summary ? (
               <SummaryCard summary={summary} onAddAsset={() => setSheet({ type: 'asset', row: null })} />
             ) : (
@@ -412,15 +429,59 @@ export default function FundsScreen({ userId, email, onSignedOut }: FundsScreenP
               <div className="card stack">
                 <h2 className="card-title">소득·대출 조건</h2>
                 <MoneyField
-                  label="연소득 (세전, 부부 합산이면 합산)"
+                  label="본인 연소득 (세전)"
                   value={form.annualIncome}
                   onChange={(t) => update({ annualIncome: formatMoneyInput(t) })}
                   error={errors.annualIncome}
-                  hint={form.annualIncome === '' ? '비우면 DSR은 계산 불가로 표시돼요' : undefined}
+                  hint={form.annualIncome === '' && form.spouseIncome === '' ? '비우면 DSR은 계산 불가로 표시돼요' : undefined}
                   placeholder="비워도 돼요"
                 />
+                {needsIncomeSplitNotice(funds.profile) && !splitDismissed && (
+                  <div className="notice-line" role="note">
+                    <span>예전에 부부 합산으로 넣으셨다면 본인 몫만 남기고 배우자 칸으로 나눠 주세요.</span>
+                    <button
+                      type="button"
+                      className="linkbtn"
+                      onClick={() => {
+                        saveIncomeSplitDismissed()
+                        setSplitDismissed(true)
+                      }}
+                    >
+                      닫기
+                    </button>
+                  </div>
+                )}
+                <MoneyField
+                  label="배우자 연소득 (선택)"
+                  value={form.spouseIncome}
+                  onChange={(t) => {
+                    setForm((f) => setSpouseIncome(f, t))
+                    setErrors((e) => {
+                      const next = { ...e }
+                      delete next.spouseIncome
+                      return next
+                    })
+                    if (save.state !== 'saving') setSave({ state: 'idle' })
+                  }}
+                  error={errors.spouseIncome}
+                  placeholder="비워도 돼요"
+                />
+                {form.spouseIncome !== '' && (
+                  <>
+                    <Toggle
+                      label="배우자 소득 합산 (공동 차주)"
+                      checked={form.includeSpouseIncome}
+                      onChange={(v) => update({ includeSpouseIncome: v })}
+                    />
+                    {form.includeSpouseIncome && (
+                      <p className="caption">
+                        배우자 소득을 합치면 배우자 대출도 대출 목록에 넣어야 정확해요. 부부 합산 인정 여부는 은행마다 달라요.
+                      </p>
+                    )}
+                  </>
+                )}
                 <Segmented<HouseCount>
-                  label="주택 수"
+                  label="우리 가구(본인·배우자) 보유 주택 수"
                   options={HOUSE_OPTIONS}
                   value={form.houseCount}
                   onChange={(v) => {
@@ -429,8 +490,8 @@ export default function FundsScreen({ userId, email, onSignedOut }: FundsScreenP
                   }}
                 />
                 <Toggle
-                  label="생애최초 구입"
-                  caption="무주택일 때만 선택 가능"
+                  label="본인·배우자 모두 집을 가진 적 없음"
+                  caption="생애최초 구입 · 무주택일 때만 선택 가능"
                   checked={form.isFirstTimeBuyer}
                   disabled={form.houseCount !== 0}
                   onChange={(v) => update({ isFirstTimeBuyer: v })}

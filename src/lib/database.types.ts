@@ -415,14 +415,14 @@ isOneToOne: false
                   ]
                 },"user_profile": {
                   Row: {
-                    "annual_income": number | null,"created_at": string,"existing_annual_debt": number,"house_count": number,"include_moving_cost": boolean,"interest_rate": number | null,"is_first_time_buyer": boolean,"lender_type": string,"loan_term_years": number,"moving_cost": number,"repayment_type": string,"seed_money": number | null,"updated_at": string,"user_id": string
+                    "annual_income": number | null,"created_at": string,"existing_annual_debt": number,"house_count": number,"include_moving_cost": boolean,"interest_rate": number | null,"is_first_time_buyer": boolean,"lender_type": string,"loan_term_years": number,"moving_cost": number,"repayment_type": string,"seed_money": number | null,"spouse_income": number | null,"include_spouse_income": boolean,"updated_at": string,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "annual_income"?: number | null,"created_at"?: string,"existing_annual_debt"?: number,"house_count"?: number,"include_moving_cost"?: boolean,"interest_rate"?: number | null,"is_first_time_buyer"?: boolean,"lender_type"?: string,"loan_term_years"?: number,"moving_cost"?: number,"repayment_type"?: string,"seed_money"?: number | null,"updated_at"?: string,"user_id"?: string
+                    "annual_income"?: number | null,"created_at"?: string,"existing_annual_debt"?: number,"house_count"?: number,"include_moving_cost"?: boolean,"interest_rate"?: number | null,"is_first_time_buyer"?: boolean,"lender_type"?: string,"loan_term_years"?: number,"moving_cost"?: number,"repayment_type"?: string,"seed_money"?: number | null,"spouse_income"?: number | null,"include_spouse_income"?: boolean,"updated_at"?: string,"user_id"?: string
                   }
                   Update: {
-                    "annual_income"?: number | null,"created_at"?: string,"existing_annual_debt"?: number,"house_count"?: number,"include_moving_cost"?: boolean,"interest_rate"?: number | null,"is_first_time_buyer"?: boolean,"lender_type"?: string,"loan_term_years"?: number,"moving_cost"?: number,"repayment_type"?: string,"seed_money"?: number | null,"updated_at"?: string,"user_id"?: string
+                    "annual_income"?: number | null,"created_at"?: string,"existing_annual_debt"?: number,"house_count"?: number,"include_moving_cost"?: boolean,"interest_rate"?: number | null,"is_first_time_buyer"?: boolean,"lender_type"?: string,"loan_term_years"?: number,"moving_cost"?: number,"repayment_type"?: string,"seed_money"?: number | null,"spouse_income"?: number | null,"include_spouse_income"?: boolean,"updated_at"?: string,"user_id"?: string
                   }
                   Relationships: [
                     

@@ -32,3 +32,8 @@ export const loadMapLayers = (): MapLayers => parseMapLayers(read(MAP_LAYERS_KEY
 export const saveMapLayers = (l: MapLayers): void => write(MAP_LAYERS_KEY, serializeMapLayers(l))
 export const loadCompare = (): CompareItem[] => parseCompare(read(COMPARE_KEY))
 export const saveCompare = (items: readonly CompareItem[]): void => write(COMPARE_KEY, serializeCompare(items))
+
+/** 옛 사용자 "부부 합산 나눠 주세요" 안내를 닫았는지(BANB-147, 1회성). 기기별 저장 — 다른 기기에서는 한 번 더 보일 수 있다. */
+export const INCOME_SPLIT_NOTICE_KEY = 'jipgak.notice.incomeSplit.v1'
+export const loadIncomeSplitDismissed = (): boolean => read(INCOME_SPLIT_NOTICE_KEY) === '1'
+export const saveIncomeSplitDismissed = (): void => write(INCOME_SPLIT_NOTICE_KEY, '1')

@@ -8,7 +8,12 @@ import type { HouseCount, LenderType } from './calc/engine'
 
 export interface ProfileRow {
   seed_money: number | null
+  /** 본인 연소득(BANB-147 부터 본인 몫만) */
   annual_income: number | null
+  /** 배우자 연소득(BANB-147). null = 미입력 */
+  spouse_income: number | null
+  /** 배우자 소득 합산(공동 차주). 기본 true */
+  include_spouse_income: boolean
   existing_annual_debt: number
   house_count: number
   is_first_time_buyer: boolean
@@ -25,7 +30,12 @@ export interface ProfileRow {
 export type ProfileValues = Omit<ProfileRow, 'updated_at' | 'seed_money' | 'existing_annual_debt'>
 
 export interface ProfileForm {
+  /** 본인 연소득 */
   annualIncome: string
+  /** 배우자 연소득(선택) */
+  spouseIncome: string
+  /** 배우자 소득 합산(공동 차주). 배우자 칸이 비면 화면에서 숨김 */
+  includeSpouseIncome: boolean
   houseCount: HouseCount
   isFirstTimeBuyer: boolean
   lenderType: LenderType
@@ -43,6 +53,8 @@ export const MAX_MANWON = 9_999_999
 
 export const EMPTY_FORM: ProfileForm = {
   annualIncome: '',
+  spouseIncome: '',
+  includeSpouseIncome: true,
   houseCount: 0,
   isFirstTimeBuyer: false,
   lenderType: 'bank',
@@ -87,6 +99,16 @@ export function formatRateInput(raw: string): string {
   return rest.length === 0 ? intPart : `${intPart}.${rest.join('').slice(0, 2)}`
 }
 
+/**
+ * 배우자 칸 입력: 비어 있던 칸에 값을 넣기 시작하면 합산 체크를 켠 채로 보여 준다(QA I-12).
+ * 값이 있는 동안 사용자가 끈 체크는 그대로 둔다.
+ */
+export function setSpouseIncome(form: ProfileForm, text: string): ProfileForm {
+  const spouseIncome = formatMoneyInput(text)
+  const appeared = form.spouseIncome === '' && spouseIncome !== ''
+  return { ...form, spouseIncome, includeSpouseIncome: appeared ? true : form.includeSpouseIncome }
+}
+
 /** 주택 수 변경: 1주택 이상이면 생애최초 체크를 자동으로 푼다(Q10). */
 export function setHouseCount(form: ProfileForm, houseCount: HouseCount): ProfileForm {
   return { ...form, houseCount, isFirstTimeBuyer: houseCount === 0 ? form.isFirstTimeBuyer : false }
@@ -98,6 +120,8 @@ export function formFromRow(row: ProfileRow | null): ProfileForm {
   const houseCount = Math.min(Math.max(row.house_count, 0), 2) as HouseCount
   return {
     annualIncome: money(row.annual_income),
+    spouseIncome: money(row.spouse_income),
+    includeSpouseIncome: row.spouse_income === null ? true : row.include_spouse_income,
     houseCount,
     isFirstTimeBuyer: row.is_first_time_buyer && houseCount === 0,
     lenderType: row.lender_type === 'non_bank' ? 'non_bank' : 'bank',
@@ -127,6 +151,7 @@ export function validateForm(form: ProfileForm): ValidateResult {
   }
 
   const annualIncome = money('annualIncome', form.annualIncome, false)
+  const spouseIncome = money('spouseIncome', form.spouseIncome, false)
 
   let interestRate: number | null = null
   const rateText = form.interestRate.trim()
@@ -154,6 +179,9 @@ export function validateForm(form: ProfileForm): ValidateResult {
     ok: true,
     values: {
       annual_income: annualIncome,
+      spouse_income: spouseIncome,
+      // 배우자 칸이 비면 체크는 숨김 → 기본값(true)으로 저장해 다음에 값을 넣으면 켜진 채로 보이게(QA I-12)
+      include_spouse_income: spouseIncome === null ? true : form.includeSpouseIncome,
       house_count: form.houseCount,
       is_first_time_buyer: form.houseCount === 0 && form.isFirstTimeBuyer,
       interest_rate: interestRate,
