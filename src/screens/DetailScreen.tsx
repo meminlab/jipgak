@@ -7,12 +7,15 @@
  * 계산은 lib/detail·lib/calc 의 순수 함수, 데이터는 lib/repo 만 쓴다. 스크랩(☆)은 BANB-70(ScrapSheet).
  * 내용 탭은 저장하지 않는다(열 때마다 시세). 평형을 바꿔도 내용 탭·기간 탭·흐름 보기(이 평형|단지 전체)는 유지, 실거래 표는 5건으로 접힌다.
  * 기본 평형(BANB-124): 직접 고른 평형(내 단지·비교에서 들어옴)이 없으면 최근 7년 유효 거래가 가장 많은 평형.
+ * 평형 = 평형 그룹(BANB-143): 같은 평형 타입(전용 59.99·60.00 등)을 탭 1개로 묶고 값·그래프·실거래 표는 합친 거래로.
+ *   들어온 평형 id 가 대표가 아닌 타입이어도 그 그룹 탭을 연다. 스크랩은 그룹 안 어느 타입이든 저장돼 있으면 ☆.
  */
 import { AlertCircle, ChevronLeft, FileX } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { EmptyState, UnitToggle } from '../components/ui'
 import type { BuyerProfile } from '../lib/calc/engine'
 import { buildPolicy, regionOf, type Policy, type Region } from '../lib/calc/policy'
+import { allTypeIds, groupOfType, sumByGroup, tradeTypeLabels } from '../lib/areaGroup'
 import { areaLabel } from '../lib/detail/area'
 import { areaTradeCounts, DEFAULT_FLOW_VIEW, defaultAreaId, type ComplexArea, type ComplexTrade, type FlowView } from '../lib/detail/complexFlow'
 import { rangeStartYm, recentRange, type Trade } from '../lib/detail/stats'
@@ -32,16 +35,17 @@ import { shortSido } from '../lib/map/regions'
 import { kstToday, landPermitOf, regulationOf, type LandPermitStatus } from '../lib/regulation'
 import { buyerProfileOf, type FundsData } from '../lib/myFunds'
 import {
-  fetchAreaTrades,
   fetchComplexDetail,
   fetchComplexTrades,
-  fetchHalfSeries,
+  fetchGroupHalfSeries,
+  fetchGroupTrades,
   fetchLastCollectedAt,
   fetchPolicyRules,
   fetchFunds,
   requestSupplyArea,
   type ComplexDetail,
   type DetailArea,
+  type DetailGroup,
   type HalfPoint,
 } from '../lib/repo'
 import FlowCard from './detail/FlowCard'
@@ -108,11 +112,19 @@ export default function DetailScreen({ userId, complexId, initialAreaId, onBack,
   const scrapAreas = useMemo<ScrapArea[] | null>(
     () =>
       loaded
-        ? loaded.areas.map((a) => ({ id: a.id, exclusiveArea: a.exclusiveArea, supplyArea: a.supplyArea, latestPrice: a.latestPrice }))
+        ? loaded.groups.map((g) => ({
+            id: g.id,
+            typeIds: g.typeIds,
+            exclusiveArea: g.exclusiveArea,
+            exclusiveMax: g.exclusiveMax,
+            supplyArea: g.supplyArea,
+            latestPrice: g.latestPrice,
+          }))
         : null,
     [loaded],
   )
-  const areaIds = useMemo(() => (scrapAreas && scrapAreas.length > 0 ? scrapAreas.map((a) => a.id) : null), [scrapAreas])
+  // 스크랩 상태는 그룹 구성 타입 전부로 읽는다(대표가 아닌 타입으로 저장돼 있어도 ☆)
+  const areaIds = useMemo(() => (scrapAreas && scrapAreas.length > 0 ? allTypeIds(scrapAreas) : null), [scrapAreas])
   const [scrapped, setScrapped] = useScrapState(areaIds)
   const [unit, setUnit] = useAreaUnit()
 
@@ -142,13 +154,16 @@ export default function DetailScreen({ userId, complexId, initialAreaId, onBack,
     return () => ac.abort()
   }, [areaKey])
 
-  // 1-2) 기본 평형: 직접 고른 평형(내 단지·비교)이면 바로, 아니면 단지 거래를 읽은 뒤 거래 최다(조회 실패면 최근 거래 평형)
+  // 1-2) 기본 평형: 직접 고른 평형(내 단지·비교)이면 그 타입이 든 그룹, 아니면 단지 거래를 읽은 뒤 그룹 거래 최다
+  //      (조회 실패면 최근 거래 그룹). 그룹 거래 수 = 구성 타입 거래 수 합.
   const autoArea = useMemo(() => {
     if (!loaded) return null
-    if (initialAreaId && loaded.areas.some((a) => a.id === initialAreaId)) return initialAreaId
+    const initial = groupOfType(loaded.groups, initialAreaId)
+    if (initial) return initial.id
     if (complexTrades.state === 'loading') return null
-    const counts = complexTrades.state === 'ready' ? areaTradeCounts(complexTrades.data, rangeStartYm(today, 84)) : null
-    return defaultAreaId(loaded.areas, counts)
+    const counts =
+      complexTrades.state === 'ready' ? sumByGroup(loaded.groups, areaTradeCounts(complexTrades.data, rangeStartYm(today, 84))) : null
+    return defaultAreaId(loaded.groups, counts)
   }, [loaded, initialAreaId, complexTrades, today])
   const areaId = pickedArea ?? autoArea
 
@@ -258,7 +273,7 @@ export default function DetailScreen({ userId, complexId, initialAreaId, onBack,
   }
 
   const c = detail.data
-  const area = c.areas.find((a) => a.id === areaId) ?? null
+  const area = c.groups.find((a) => a.id === areaId) ?? null
   const region = policy ? regionOf(policy, c.sigunguCode, c.isCapitalArea) : null
   const todayYear = Number(today.slice(0, 4))
 
@@ -307,12 +322,12 @@ export default function DetailScreen({ userId, complexId, initialAreaId, onBack,
           />
         )}
       </header>
-      {c.areas.length > 0 ? (
+      {c.groups.length > 0 ? (
         <>
           <div className="detail-sticky">
             <div className="areabar">
               <div className="areatabs" role="tablist" aria-label="평형">
-                {c.areas.map((a) => {
+                {c.groups.map((a) => {
                   const l = areaLabel(a, supplyChecking, unit)
                   return (
                     <button
@@ -374,7 +389,7 @@ export default function DetailScreen({ userId, complexId, initialAreaId, onBack,
       )}
     </>,
     c.name,
-    c.areas.length > 0 ? <StarButton scrapped={(scrapped?.length ?? 0) > 0} disabled={scrapped === null} onClick={() => setScrapOpen(true)} /> : null,
+    c.groups.length > 0 ? <StarButton scrapped={(scrapped?.length ?? 0) > 0} disabled={scrapped === null} onClick={() => setScrapOpen(true)} /> : null,
   )
 }
 
@@ -443,7 +458,7 @@ function HeadPrice(props: {
 
 interface BodyProps {
   complex: ComplexDetail
-  area: DetailArea
+  area: DetailGroup
   tab: ContentTab
   period: Period
   onPeriod: (p: Period) => void
@@ -470,18 +485,21 @@ function AreaBody(props: BodyProps) {
   const [halves, setHalves] = useState<Load<HalfPoint[]>>({ state: 'loading' })
   const [retry, setRetry] = useState(0)
 
+  // 그룹의 모든 타입 거래를 합쳐서(BANB-143). 반기 시계열은 DB 가 합친 그룹 요약
+  const typeKey = area.typeIds.join(',')
   useEffect(() => {
     const ac = new AbortController()
-    fetchAreaTrades(area.id, ac.signal)
+    fetchGroupTrades(typeKey.split(',').map(Number), ac.signal)
       .then((t) => setTrades({ state: 'ready', data: t }))
       .catch(() => !ac.signal.aborted && setTrades({ state: 'error' }))
-    fetchHalfSeries(area.id, ac.signal)
+    fetchGroupHalfSeries(area.id, ac.signal)
       .then((h) => setHalves({ state: 'ready', data: h }))
       .catch(() => !ac.signal.aborted && setHalves({ state: 'error' }))
     return () => ac.abort()
-  }, [area.id, retry])
+  }, [area.id, typeKey, retry])
 
   const label = areaLabel(area, supplyChecking, unit)
+  const typeLabels = useMemo(() => tradeTypeLabels(complex.areas, area.typeIds), [complex.areas, area.typeIds])
   const range = useMemo(() => (trades.state === 'ready' ? recentRange(trades.data, today) : null), [trades, today])
   const panel = (t: ContentTab, children: ReactNode) => (
     <div className="detail-body tabpanel" role="tabpanel" id={panelId(CTAB, t)} aria-labelledby={tabId(CTAB, t)} hidden={tab !== t}>
@@ -526,7 +544,9 @@ function AreaBody(props: BodyProps) {
             complexTrades={complexTrades}
             complexAreas={complexAreas}
           />
-          {trades.state === 'ready' && <TradesCard trades={trades.data} today={today} title={label.title} lastCollected={lastCollected} />}
+          {trades.state === 'ready' && (
+            <TradesCard trades={trades.data} today={today} title={label.title} lastCollected={lastCollected} typeLabels={typeLabels} />
+          )}
         </>,
       )}
       {panel(

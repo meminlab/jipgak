@@ -8,7 +8,8 @@
 import { Check, LoaderCircle, Star, X } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { defaultScrapArea, scrapDiff } from '../lib/list/rows'
+import { allTypeIds, groupScrapDiff, scrappedGroupIds, sumByGroup } from '../lib/areaGroup'
+import { defaultScrapArea } from '../lib/list/rows'
 import type { AreaUnit } from '../lib/areaUnit'
 import { m2, m2SupplySub } from '../lib/detail/area'
 import { pyeongOf } from '../lib/map/summary'
@@ -16,9 +17,12 @@ import useAreaUnit from './useAreaUnit'
 import { formatManwon } from '../lib/money'
 import { fetchAreaTradeCounts, requestSupplyArea, saveScraps } from '../lib/repo'
 
+/** 평형 그룹 1개(BANB-143). id = 대표 타입 id, typeIds = 구성 타입 */
 export interface ScrapArea {
   id: number
+  typeIds: number[]
   exclusiveArea: number
+  exclusiveMax?: number
   supplyArea: number | null
   latestPrice: number | null
 }
@@ -40,10 +44,12 @@ export function StarButton({ scrapped, onClick, disabled }: { scrapped: boolean;
 }
 
 function areaTitle(a: ScrapArea, unit: AreaUnit): { title: string; sub: string } {
+  const max = a.exclusiveMax ?? a.exclusiveArea
+  const exM2 = max > a.exclusiveArea ? `${a.exclusiveArea.toFixed(2)}~${m2(max)}` : m2(a.exclusiveArea)
   if (unit === 'm2') {
-    return { title: m2(a.exclusiveArea), sub: a.supplyArea !== null ? m2SupplySub(a.supplyArea) : '공급 미확인' }
+    return { title: exM2, sub: a.supplyArea !== null ? m2SupplySub(a.supplyArea) : '공급 미확인' }
   }
-  const ex = `전용 ${a.exclusiveArea.toFixed(2)}㎡`
+  const ex = `전용 ${exM2}`
   return a.supplyArea !== null ? { title: `${pyeongOf(a.supplyArea)}평`, sub: ex } : { title: ex, sub: `전용 ${pyeongOf(a.exclusiveArea)}평 · 공급 미확인` }
 }
 
@@ -52,28 +58,29 @@ interface Props {
   complexId: number
   complexName: string
   areas: readonly ScrapArea[]
-  /** 지금 스크랩된 평형(부모가 이미 읽은 값) */
+  /** 지금 스크랩된 타입 id(부모가 이미 읽은 값). 그룹 안 어느 타입이든 있으면 그 평형은 담김 */
   scrapped: readonly number[]
   onClose: () => void
-  /** 저장 후 스크랩된 평형 id */
+  /** 저장 후 스크랩된 타입 id */
   onSaved: (scrapped: number[]) => void
 }
 
 export default function ScrapSheet({ userId, complexId, complexName, areas, scrapped, onClose, onSaved }: Props) {
   const titleId = useId()
   const [counts, setCounts] = useState<Map<number, number> | null | 'error'>(null)
-  const [selected, setSelected] = useState<Set<number> | null>(scrapped.length > 0 ? new Set(scrapped) : null)
+  const [selected, setSelected] = useState<Set<number> | null>(scrapped.length > 0 ? new Set(scrappedGroupIds(areas, scrapped)) : null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const sheetRef = useRef<HTMLDivElement>(null)
   const [unit] = useAreaUnit()
 
-  // 평형별 거래 수(기본 평형 고르기 + 표시)
+  // 평형별 거래 수(기본 평형 고르기 + 표시). 그룹 = 구성 타입 거래 수 합
   useEffect(() => {
     let alive = true
-    fetchAreaTradeCounts(areas.map((a) => a.id))
-      .then((m) => {
+    fetchAreaTradeCounts(allTypeIds(areas))
+      .then((byType) => {
         if (!alive) return
+        const m = sumByGroup(areas, byType)
         setCounts(m)
         setSelected((cur) => cur ?? new Set([defaultScrapArea(areas, m)].filter((v): v is number => v !== null)))
       })
@@ -108,15 +115,13 @@ export default function ScrapSheet({ userId, complexId, complexName, areas, scra
     setSaving(true)
     setError(null)
     try {
-      const { add, remove } = scrapDiff(
-        areas.map((a) => a.id),
-        sel,
-      )
+      // 새로 담는 그룹 = 대표 타입 id, 빼는 그룹 = 그 사용자의 그룹 안 모든 타입 행(BANB-143 명세 5절)
+      const { add, remove, after } = groupScrapDiff(areas, scrapped, sel)
       await saveScraps(userId, add, remove)
       if (add.length > 0 && areas.some((a) => a.supplyArea === null)) {
         requestSupplyArea(complexId).catch(() => undefined) // 실패해도 스크랩은 그대로(다음 상세 열기 때 다시)
       }
-      onSaved(add)
+      onSaved(after)
     } catch {
       setError('저장하지 못했어요. 네트워크를 확인하고 다시 시도해 주세요.')
       setSaving(false)

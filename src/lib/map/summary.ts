@@ -2,17 +2,25 @@
  * 지도 마커·요약 시트용 단지 판정(순수 함수). 화면·카카오맵과 무관하게 테스트한다.
  *
  * "내 예산 안" 판정(기획 결정 2026-11-27, docs/spec-mvp.md 2절):
- *   평형별 최근 1건 실거래가(area_types.latest_price, 해제 제외)로 계산한 필요 자금 ≤ 종잣돈이면 예산 안.
+ *   평형별 최근 1건 실거래가(해제 제외)로 계산한 필요 자금 ≤ 종잣돈이면 예산 안.
+ *   평형 = 평형 그룹(area_groups, BANB-143): 최근가는 그룹 안 모든 타입 거래 중 가장 최근, 계산 면적은 그룹 최소 전용.
  *   단지에 평형이 여럿이면 한 평형이라도 예산 안이면 단지를 예산 안으로 본다. 거래 없는 평형은 판정에서 뺀다.
  */
 import type { NeedResult } from '../calc/engine'
 import { floorM2, type AreaUnit } from '../areaUnit'
 import { formatManwon } from '../money'
 
-/** 평형 요약(area_types 의 요약값만) */
+/**
+ * 평형 요약. 지도는 평형 그룹(area_groups, BANB-143 — 같은 평형 타입을 합친 값)을 1개 = 평형 1개로 쓴다:
+ * id = 대표 타입 id, exclusiveArea = 그룹 최소 전용(표시·버킷·계산), supplyArea = 평 표시용 공급.
+ */
 export interface AreaSummary {
   id: number
-  exclusiveArea: number // 전용 ㎡
+  /** 그룹 구성 타입 id(스크랩 상태·해제에 쓴다). 없으면 [id] */
+  typeIds?: number[]
+  exclusiveArea: number // 전용 ㎡ (그룹 최소)
+  /** 그룹 최대 전용(요약 시트 범위 표기). 없으면 exclusiveArea */
+  exclusiveMax?: number
   supplyArea: number | null // 공급 ㎡ (건축물대장)
   latestPrice: number | null // 최근 1건(해제 제외) 만원
   latestDate: string | null // YYYY-MM-DD

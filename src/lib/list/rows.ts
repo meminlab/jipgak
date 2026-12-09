@@ -254,14 +254,6 @@ export function defaultScrapArea(
   return best?.id ?? null
 }
 
-/** 저장할 때 넣을 평형 / 뺄 평형 */
-export function scrapDiff(complexAreaIds: readonly number[], selected: ReadonlySet<number>): { add: number[]; remove: number[] } {
-  return {
-    add: complexAreaIds.filter((id) => selected.has(id)),
-    remove: complexAreaIds.filter((id) => !selected.has(id)),
-  }
-}
-
 // ---------------------------------------------------------------------------
 // 직접 입력 폼 (스키마: 방·화장실 0~20, 공급 numeric(6,2) > 0, 메모 1,000자)
 // ---------------------------------------------------------------------------

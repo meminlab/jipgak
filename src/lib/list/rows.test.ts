@@ -9,7 +9,6 @@ import {
   charLength,
   defaultScrapArea,
   noteForm,
-  scrapDiff,
   sortRows,
   validateNote,
   type AreaNote,
@@ -268,10 +267,6 @@ describe('defaultScrapArea — 스크랩 기본 평형(E-01, E-02)', () => {
 
   it('평형 없음 → null', () => {
     expect(defaultScrapArea([], new Map())).toBeNull()
-  })
-
-  it('scrapDiff: 고른 평형은 넣고 나머지는 뺀다(재스크랩해도 중복 없음은 DB 기본키)', () => {
-    expect(scrapDiff([1, 2, 3], new Set([2, 3]))).toEqual({ add: [2, 3], remove: [1] })
   })
 })
 

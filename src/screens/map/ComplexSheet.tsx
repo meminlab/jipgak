@@ -5,6 +5,7 @@ import { Disclaimer } from '../../components/ui'
 import { displayBalance, displayNeed } from '../../lib/calc/engine'
 import { disclaimerText, NOTICE_TEXT } from '../../lib/calc/notices'
 import type { AreaUnit } from '../../lib/areaUnit'
+import { allTypeIds } from '../../lib/areaGroup'
 import { sheetAreaLabel } from '../../lib/detail/area'
 import { parkingPerHouseholdLabel } from '../../lib/map/filter'
 import { ageYears, formatTradeDate, type ComplexView } from '../../lib/map/summary'
@@ -64,10 +65,19 @@ export default function ComplexSheet({
   const [scrapOpen, setScrapOpen] = useState(false)
   const [regOpen, setRegOpen] = useState(false)
   const scrapAreas = useMemo<ScrapArea[]>(
-    () => complex.areas.map((a) => ({ id: a.id, exclusiveArea: a.exclusiveArea, supplyArea: a.supplyArea, latestPrice: a.latestPrice })),
+    () =>
+      complex.areas.map((a) => ({
+        id: a.id,
+        typeIds: a.typeIds ?? [a.id],
+        exclusiveArea: a.exclusiveArea,
+        exclusiveMax: a.exclusiveMax,
+        supplyArea: a.supplyArea,
+        latestPrice: a.latestPrice,
+      })),
     [complex.areas],
   )
-  const areaIds = useMemo(() => (scrapAreas.length > 0 ? scrapAreas.map((a) => a.id) : null), [scrapAreas])
+  // 스크랩 상태는 그룹 구성 타입 전부로 읽는다(대표가 아닌 타입으로 저장된 스크랩도 ☆, BANB-143)
+  const areaIds = useMemo(() => (scrapAreas.length > 0 ? allTypeIds(scrapAreas) : null), [scrapAreas])
   const [scrapped, setScrapped] = useScrapState(areaIds, scrapReloadKey)
   const age = ageYears(complex.approvedOn, complex.buildYear, todayYear)
   const parking = parkingPerHouseholdLabel(complex.parkingSpaces, complex.households)

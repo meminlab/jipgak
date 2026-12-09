@@ -12,6 +12,8 @@
  */
 
 export interface Trade {
+  /** 거래의 평형 타입 id(평형 그룹 조회에서만, BANB-143) */
+  areaTypeId?: number
   date: string // 계약일 YYYY-MM-DD
   price: number // 만원
   floor: number | null
