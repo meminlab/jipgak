@@ -558,13 +558,16 @@ isOneToOne: false
 { Args: { "p": Json }; Returns: boolean
                            },
 "recommend_complexes":
-{ Args: { "p_buckets"?: (string)[],"p_budget"?: Json,"p_commuters"?: Json,"p_excluded"?: (number)[],"p_min_households"?: number,"p_prefs"?: (string)[],"p_regions"?: (string)[] }; Returns: Json
+{ Args: { "p_buckets"?: (string)[],"p_budget"?: Json,"p_commuters"?: Json,"p_excluded"?: (number)[],"p_min_households"?: number,"p_prefs"?: (string)[],"p_price_max"?: number,"p_price_min"?: number,"p_regions"?: (string)[] }; Returns: Json
                            },
 "recommend_filters_ok":
 { Args: { "p": Json }; Returns: boolean
                            },
 "recommend_outlier_ok":
 { Args: { "p_median": number,"p_pct": number,"p_price": number }; Returns: boolean
+                           },
+"recommend_price_ok":
+{ Args: { "v": number }; Returns: boolean
                            },
 "recommend_preferences_ok":
 { Args: { "p": Json }; Returns: boolean

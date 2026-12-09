@@ -974,8 +974,10 @@ table.tr tr.cancel s { text-decoration: line-through; }
 .rc-again { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; font-size: 14px; flex: none; }
 .rc-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; margin-bottom: 8px; border-radius: var(--r-md); background: var(--ink-100); font-size: 13px; color: var(--ink-700); }
 .rc-banner .linkbtn { flex: none; min-height: 44px; font-size: 14px; }
+.rc-few-btns { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-end; column-gap: 12px; }
 .rc-empty-hh { display: flex; justify-content: center; margin-top: 4px; }
 .rc-empty-hh .linkbtn { min-height: 44px; padding: 0 12px; font-size: 14px; }
+.rc-empty-hh { flex-wrap: wrap; }
 .rc-chips { margin-top: 0; padding-top: 6px; }
 /* 넘치면 오른쪽 끝을 흐리게(밀어서 더 보기) */
 .rc-chips.more { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent); }
@@ -1082,6 +1084,14 @@ table.tr tr.cancel s { text-decoration: line-through; }
 .rq-chip.sm::after { inset: -4px 0; }
 .rq-chip.ghost { color: var(--ink-700); }
 .rq-hint { margin-top: 8px; font-size: 12px; }
+.rq-chip:disabled { color: var(--ink-400); background: var(--ink-100); border-color: var(--ink-100); cursor: not-allowed; }
+/* 금액 범위(BANB-149): 요약 큰 글씨 + 지도와 같은 슬라이더 + 칩 */
+.rq-price-sum { margin: 4px 0 2px; font-size: 17px; font-weight: 700; color: var(--ink-400); }
+.rq-price-sum.on { color: var(--brand-700); }
+.rq-price-chips { margin-top: 8px; align-items: flex-start; }
+.rq-chip-wrap { display: inline-flex; flex-direction: column; align-items: center; gap: 4px; }
+.rq-chip-wrap .caption { font-size: 12px; }
+.rq-hint b { color: var(--ink-900); }
 .rq-togbox { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: var(--r-md); background: var(--ink-100); }
 .rq-togbox.on { background: var(--brand-50); }
 .rq-togbox > div { flex: 1; display: flex; flex-direction: column; gap: 4px; }

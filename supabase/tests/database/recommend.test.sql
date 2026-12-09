@@ -64,9 +64,9 @@ select ok(not has_table_privilege('authenticated', 'public.area_market_metrics',
 select ok(not has_function_privilege('authenticated', 'public.refresh_area_market_metrics(date)', 'execute'), '갱신 함수 로그인 사용자 불가');
 select ok(not has_table_privilege('anon', 'public.user_preferences', 'select'), 'RS-03 anon 설정 select 권한 없음');
 select ok(not has_table_privilege('anon', 'public.user_preferences', 'insert'), 'RS-03 anon 설정 insert 권한 없음');
-select ok(not has_function_privilege('anon', 'public.recommend_complexes(text[], jsonb, text[], text[], jsonb, integer[], integer)', 'execute'),
+select ok(not has_function_privilege('anon', 'public.recommend_complexes(text[], jsonb, text[], text[], jsonb, integer[], integer, integer, integer)', 'execute'),
   'RS-03 anon 추천 RPC 불가');
-select ok(has_function_privilege('authenticated', 'public.recommend_complexes(text[], jsonb, text[], text[], jsonb, integer[], integer)', 'execute'),
+select ok(has_function_privilege('authenticated', 'public.recommend_complexes(text[], jsonb, text[], text[], jsonb, integer[], integer, integer, integer)', 'execute'),
   '로그인 사용자 추천 RPC');
 select is((select count(*)::int from public.policy_rules where key = 'recommend.scoring'), 1, 'RM-X8 recommend.scoring 1행');
 select is((select checked_on from public.policy_rules where key = 'recommend.scoring'), null, '규제 기준일(checked_on 최댓값)에 영향 없음');

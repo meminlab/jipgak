@@ -1,24 +1,28 @@
 /**
  * 추천 질문 3단계(시안 BANB-125 ③·④·⑤) — 탭 위를 덮는 전체 화면.
- *   1/3 거르기: 평형 칩(여러 개) + 세대수 칩(하나, BANB-138) + 예산 안 단지만
+ *   1/3 거르기: 평형 칩(여러 개) + 세대수 칩(하나, BANB-138) + 금액 범위(지도와 같은 슬라이더 + "내 예산까지"·"내 예산의 70%부터" 칩, BANB-149)
  *   2/3 출퇴근(선택): 사람 카드(최대 2명) · 대중교통/자차 · 근무지(역 또는 구·동)
  *   3/3 중요한 순서(선택): 누른 순서대로 번호, 손잡이로 순서 바꾸기, 선호 지역 구 칩(최대 5)
  * 아래 고정 [이전][다음 · 후보 N개]. 마지막은 [결과 보기 N개]. 건너뛰기 = 지금까지 고른 것으로 바로 결과.
  */
 import { BusFront, CarFront, Check, ChevronLeft, ChevronRight, GripVertical, Info, Plus, X, ChartColumn } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { BUCKETS } from '../../lib/map/filter'
+import RangeSlider from '../../components/RangeSlider'
+import { BUCKETS, type PriceUpper } from '../../lib/map/filter'
+import { posToPrice, PRICE_SCALE, PRICE_TICKS, priceLowerText, priceRangeText, priceToPos, priceUpperText } from '../../lib/map/range'
 import type { SidoGroup } from '../../lib/map/regions'
 import { formatManwon } from '../../lib/money'
 import {
   activeCommuters,
+  budgetFloorLabel,
   HOUSEHOLD_MIN_OPTIONS,
   MAX_COMMUTERS,
   MAX_REGIONS,
   pickPref,
   PREF_KEYS,
   PREF_LABEL,
+  settingsPriceError,
   toggleRegion,
   WHO_LABEL,
   type Commuter,
@@ -42,8 +46,12 @@ export interface GeoData {
 
 interface Props {
   initial: RecommendSettings
-  /** 가용 현금(만원). 내 자금이 없으면 null → 예산 스위치 끔 */
+  /** 가용 현금(만원). 내 자금이 없으면 null → "내 예산까지" 칩을 켤 수 없음(저장값은 그대로, 적용만 빠짐) */
   seedMoney: number | null
+  /** "내 예산의 70%부터" 칩 값(만원, budgetFloor). null 이면 칩 숨김 */
+  budgetFloor: number | null
+  /** 열 때 그 항목으로 스크롤("금액 범위 바꾸기") */
+  focus?: 'price'
   geo: GeoData | null
   /** 거르기만 적용한 후보 수(디바운스는 부모가) */
   countOf: (s: RecommendSettings) => Promise<number>
@@ -58,7 +66,7 @@ const PREF_SUB: Record<Exclude<PrefKey, 'commute' | 'region'>, string> = {
   school: '초등학교 거리 · 1km 안 학원 수',
 }
 
-export default function Questions({ initial, seedMoney, geo, countOf, onOpenConditions, onClose, onDone }: Props) {
+export default function Questions({ initial, seedMoney, budgetFloor, focus, geo, countOf, onOpenConditions, onClose, onDone }: Props) {
   const [step, setStep] = useState(0)
   const [s, setS] = useState<RecommendSettings>(() => ({
     ...initial,
@@ -70,12 +78,24 @@ export default function Questions({ initial, seedMoney, geo, countOf, onOpenCond
   const [regionSheet, setRegionSheet] = useState(false)
   const [note, setNote] = useState<string | null>(null)
   const budgetOk = seedMoney !== null
+  const priceError = settingsPriceError(s)
+  /** "내 예산까지"를 켠 동안 상한 슬라이더 값을 기억했다가 끄면 되돌린다(지도 시트와 같음) */
+  const [keptUpper, setKeptUpper] = useState<number | null>(typeof initial.priceMax === 'number' ? initial.priceMax : null)
+  const priceRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (focus === 'price') priceRef.current?.scrollIntoView({ block: 'start' })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 열 때 한 번
+  }, [])
 
-  // 후보 수: 평형·세대수·예산이 바뀔 때만 다시 센다
-  const countKey = `${s.buckets.join(',')}|${s.minHouseholds}|${s.budget && budgetOk}`
+  // 후보 수: 평형·세대수·금액 범위가 바뀔 때만 다시 센다(하한 > 상한이면 세지 않음)
+  const countKey = `${s.buckets.join(',')}|${s.minHouseholds}|${s.priceMin}|${s.priceMax === 'budget' ? `budget:${budgetOk}` : s.priceMax}`
   useEffect(() => {
     let alive = true
     const id = window.setTimeout(() => {
+      if (priceError) {
+        setCount('error')
+        return
+      }
       setCount(null)
       countOf(s)
         .then((n) => alive && setCount(n))
@@ -109,7 +129,33 @@ export default function Questions({ initial, seedMoney, geo, countOf, onOpenCond
     const id = window.setTimeout(() => setNote(null), 2500)
     return () => window.clearTimeout(id)
   }, [note])
-  const done = () => finish({ ...s, commuters: s.commuters.filter((c) => c.work !== null) })
+  const done = () => {
+    if (priceError) {
+      setStep(0)
+      return
+    }
+    finish({ ...s, commuters: s.commuters.filter((c) => c.work !== null) })
+  }
+
+  // ---- 금액(지도 상세 필터와 같은 규칙: lib/map/range) ----
+  /** 화면에서 "내 예산까지"가 켜진 것으로 보이나. 내 자금이 없으면 저장값이 'budget' 이어도 적용되지 않으므로 꺼진 것으로 보인다 */
+  const budgetOn = s.priceMax === 'budget' && budgetOk
+  const upperNum = typeof s.priceMax === 'number' ? s.priceMax : s.priceMax === 'budget' && budgetOk ? keptUpper : null
+  const pricePos = priceToPos(s.priceMin, upperNum)
+  const setPrice = (min: number | null, max: PriceUpper) => setS((cur) => ({ ...cur, priceMin: min, priceMax: max }))
+  const onSlide = (p: { lo: number; hi: number }) => {
+    const v = posToPrice(p)
+    if (budgetOn) setPrice(v.min, 'budget')
+    else setPrice(v.min, v.max)
+  }
+  const toggleBudget = () => {
+    if (budgetOn) setPrice(s.priceMin, keptUpper)
+    else {
+      setKeptUpper(typeof s.priceMax === 'number' ? s.priceMax : null)
+      setPrice(s.priceMin, 'budget')
+    }
+  }
+  const floorOn = budgetFloor !== null && s.priceMin === budgetFloor
 
   const countText = count === null ? '…' : count === 'error' ? '' : `${count.toLocaleString('ko-KR')}개`
   const last = step === 2
@@ -176,35 +222,60 @@ export default function Questions({ initial, seedMoney, geo, countOf, onOpenCond
               })}
             </div>
             {s.minHouseholds > 0 && <p className="caption rq-hint">세대수를 모르는 단지는 빠져요.</p>}
-            <div className="rq-sec">
-              <h3>예산</h3>
+            <div className="rq-sec" ref={priceRef}>
+              <h3 id="rq-price">금액</h3>
+              <span className="caption">최근 실거래가 기준</span>
             </div>
-            <div className={budgetOk && s.budget ? 'rq-togbox on' : 'rq-togbox'}>
-              <div>
-                <b id="rq-budget">예산 안 단지만</b>
-                {budgetOk ? (
-                  <p className="caption num">
-                    가용 현금 <b>{formatManwon(seedMoney)}</b> 기준 · 지도 "내 예산까지"와 같은 계산(규제 반영)
-                  </p>
-                ) : (
-                  <p className="caption">
-                    내 자금을 넣으면 켤 수 있어요 ·{' '}
-                    <button type="button" className="linkbtn brand" onClick={onOpenConditions}>
-                      내 자금 입력 ›
-                    </button>
-                  </p>
-                )}
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-labelledby="rq-budget"
-                aria-checked={budgetOk && s.budget}
-                disabled={!budgetOk}
-                className={`toggle${budgetOk && s.budget ? ' on' : ''}`}
-                onClick={() => setS({ ...s, budget: !s.budget })}
-              />
+            <p className={`rq-price-sum num${s.priceMin !== null || upperNum !== null || budgetOn ? ' on' : ''}`} aria-live="polite">
+              {priceRangeText(s.priceMin, upperNum, budgetOn)}
+            </p>
+            <RangeSlider
+              label="금액"
+              scale={PRICE_SCALE}
+              value={pricePos}
+              onChange={onSlide}
+              ticks={PRICE_TICKS}
+              upperDisabled={budgetOn}
+              valueText={(p, t) => (t === 'lo' ? priceLowerText(p) : budgetOn ? '내 예산까지' : priceUpperText(p))}
+            />
+            <div className="rq-chips rq-price-chips" role="group" aria-labelledby="rq-price">
+              <button type="button" className={budgetOn ? 'rq-chip on' : 'rq-chip'} aria-pressed={budgetOn} disabled={!budgetOk} onClick={toggleBudget}>
+                {budgetOn && <Check aria-hidden size={16} strokeWidth={2.25} />}내 예산까지
+              </button>
+              {budgetFloor !== null && (
+                <span className="rq-chip-wrap">
+                  <button
+                    type="button"
+                    className={floorOn ? 'rq-chip on' : 'rq-chip'}
+                    aria-pressed={floorOn}
+                    aria-describedby="rq-floor-now"
+                    onClick={() => setPrice(floorOn ? null : budgetFloor, s.priceMax)}
+                  >
+                    {floorOn && <Check aria-hidden size={16} strokeWidth={2.25} />}내 예산의 70%부터
+                  </button>
+                  <span id="rq-floor-now" className="caption num">
+                    {budgetFloorLabel(budgetFloor)}
+                  </span>
+                </span>
+              )}
             </div>
+            {priceError && (
+              <p className="help error rq-hint" role="alert">
+                {priceError}
+              </p>
+            )}
+            {budgetOk ? (
+              <p className="caption rq-hint num">
+                내 예산 = 가용 현금 <b>{formatManwon(seedMoney)}</b> 기준 · 지도 "내 예산까지"와 같은 계산(규제 반영)
+              </p>
+            ) : (
+              <p className="caption rq-hint">
+                내 자금을 넣으면 "내 예산까지"를 켤 수 있어요 ·{' '}
+                <button type="button" className="linkbtn brand" onClick={onOpenConditions}>
+                  내 자금 입력 ›
+                </button>
+              </p>
+            )}
           </section>
         )}
 
@@ -262,7 +333,7 @@ export default function Questions({ initial, seedMoney, geo, countOf, onOpenCond
         <button type="button" className="btn secondary rq-prev" onClick={step === 0 ? close : () => setStep(step - 1)}>
           이전
         </button>
-        <button type="button" className="btn primary" onClick={last ? done : () => setStep(step + 1)}>
+        <button type="button" className="btn primary" disabled={!!priceError} onClick={last ? done : () => setStep(step + 1)}>
           {last ? '결과 보기' : '다음'}
           {(step === 0 || last) && countText && <span className="rq-count num">{step === 0 ? `후보 ${countText}` : countText}</span>}
         </button>

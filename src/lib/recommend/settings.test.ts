@@ -34,7 +34,8 @@ describe('parseSettings / serializeSettings', () => {
   it('저장 → 읽기 왕복(RU-06 다시 열면 그대로)', () => {
     const s = base({
       buckets: ['p30', 'p20'],
-      budget: false,
+      priceMin: 40000,
+      priceMax: null,
       commuters: [
         { who: 'me', mode: 'transit', work: { station: '0222' } },
         { who: 'spouse', mode: 'car', work: { sigungu: '11650', umd: '10100' } },
@@ -45,7 +46,7 @@ describe('parseSettings / serializeSettings', () => {
       excluded: [3, 1],
     })
     const row = serializeSettings(s)
-    expect(row.filters).toEqual({ buckets: ['p20', 'p30'], budget: false, min_households: 300 })
+    expect(row.filters).toEqual({ buckets: ['p20', 'p30'], price_min: 40000, price_max: null, min_households: 300 })
     expect(parseSettings(row)).toEqual({ ...s, buckets: ['p20', 'p30'] })
   })
 
@@ -67,7 +68,8 @@ describe('parseSettings / serializeSettings', () => {
       excluded_complex_ids: [5, -1, 5, 1.5],
     })!
     expect(s.buckets).toEqual(['p30'])
-    expect(s.budget).toBe(true)
+    expect(s.priceMax).toBe('budget')
+    expect(s.priceMin).toBeNull()
     expect(s.commuters).toEqual([{ who: 'me', mode: 'car', work: { sigungu: '11680' } }])
     expect(s.order).toEqual(['station'])
     expect(s.off).toEqual(['school'])
@@ -158,9 +160,9 @@ describe('recommendParams', () => {
     expect(p.p_commuters).toEqual([])
   })
 
-  it('예산 끄면 예산 인자 없음, 평형은 정해진 순서', () => {
+  it('상한이 예산이 아니면 예산 인자 없음, 평형은 정해진 순서', () => {
     const budget = { area_over: 85, limits: { '11680': [100000, 90000] as [number, number] } }
-    const s = base({ buckets: ['p30', 'u10'], budget: false, excluded: [9] })
+    const s = base({ buckets: ['p30', 'u10'], priceMax: null, excluded: [9] })
     expect(recommendParams(s, budget, stations, adjacency)).toEqual({
       p_buckets: ['u10', 'p30'],
       p_budget: null,
@@ -169,24 +171,26 @@ describe('recommendParams', () => {
       p_commuters: [],
       p_excluded: [9],
       p_min_households: 300,
+      p_price_min: null,
+      p_price_max: null,
     })
-    expect(recommendParams({ ...s, budget: true }, budget, stations, adjacency).p_budget).toBe(budget)
+    expect(recommendParams({ ...s, priceMax: 'budget' }, budget, stations, adjacency).p_budget).toBe(budget)
   })
 })
 
 describe('filterSummary', () => {
   it('결과 머리 한 줄', () => {
     const off = { minHouseholds: 0 }
-    expect(filterSummary(base({ ...off, buckets: ['p20', 'p30'] }), true)).toBe('20·30평대 · 예산 안')
+    expect(filterSummary(base({ ...off, buckets: ['p20', 'p30'] }), true)).toBe('20·30평대 · ~예산 안')
     expect(filterSummary(base(off), false)).toBe('전체 평형')
     expect(filterSummary(base({ ...off, buckets: ['u10', 'p20', 'o50'] }), false)).toBe('10평대 이하 · 20평대 · 50평대+')
     expect(filterSummary(base({ ...off, buckets: ['u10', 'p20', 'p30', 'p40', 'o50'] }), false)).toBe('전체 평형')
   })
 
   it('세대수가 켜져 있으면 끝에 짧은 형식(HU-06), 제한 없음이면 생략', () => {
-    expect(filterSummary(base({ buckets: ['p20', 'p30'] }), true)).toBe('20·30평대 · 예산 안 · 300세대+')
+    expect(filterSummary(base({ buckets: ['p20', 'p30'] }), true)).toBe('20·30평대 · ~예산 안 · 300세대+')
     expect(filterSummary(base({ minHouseholds: 1000 }), false)).toBe('전체 평형 · 1,000세대+')
-    expect(filterSummary(base({ minHouseholds: 0, buckets: ['p30'] }), true)).toBe('30평대 · 예산 안')
+    expect(filterSummary(base({ minHouseholds: 0, buckets: ['p30'] }), true)).toBe('30평대 · ~예산 안')
   })
 })
 
@@ -208,7 +212,7 @@ describe('최소 세대수(BANB-138)', () => {
       const s = parseSettings(row({ buckets: ['p20'], budget: false, min_households: v }))!
       expect(s.minHouseholds).toBe(300)
       expect(s.buckets).toEqual(['p20'])
-      expect(s.budget).toBe(false)
+      expect(s.priceMax).toBeNull()
     }
   })
 
@@ -232,13 +236,14 @@ describe('최소 세대수(BANB-138)', () => {
     expect(householdShort(0)).toBeNull()
   })
 
-  it('적은 결과 줄: 1~9개만, 세대수 켜져 있을 때만(HU-07·HU-08·HU-09)', () => {
-    expect(fewResultsLine(300, 9)).toBe('300세대 이상 후보가 9곳이에요.')
-    expect(fewResultsLine(300, 1)).toBe('300세대 이상 후보가 1곳이에요.')
-    expect(fewResultsLine(300, 10)).toBeNull()
-    expect(fewResultsLine(300, 0)).toBeNull()
-    expect(fewResultsLine(0, 3)).toBeNull()
-    expect(fewResultsLine(1000, 5)).toBe('1,000세대 이상 후보가 5곳이에요.')
+  it('적은 결과 줄: 1~9개만, 세대수 켜져 있을 때(HU-07·HU-08·HU-09)', () => {
+    const t = (min: number, n: number) => fewResultsLine(min, false, n)?.text ?? null
+    expect(t(300, 9)).toBe('300세대 이상 후보가 9곳이에요.')
+    expect(t(300, 1)).toBe('300세대 이상 후보가 1곳이에요.')
+    expect(t(300, 10)).toBeNull()
+    expect(t(300, 0)).toBeNull()
+    expect(t(0, 3)).toBeNull()
+    expect(t(1000, 5)).toBe('1,000세대 이상 후보가 5곳이에요.')
   })
 })
 

@@ -12,17 +12,19 @@ import type { AreaUnit } from '../../lib/areaUnit'
 import { isProfileReady, type BuyerProfile } from '../../lib/calc/engine'
 import { buildPolicy, lookup, type Policy } from '../../lib/calc/policy'
 import { groupRegions, shortSido, type SigunguRow } from '../../lib/map/regions'
-import { buyerProfileOf, type FundsData } from '../../lib/myFunds'
+import { buyerProfileOf, fundsSummary, type FundsData } from '../../lib/myFunds'
 import { budgetLimits } from '../../lib/recommend/budget'
 import { DEFAULT_SCORING, parseScoring, resultCount, type RecommendResult } from '../../lib/recommend/card'
 import { commuteLine, commuteNotices, commuteTargets, hasGuOnlyTransit, isTopCard, topComplexIds, type CommuteTarget } from '../../lib/recommend/commute'
 import {
   activeCommuters,
+  budgetFloor,
   effectivePrefs,
   emptySettings,
   excludeComplex,
   fewResultsLine,
   filterSummary,
+  isPriceApplied,
   MAX_EXCLUDED,
   movePref,
   recommendParams,
@@ -72,7 +74,8 @@ export default function RecommendView({ userId, unit, onOpenDetail, onOpenCondit
   const [funds, setFunds] = useState<FundsData | null | undefined>(undefined)
   const [sigungus, setSigungus] = useState<SigunguRow[] | null | undefined>(undefined)
   const [geoRaw, setGeoRaw] = useState<{ stations: Awaited<ReturnType<typeof fetchStations>>; adjacency: Record<string, string[]> } | null | undefined>(undefined)
-  const [asking, setAsking] = useState(false)
+  /** 질문 화면 열림(false = 닫힘, 'price' = 금액 위치로 스크롤해서 열기) */
+  const [asking, setAsking] = useState<boolean | 'price'>(false)
   const [result, setResult] = useState<Load<RecommendResult>>({ state: 'loading' })
   const [sheet, setSheet] = useState<'order' | 'excluded' | 'clear' | null>(null)
   const [toast, setToast] = useState<string | null>(null)
@@ -130,6 +133,16 @@ export default function RecommendView({ userId, unit, onOpenDetail, onOpenCondit
     }
   }, [ready, policy, profile, sigungus])
 
+  /** "내 예산의 70%부터" 칩 값: 내 자금 카드의 수도권 규제 최대 금액 × 0.7(5천만 내림). 자금 미입력이면 null */
+  const floor = useMemo(() => {
+    if (!funds || !policy) return null
+    try {
+      return budgetFloor(fundsSummary(funds, policy).regulated?.price ?? null)
+    } catch {
+      return null
+    }
+  }, [funds, policy])
+
   const geo = useMemo<GeoData | null>(() => {
     if (!geoRaw || !sigungus) return null
     const place = new Map(sigungus.map((r) => [r.code, { sido: shortSido(r.sido_name), name: r.sigungu_name }]))
@@ -174,12 +187,12 @@ export default function RecommendView({ userId, unit, onOpenDetail, onOpenCondit
 
   // ---- 계산 ----
   const s = settings && settings !== 'error' ? settings : null
-  const budgetApplied = !!s?.budget && budget !== null
+  const budgetApplied = s?.priceMax === 'budget' && budget !== null
   const params = useMemo(() => {
     if (!s) return null
     // 출퇴근이 있으면 역·인접 표가 필요(실패하면 출퇴근 없이 계산)
     if (activeCommuters(s).length > 0 && !geoSettled) return null
-    if (s.budget && (policy === undefined || funds === undefined || sigungus === undefined)) return null
+    if (s.priceMax === 'budget' && (policy === undefined || funds === undefined || sigungus === undefined)) return null
     return recommendParams(s, budget, geo?.stations ?? emptyGeo.stations, geo?.adjacency ?? emptyGeo.adjacency)
   }, [s, geoSettled, policy, funds, sigungus, budget, geo, emptyGeo])
   const paramsKey = params ? JSON.stringify(params) : null
@@ -285,6 +298,8 @@ export default function RecommendView({ userId, unit, onOpenDetail, onOpenCondit
     <Questions
       initial={s ?? emptySettings()}
       seedMoney={ready ? (profile as BuyerProfile).seedMoney : null}
+      budgetFloor={floor}
+      focus={asking === 'price' ? 'price' : undefined}
       geo={geo}
       countOf={countOf}
       onOpenConditions={() => {
@@ -314,7 +329,7 @@ export default function RecommendView({ userId, unit, onOpenDetail, onOpenCondit
               <span className="rq-num num">1</span>
               <span>
                 거르기
-                <small>평형 · 세대수 · 예산 안만</small>
+                <small>평형 · 세대수 · 금액 범위</small>
               </span>
             </li>
             <li>
@@ -375,11 +390,17 @@ export default function RecommendView({ userId, unit, onOpenDetail, onOpenCondit
     result.state === 'ready' && items.length > 0
       ? commuteNotices({ targets: targets.length, guOnly: hasGuOnlyTransit(s), limited: commuteLookup.limited, night: commuteLookup.night })
       : []
-  // 적은 결과 안내(BANB-138): 세대수 거르기가 켜져 있고 요약 N개가 1~9개
-  const fewLine = n !== null ? fewResultsLine(s.minHouseholds, n) : null
-  const changeHouseholds = s.minHouseholds > 0 && (
+  // 적은 결과 안내(BANB-138·149): 세대수 또는 금액 거르기가 켜져 있고 요약 N개가 1~9개
+  const priceOn = isPriceApplied(s, budgetApplied)
+  const fewLine = n !== null ? fewResultsLine(s.minHouseholds, priceOn, n) : null
+  const changeHouseholds = (
     <button type="button" className="linkbtn brand" onClick={() => setAsking(true)}>
       세대수 바꾸기
+    </button>
+  )
+  const changePrice = (
+    <button type="button" className="linkbtn brand" onClick={() => setAsking('price')}>
+      금액 범위 바꾸기
     </button>
   )
   const metricsDate = data?.metricsAt ? new Date(new Date(data.metricsAt).getTime() + 9 * 3600_000).toISOString().slice(0, 10) : null
@@ -406,11 +427,14 @@ export default function RecommendView({ userId, unit, onOpenDetail, onOpenCondit
         </div>
         {fewLine && (
           <div className="rc-banner rc-few" role="status">
-            <span className="num">{fewLine}</span>
-            {changeHouseholds}
+            <span className="num">{fewLine.text}</span>
+            <span className="rc-few-btns">
+              {fewLine.households && changeHouseholds}
+              {fewLine.price && changePrice}
+            </span>
           </div>
         )}
-        {s.budget && profile !== undefined && !ready && (
+        {s.priceMax === 'budget' && profile !== undefined && !ready && (
           <div className="rc-banner">
             <span>내 자금을 넣으면 예산 안 단지만 보여 드려요</span>
             <button type="button" className="linkbtn brand" onClick={onOpenConditions}>
@@ -458,14 +482,19 @@ export default function RecommendView({ userId, unit, onOpenDetail, onOpenCondit
         ) : items.length === 0 ? (
           <div className="card">
             <EmptyState icon={<FileSearch size={20} />} title="조건에 맞는 단지가 없어요">
-              평형을 넓히거나 예산 거르기를 꺼 보세요.
+              평형을 넓히거나 금액 범위를 바꿔 보세요.
               <br />
               지금: {filterSummary(s, budgetApplied)}
             </EmptyState>
             <button type="button" className="btn secondary" onClick={() => setAsking(true)}>
               조건 다시 고르기
             </button>
-            {changeHouseholds && <div className="rc-empty-hh">{changeHouseholds}</div>}
+            {(s.minHouseholds > 0 || priceOn) && (
+              <div className="rc-empty-hh">
+                {s.minHouseholds > 0 && changeHouseholds}
+                {priceOn && changePrice}
+              </div>
+            )}
           </div>
         ) : (
           <>
