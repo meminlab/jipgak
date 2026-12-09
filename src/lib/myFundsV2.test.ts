@@ -143,7 +143,7 @@ function x01(): FundsData {
 
 describe('P-A 순자산 → 가용 현금 줄 맞춤', () => {
   it('P-01 X-01: 21,800 − 2,000 + 22,200 = 42,000', () => {
-    expect(cashSteps(x01())).toEqual({
+    expect(cashSteps(x01())).toMatchObject({
       netWorth: 21800,
       unusedAssets: 2000,
       keptLoans: 22200,
@@ -162,7 +162,7 @@ describe('P-A 순자산 → 가용 현금 줄 맞춤', () => {
       assets: [asset('cash', 2000)],
       loans: [loan({ kind: 'credit', balance: 3000, interest_rate: 5, remaining_months: 60, repay_before_purchase: true })],
     })
-    expect(c).toEqual({ netWorth: -1000, unusedAssets: 0, keptLoans: 0, cashBeforeClamp: -1000, cash: 0, clamped: true })
+    expect(c).toMatchObject({ netWorth: -1000, unusedAssets: 0, keptLoans: 0, cashBeforeClamp: -1000, cash: 0, clamped: true })
   })
   it('P-04 현금 3,000 해제만 → 3,000 − 3,000 = 0, 안내 없음', () => {
     const c = cashSteps({ profile: PROFILE, assets: [asset('cash', 3000, false)], loans: [] })

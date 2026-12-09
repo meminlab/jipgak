@@ -37,6 +37,8 @@ export interface Regulation {
   landPermitSourceUrl: string | null
   /** 화면의 "확인일": 두 키 checked_on 중 늦은 날. 둘 다 없으면 null(확인일 줄 숨김, QA Q5) */
   checkedOn: string | null
+  /** 1주택 보유하며 규제지역 추가 구입 취득세 %(tax.acquisition.second_house regulated, BANB-148). 행이 없으면 null/없음 */
+  secondHouseTaxPct?: number | null
 }
 
 /** 오늘(한국 시간) YYYY-MM-DD. 기기 시간대와 무관하게 UTC+9 로 계산한다. */
@@ -91,7 +93,14 @@ export function regulationOf(policy: Policy | null | undefined, warn?: (msg: str
     regulatedSourceUrl: regMeta?.sourceUrl ?? null,
     landPermitSourceUrl: landMeta?.sourceUrl ?? null,
     checkedOn: dates.length > 0 ? dates.reduce((a, b) => (a > b ? a : b)) : null,
+    secondHouseTaxPct: secondHouseTaxPct(policy),
   }
+}
+
+/** 규제지역 추가 구입(1주택 보유, 팔지 않음) 취득세 %. 일반세율 행이거나 없으면 null */
+function secondHouseTaxPct(policy: Policy): number | null {
+  const v = lookup(policy, 'tax.acquisition.second_house', { isCapital: false, isRegulated: true }) as { rate_pct?: unknown } | undefined
+  return typeof v?.rate_pct === 'number' ? v.rate_pct : null
 }
 
 /** 규제지역(투기과열·조정) 여부 */

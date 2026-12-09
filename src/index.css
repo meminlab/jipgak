@@ -631,6 +631,10 @@ table.tr tr.cancel s { text-decoration: line-through; }
 .calc-steps .kv.bind-total dd { color: var(--brand-700); }
 .calc-steps .kv.bind-total .caption { color: var(--brand-700); font-weight: 600; }
 .calc-note { font-size: 12px; line-height: 1.5; }
+.calc-steps .calc-note, .calc-steps .kv dt { word-break: keep-all; }
+.calc-steps .kv dd { white-space: nowrap; }
+.calc-later { color: var(--ink-400); }
+.calc-steps .kv.sale dt .caption, .calc-steps .kv.home dt .caption { display: block; margin-left: 0; }
 .notice-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; line-height: 1.5; padding: 4px 4px 4px 10px; border-radius: var(--r-sm); background: var(--warn-50); color: var(--warn); }
 .notice-line .linkbtn { flex: none; min-height: 44px; padding: 0 8px; }
 .funds-aside { display: flex; flex-direction: column; gap: var(--s3); }
@@ -659,6 +663,19 @@ table.tr tr.cancel s { text-decoration: line-through; }
 .tag { display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 6px; border-radius: var(--r-full); margin-left: 6px; vertical-align: 1px; }
 .tag.t-warn { background: var(--warn-50); color: var(--warn); }
 .tag.t-gray { background: var(--ink-100); color: var(--ink-500); }
+/* 보유 주택 행(BANB-148): 체크 칸 자리만 비워 금액 줄을 맞춘다 */
+.chk-space { flex: none; width: 33px; height: 44px; }
+/* 보유 주택 계획·매도 시점 선택지(설명을 항상 같이 보임) */
+.plan-opts { display: flex; flex-direction: column; gap: 8px; }
+.plan-opt { display: flex; flex-direction: column; gap: 2px; min-height: 44px; padding: 10px 12px; text-align: left; border: 1px solid var(--ink-200); border-radius: var(--r-sm); background: var(--surface); color: var(--ink-700); }
+.plan-opt b { font-size: 14px; font-weight: 700; color: var(--ink-900); }
+.plan-opt span { font-size: 12px; line-height: 1.5; color: var(--ink-500); word-break: keep-all; }
+.plan-opt.on { border: 2px solid var(--ink-900); padding: 9px 11px; }
+.link-list { list-style: none; }
+.link-row { display: flex; align-items: center; gap: 4px; width: 100%; min-height: 44px; border: 0; background: none; text-align: left; font-size: 14px; color: var(--ink-900); }
+.link-row .chk { margin-left: -11px; }
+.link-row .caption { margin-left: auto; font-size: 12px; }
+.seg button.on:disabled { color: var(--ink-700); }
 .kind-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .kind-chips .chip { min-height: 40px; }
 .funds-sheet .grid2 { align-items: start; }

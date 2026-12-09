@@ -3,7 +3,7 @@ import { ChevronRight, X } from 'lucide-react'
 import { useMemo, useState, type Ref } from 'react'
 import { Disclaimer } from '../../components/ui'
 import { displayBalance, displayNeed } from '../../lib/calc/engine'
-import { disclaimerText, NOTICE_TEXT } from '../../lib/calc/notices'
+import { bannedNoticeText, disclaimerText } from '../../lib/calc/notices'
 import type { AreaUnit } from '../../lib/areaUnit'
 import { allTypeIds } from '../../lib/areaGroup'
 import { sheetAreaLabel } from '../../lib/detail/area'
@@ -164,9 +164,7 @@ export default function ComplexSheet({
               {formatManwon(balance.manwon)}
             </span>
           )}
-          {need?.notices.includes('multiHouseBanned') && (
-            <p className="sheet-warn">{NOTICE_TEXT.multiHouseBanned}</p>
-          )}
+          {need && bannedNoticeText(need.notices) && <p className="sheet-warn">{bannedNoticeText(need.notices)}</p>}
           {!profileReady && (
             <p className="caption sheet-hint">자산을 넣으면 이 단지를 살 수 있는지 바로 계산해요.</p>
           )}

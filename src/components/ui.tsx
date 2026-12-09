@@ -77,9 +77,13 @@ interface SegmentedProps<T extends string | number> {
   options: readonly { value: T; label: string }[]
   value: T
   onChange: (value: T) => void
+  /** 잠금(값은 보여 주고 바꿀 수 없음, BANB-148 주택 수) */
+  disabled?: boolean
+  /** 잠금 사유 등 한 줄 */
+  caption?: string
 }
 
-export function Segmented<T extends string | number>({ label, options, value, onChange }: SegmentedProps<T>) {
+export function Segmented<T extends string | number>({ label, options, value, onChange, disabled, caption }: SegmentedProps<T>) {
   return (
     <fieldset className="field">
       <legend>{label}</legend>
@@ -91,12 +95,14 @@ export function Segmented<T extends string | number>({ label, options, value, on
             role="radio"
             aria-checked={o.value === value}
             className={o.value === value ? 'on' : undefined}
+            disabled={disabled}
             onClick={() => onChange(o.value)}
           >
             {o.label}
           </button>
         ))}
       </div>
+      {caption && <p className="help">{caption}</p>}
     </fieldset>
   )
 }

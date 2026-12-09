@@ -14,12 +14,13 @@ insert into auth.users (id, email) values
 select has_table('public', 'user_assets', 'user_assets 테이블');
 select has_table('public', 'user_loans', 'user_loans 테이블');
 select columns_are('public', 'user_assets',
-  array['id', 'user_id', 'kind', 'amount', 'use_for_purchase', 'created_at', 'updated_at'],
-  'R-08 자산 컬럼: 종류·금액·체크만(기관명·계좌·메모 없음)');
+  array['id', 'user_id', 'kind', 'amount', 'use_for_purchase', 'created_at', 'updated_at',
+        'home_plan', 'sell_extra_cost', 'sale_before_closing'],
+  'R-08 자산 컬럼: 종류·금액·체크 + 보유 주택 계획·매도 비용·매도 시점(BANB-148)만(기관명·계좌·주소·메모 없음)');
 select columns_are('public', 'user_loans',
   array['id', 'user_id', 'kind', 'balance', 'credit_limit', 'interest_rate', 'remaining_months', 'repayment',
-        'monthly_payment_won', 'repay_before_purchase', 'jeonse_regulated', 'created_at', 'updated_at'],
-  'R-08 대출 컬럼: 종류·금액·금리·기간·상환방식·체크·월 상환액만');
+        'monthly_payment_won', 'repay_before_purchase', 'jeonse_regulated', 'created_at', 'updated_at', 'asset_id'],
+  'R-08 대출 컬럼: 종류·금액·금리·기간·상환방식·체크·월 상환액 + 보유 주택 연결(BANB-148)만');
 select is((select relrowsecurity from pg_class where oid = 'public.user_assets'::regclass), true, '자산 RLS 켜짐');
 select is((select relrowsecurity from pg_class where oid = 'public.user_loans'::regclass), true, '대출 RLS 켜짐');
 select policies_are('public', 'user_assets',
@@ -88,7 +89,7 @@ select throws_ok($$update public.user_loans set user_id = '22222222-2222-2222-22
 -- V 입력 검증(DB)
 select throws_ok($$insert into public.user_assets (kind, amount) values ('cash', -1)$$, '23514', null, 'V-03 자산 음수 거부');
 select throws_ok($$insert into public.user_assets (kind, amount) values ('cash', 10000000)$$, '23514', null, '자산 999억 초과 거부');
-select throws_ok($$insert into public.user_assets (kind, amount) values ('stock', 1)$$, '23514', null, '자산 종류 4가지만');
+select throws_ok($$insert into public.user_assets (kind, amount) values ('stock', 1)$$, '23514', null, '자산 종류 5가지만(home 추가, BANB-148)');
 select throws_ok($$insert into public.user_loans (kind, balance, interest_rate, remaining_months, repayment) values ('credit', 1, 20.01, 1, 'annuity')$$,
   '23514', null, 'V-01 금리 20.01 거부');
 select throws_ok($$insert into public.user_loans (kind, balance, interest_rate, remaining_months, repayment) values ('credit', 1, 3.555, 1, 'annuity')$$,

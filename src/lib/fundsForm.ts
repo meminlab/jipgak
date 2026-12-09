@@ -2,7 +2,7 @@
  * 내 자금 자산·대출 시트 폼 ↔ DB 값 변환과 검증(BANB-84 S3, QA V-01~V-06). 순수 함수.
  * 금액은 만원 입력(숫자 키패드, 천 단위 쉼표). 월 상환액 직접 입력도 만원으로 받고 원으로 저장한다.
  */
-import { autoMonthlyWon, type AssetKind, type LoanKind, type Repayment } from './calc/funds'
+import { autoMonthlyWon, type AssetKind, type HomePlan, type LoanKind, type Repayment } from './calc/funds'
 import type { AssetRow, AssetValues, LoanRow, LoanValues } from './myFunds'
 import { MAX_MANWON, MAX_RATE_PCT, parseManwon } from './profileForm'
 
@@ -10,8 +10,15 @@ const MAN = 10000
 
 export interface AssetForm {
   kind: AssetKind
+  /** 보유 주택은 시세 */
   amount: string
   useForPurchase: boolean
+  /** 보유 주택 전용(BANB-148). 새 주택 기본 = 팔고 갈아타기(12-09 클라이언트 답) */
+  homePlan: HomePlan
+  /** 기타 매도 비용(만원, 비우면 0) */
+  sellExtraCost: string
+  /** 매도 대금 받는 때: true = 잔금 전에 판다(기본) */
+  saleBeforeClosing: boolean
 }
 
 export interface LoanForm {
@@ -30,15 +37,24 @@ export interface LoanForm {
   loadedMonthlyWon: number | null
   repayBeforePurchase: boolean
   jeonseRegulated: boolean
+  /** 연결한 보유 주택(BANB-148). null = 연결 없음 */
+  assetId: number | null
 }
 
-export type AssetErrors = Partial<Record<'amount', string>>
+export type AssetErrors = Partial<Record<'amount' | 'sellExtraCost', string>>
 export type LoanErrors = Partial<Record<'balance' | 'creditLimit' | 'rate' | 'months' | 'monthly', string>>
 
 const money = (v: number) => v.toLocaleString('ko-KR')
 const ceilManwon = (won: number) => Math.ceil(won / MAN)
 
-export const NEW_ASSET: AssetForm = { kind: 'cash', amount: '', useForPurchase: true }
+export const NEW_ASSET: AssetForm = {
+  kind: 'cash',
+  amount: '',
+  useForPurchase: true,
+  homePlan: 'sell',
+  sellExtraCost: '',
+  saleBeforeClosing: true,
+}
 
 export const NEW_LOAN: LoanForm = {
   kind: 'mortgage',
@@ -52,13 +68,18 @@ export const NEW_LOAN: LoanForm = {
   loadedMonthlyWon: null,
   repayBeforePurchase: false,
   jeonseRegulated: false,
+  assetId: null,
 }
 
 export function assetFormFromRow(r: AssetRow): AssetForm {
+  const extra = r.sell_extra_cost ?? 0
   return {
-    kind: (['cash', 'investment', 'jeonse_deposit', 'other'] as const).find((k) => k === r.kind) ?? 'other',
+    kind: (['cash', 'investment', 'jeonse_deposit', 'other', 'home'] as const).find((k) => k === r.kind) ?? 'other',
     amount: money(r.amount),
     useForPurchase: r.use_for_purchase,
+    homePlan: r.home_plan === 'keep' ? 'keep' : 'sell',
+    sellExtraCost: extra === 0 ? '' : money(extra),
+    saleBeforeClosing: r.sale_before_closing !== false,
   }
 }
 
@@ -76,6 +97,7 @@ export function loanFormFromRow(r: LoanRow): LoanForm {
     loadedMonthlyWon: manual ? Number(r.monthly_payment_won) : null,
     repayBeforePurchase: r.repay_before_purchase,
     jeonseRegulated: r.kind === 'jeonse' && r.jeonse_regulated,
+    assetId: r.asset_id ?? null,
   }
 }
 
@@ -89,10 +111,39 @@ function moneyValue(text: string, required: boolean): { v: number | null; error?
 
 export type AssetResult = { ok: true; values: AssetValues } | { ok: false; errors: AssetErrors }
 
+/**
+ * 보유 주택(BANB-148)은 "매수에 사용" 대신 계획: sell = true, keep = false 로 저장(DB 검사 제약과 같음, H-63).
+ * 다른 종류는 home 전용 값을 기본값으로 보낸다(종류를 home 에서 바꾼 경우 포함, H-61).
+ * keep 으로 바꿔도 기타 매도 비용·매도 대금 받는 때는 남겨 둔다(계산에 쓰지 않음, H-83).
+ */
 export function validateAsset(form: AssetForm): AssetResult {
   const a = moneyValue(form.amount, true)
-  if (a.error) return { ok: false, errors: { amount: a.error } }
-  return { ok: true, values: { kind: form.kind, amount: a.v!, use_for_purchase: form.useForPurchase } }
+  const home = form.kind === 'home'
+  const extra = home ? moneyValue(form.sellExtraCost, false) : { v: 0 }
+  const errors: AssetErrors = {}
+  if (a.error) errors.amount = a.error
+  if (extra.error) errors.sellExtraCost = extra.error
+  if (Object.keys(errors).length > 0) return { ok: false, errors }
+  return {
+    ok: true,
+    values: home
+      ? {
+          kind: 'home',
+          amount: a.v!,
+          use_for_purchase: form.homePlan === 'sell',
+          home_plan: form.homePlan,
+          sell_extra_cost: extra.v ?? 0,
+          sale_before_closing: form.saleBeforeClosing,
+        }
+      : {
+          kind: form.kind,
+          amount: a.v!,
+          use_for_purchase: form.useForPurchase,
+          home_plan: null,
+          sell_extra_cost: 0,
+          sale_before_closing: true,
+        },
+  }
 }
 
 /** 금리 0~20%, 소수 둘째 자리까지(V-01). null = 형식 오류 */
@@ -164,6 +215,7 @@ export function validateLoan(form: LoanForm): LoanResult {
       monthly_payment_won: monthlyWon,
       repay_before_purchase: form.repayBeforePurchase,
       jeonse_regulated: form.kind === 'jeonse' && form.jeonseRegulated,
+      asset_id: form.assetId,
     },
   }
 }

@@ -5,6 +5,7 @@
 import seedSql from '../../../../supabase/migrations/20261127000000_policy_rules_seed.sql?raw'
 import fundsSql from '../../../../supabase/migrations/20261208000000_user_funds.sql?raw'
 import regulationSql from '../../../../supabase/migrations/20261210000000_regulation_lists.sql?raw'
+import homeSql from '../../../../supabase/migrations/20261225000000_home_assets.sql?raw'
 import { buildPolicy, type Policy, type PolicyRuleRow } from '../policy'
 
 function rowsOf(sql: string, file: string): PolicyRuleRow[] {
@@ -51,4 +52,14 @@ export function currentRows(): PolicyRuleRow[] {
 
 export function currentPolicy(onDate = '2026-12-03'): Policy {
   return buildPolicy(currentRows(), onDate)
+}
+
+/** BANB-148 마이그레이션이 추가하는 tax.acquisition.second_house 행 */
+export function homeRows(): PolicyRuleRow[] {
+  return rowsOf(homeSql, 'home_assets 마이그레이션')
+}
+
+/** 보유 주택 손계산(tc-my-funds-v2 H) 기준 Policy: 지금 운영 행 + second_house, 기준일 2026-12-09 */
+export function homePolicy(onDate = '2026-12-09'): Policy {
+  return buildPolicy([...currentRows(), ...homeRows()], onDate)
 }

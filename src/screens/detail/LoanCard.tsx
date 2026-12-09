@@ -7,8 +7,8 @@
 import { Ban, ChevronDown, FileX, Info, Wallet } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Disclaimer, EmptyState } from '../../components/ui'
-import { computeNeed, displayBalance, displayNeed, isProfileReady, type BuyerProfile, type NeedResult } from '../../lib/calc/engine'
-import { disclaimerText, NOTICE_TEXT } from '../../lib/calc/notices'
+import { computeNeed, displayBalance, displayNeed, isAddOnPurchase, isProfileReady, type BuyerProfile, type NeedResult } from '../../lib/calc/engine'
+import { bannedNoticeText, disclaimerText, NOTICE_TEXT } from '../../lib/calc/notices'
 import { num, requireRule, type Policy, type Region } from '../../lib/calc/policy'
 import { balanceText } from '../../lib/detail/view'
 import { formatManwon } from '../../lib/money'
@@ -102,17 +102,20 @@ export default function LoanCard(props: {
   const banned = loan.binding === 'banned'
   const ltvShown = loan.cap !== null ? Math.min(loan.ltv, loan.cap) : loan.ltv
   const ltvApplied = loan.binding === 'ltv' || loan.binding === 'cap'
+  const addOn = isAddOnPurchase(profile)
   const ltvSub = banned
-    ? '2주택 이상 주담대 불가'
+    ? addOn
+      ? '추가 구입 주담대 불가'
+      : '2주택 이상 주담대 불가'
     : loan.binding === 'cap'
       ? `가격 구간 한도 ${formatManwon(loan.cap!)}`
       : `${region!.isRegulated ? '규제지역' : region!.isCapital ? '수도권 비규제' : '비규제'} · ${
-          loan.firstTimeApplied ? '생애최초' : HOUSE_LABEL[profile.houseCount]
+          loan.firstTimeApplied ? '생애최초' : addOn ? '1주택 추가 구입' : HOUSE_LABEL[profile.houseCount]
         } ${ltvPct}%`
   const balance = need.balanceWon !== null ? displayBalance(need.balanceWon) : null
   const manwon = (won: number) => Math.round(won / 10000)
   const taxWon = costs.acquisitionTax - costs.firstTimeRelief + costs.educationTax + costs.ruralSpecialTax
-  const notices = [...new Set(need.notices)].filter((n) => n !== 'multiHouseBanned')
+  const notices = [...new Set(need.notices)].filter((n) => n !== 'multiHouseBanned' && n !== 'addOnBanned')
 
   return (
     <div className="card">
@@ -122,7 +125,7 @@ export default function LoanCard(props: {
           <Ban aria-hidden size={16} />
           <div>
             <b>이 지역은 주담대가 나오지 않아요</b>
-            {NOTICE_TEXT.multiHouseBanned}
+            {bannedNoticeText(need.notices)}
           </div>
         </div>
       )}

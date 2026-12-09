@@ -66,7 +66,7 @@ export function maxAffordablePrice(policy: Policy, profile: BuyerProfile, region
 /** 최대 금액 옆 "적용 기준" 짧은 문구. LTV·한도 동률은 엔진 규칙대로 LTV(Q7) */
 export function basisLabel(need: NeedResult): string {
   const loan = need.loan
-  if (loan.binding === 'banned') return '대출 없음 · 2주택 이상'
+  if (loan.binding === 'banned') return loan.notices.includes('addOnBanned') ? '대출 없음 · 추가 구입' : '대출 없음 · 2주택 이상'
   const base = loan.binding === 'ltv' ? 'LTV 기준' : loan.binding === 'cap' ? '가격 구간 한도 기준' : 'DSR 기준'
   return loan.dsr === null ? `${base} · DSR 계산 불가` : base
 }
