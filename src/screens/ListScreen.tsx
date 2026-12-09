@@ -25,7 +25,6 @@ import {
   sortRows,
   validateNote,
   type AreaNote,
-  type ListItem,
   type ListRow,
   type NoteErrors,
   type NoteForm,
@@ -34,7 +33,7 @@ import {
 import { formatManwon } from '../lib/money'
 import { buyerProfileOf, type FundsData } from '../lib/myFunds'
 import { kstToday } from '../lib/regulation'
-import { fetchFunds, fetchMyList, fetchPolicyRules, saveAreaNote, saveScraps } from '../lib/repo'
+import { fetchFunds, fetchMyList, fetchPolicyRules, saveAreaNote, saveScraps, type MyListData } from '../lib/repo'
 import { CompareToggle } from './compare/CompareParts'
 import RecommendView from './recommend/RecommendView'
 import useAreaUnit from './useAreaUnit'
@@ -71,10 +70,8 @@ function loadSort(): SortKey {
 }
 
 type Load<T> = { state: 'loading' } | { state: 'error' } | { state: 'ready'; data: T }
-interface ListData {
-  items: ListItem[]
-  notes: Map<number, AreaNote>
-}
+/** 평형 그룹 1줄(BANB-144). 키 = 그룹 대표 id */
+type ListData = MyListData
 
 const BINDING_LABEL = { ltv: 'LTV', cap: '한도', dsr: 'DSR' } as const
 
@@ -152,12 +149,15 @@ export default function ListScreen({ userId, reloadKey, onOpenDetail, onOpenMap,
   const shown = budgetRows(sorted, budgetOnly && ready)
   const calcFailed = rows.some((r) => r.calcFailed) || (ready && policy === null)
 
-  const patchNote = (areaTypeId: number, note: AreaNote) =>
+  /** 메모 저장 뒤: 그룹(키 = 대표 id)의 메모와 저장한 행 id */
+  const patchNote = (areaTypeId: number, savedTo: number, note: AreaNote) =>
     setList((cur) => {
       if (cur.state !== 'ready') return cur
       const notes = new Map(cur.data.notes)
       notes.set(areaTypeId, note)
-      return { state: 'ready', data: { ...cur.data, notes } }
+      const noteIds = new Map(cur.data.noteIds)
+      noteIds.set(areaTypeId, savedTo)
+      return { state: 'ready', data: { ...cur.data, notes, noteIds } }
     })
   const dropItem = (areaTypeId: number) =>
     setList((cur) =>
@@ -304,12 +304,13 @@ export default function ListScreen({ userId, reloadKey, onOpenDetail, onOpenMap,
             <li key={r.item.areaTypeId}>
               <ListCard
                 row={r}
+                noteId={list.state === 'ready' ? (list.data.noteIds.get(r.item.areaTypeId) ?? r.item.areaTypeId) : r.item.areaTypeId}
                 userId={userId}
                 editing={editing === r.item.areaTypeId}
                 onEdit={() => setEditing(r.item.areaTypeId)}
                 onCloseEdit={() => setEditing(null)}
-                onSaved={(note) => {
-                  patchNote(r.item.areaTypeId, note)
+                onSaved={(savedTo, note) => {
+                  patchNote(r.item.areaTypeId, savedTo, note)
                   setEditing(null)
                 }}
                 onRemoved={() => {
@@ -333,16 +334,18 @@ export default function ListScreen({ userId, reloadKey, onOpenDetail, onOpenMap,
 
 interface CardProps {
   row: ListRow
+  /** 메모를 저장할 행 id(그룹 메모 규칙, BANB-144) */
+  noteId: number
   userId: string
   editing: boolean
   onEdit: () => void
   onCloseEdit: () => void
-  onSaved: (note: AreaNote) => void
+  onSaved: (savedTo: number, note: AreaNote) => void
   onRemoved: () => void
   onOpenDetail: () => void
 }
 
-function ListCard({ row: r, userId, editing, onEdit, onCloseEdit, onSaved, onRemoved, onOpenDetail }: CardProps) {
+function ListCard({ row: r, noteId, userId, editing, onEdit, onCloseEdit, onSaved, onRemoved, onOpenDetail }: CardProps) {
   const it = r.item
   const meta = [r.age !== null ? `${r.age}년차` : null, it.households !== null ? `${it.households.toLocaleString('ko-KR')}세대` : null, r.areaText]
     .filter(Boolean)
@@ -456,12 +459,13 @@ function ListCard({ row: r, userId, editing, onEdit, onCloseEdit, onSaved, onRem
           ) : (
             <span />
           )}
-          <CompareToggle complexId={it.complexId} areaTypeId={it.areaTypeId} size="sm" label={`${it.complexName} ${r.title}`} />
+          <CompareToggle complexId={it.complexId} areaTypeId={it.areaTypeId} typeIds={it.typeIds} size="sm" label={`${it.complexName} ${r.title}`} />
         </div>
       )}
       {editing && (
         <NoteEditor
           row={r}
+          noteId={noteId}
           userId={userId}
           onCancel={onCloseEdit}
           onSaved={onSaved}
@@ -486,15 +490,18 @@ function Change({ label, tenths }: { label: string; tenths: number | null }) {
 
 function NoteEditor({
   row: r,
+  noteId,
   userId,
   onCancel,
   onSaved,
   onRemoved,
 }: {
   row: ListRow
+  /** 메모를 저장할 행(그룹에서 보여 준 메모의 타입 id, 없으면 대표 id) */
+  noteId: number
   userId: string
   onCancel: () => void
-  onSaved: (note: AreaNote) => void
+  onSaved: (savedTo: number, note: AreaNote) => void
   onRemoved: () => void
 }) {
   const id = useId()
@@ -519,7 +526,7 @@ function NoteEditor({
     setBusy('save')
     setFail(null)
     try {
-      onSaved(await saveAreaNote(userId, r.item.areaTypeId, v.values))
+      onSaved(noteId, await saveAreaNote(userId, noteId, v.values))
     } catch {
       setFail('저장하지 못했어요. 값을 확인하고 다시 시도해 주세요.')
       setBusy(null)
@@ -530,7 +537,8 @@ function NoteEditor({
     setBusy('remove')
     setFail(null)
     try {
-      await saveScraps(userId, [], [r.item.areaTypeId])
+      // 그룹 해제(BANB-144): 그룹 안 내 저장 행 모두(같은 그룹 타입을 여러 개 저장했어도)
+      await saveScraps(userId, [], r.item.typeIds)
       onRemoved()
     } catch {
       setFail('목록에서 빼지 못했어요. 다시 시도해 주세요.')

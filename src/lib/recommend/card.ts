@@ -15,13 +15,19 @@ import { PREF_LABEL, WHO_LABEL } from './settings'
 // 서버 응답(recommend_complexes)
 // ---------------------------------------------------------------------------
 
+/** 추천 결과 1개 = 평형 그룹 1개(BANB-144). id = 대표 타입 id, 면적·최근가·전세가율·시장 지표 = 그룹 값 */
 export interface RecommendItem {
   id: number
+  /** 그룹 구성 타입 id(비교 담기 상태). 옛 응답이면 없음 */
+  typeIds?: number[]
   complexId: number
   name: string
   sigunguCode: string
   umdName: string | null
+  /** 그룹 최소 전용 */
   exclusiveArea: number
+  /** 그룹 최대 전용(타입 2개 이상이면 범위 표기) */
+  exclusiveMax?: number
   supplyArea: number | null
   latestPrice: number | null
   latestDate: string | null

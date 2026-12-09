@@ -7,8 +7,11 @@ import {
   budgetRows,
   buildRow,
   charLength,
+  areaTexts,
   defaultScrapArea,
+  groupSavedRows,
   noteForm,
+  pickGroupNote,
   sortRows,
   validateNote,
   type AreaNote,
@@ -44,6 +47,8 @@ function item(over: Partial<ListItem> = {}): ListItem {
   const id = nextId++
   return {
     areaTypeId: id,
+    typeIds: [id],
+    savedAt: '2026-12-01T00:00:00+00:00',
     complexId: 100 + id,
     complexName: `단지${String(id).padStart(2, '0')}`,
     sigunguCode: '11680', // 강남구(규제·수도권)
@@ -349,5 +354,64 @@ describe('U-05 평/㎡ 단위는 표기만 바꾼다(BANB-80)', () => {
     expect(m.map(strip)).toEqual(p.map(strip))
     expect(sortRows(m, 'need').map((r) => r.item.areaTypeId)).toEqual(sortRows(p, 'need').map((r) => r.item.areaTypeId))
     expect(m[0].title).toBe('84.90㎡')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 평형 그룹 1줄 (BANB-144, QA tc-area-group-v1 AS-09·AL·AS-04~06)
+// ---------------------------------------------------------------------------
+describe('groupSavedRows — 내 단지 그룹 1줄', () => {
+  const g = (rep: number, typeIds: number[]) => ({ item: { ...item({ areaTypeId: rep, typeIds }), savedAt: undefined } })
+  const gA = g(11, [10, 11]) // 59.99(10)·60.00(11), 대표 11
+  const gB = g(20, [20])
+
+  it('AS-09 같은 그룹 타입 2개 저장 → 1줄, 저장일 = 이른 것', () => {
+    const items = groupSavedRows(
+      [
+        { areaTypeId: 10, createdAt: '2026-12-05T00:00:00+00:00' },
+        { areaTypeId: 11, createdAt: '2026-12-01T00:00:00+00:00' },
+        { areaTypeId: 20, createdAt: '2026-12-03T00:00:00+00:00' },
+      ],
+      [gA, gB],
+    )
+    expect(items.map((i) => i.areaTypeId)).toEqual([20, 11]) // 저장일 최근 순: gB(12-03) → gA(12-01)
+    expect(items[1].savedAt).toBe('2026-12-01T00:00:00+00:00')
+    expect(items[1].typeIds).toEqual([10, 11])
+  })
+
+  it('대표가 아닌 id 로만 저장돼 있어도 그 그룹 1줄(키 = 대표 id)', () => {
+    const items = groupSavedRows([{ areaTypeId: 10, createdAt: '2026-12-05T00:00:00+00:00' }], [gA, gB])
+    expect(items.map((i) => i.areaTypeId)).toEqual([11])
+  })
+
+  it('그룹을 못 찾은 저장 행은 뺀다(옮기거나 지우지 않음)', () => {
+    expect(groupSavedRows([{ areaTypeId: 99, createdAt: '2026-12-05T00:00:00+00:00' }], [gA])).toEqual([])
+  })
+})
+
+describe('pickGroupNote — 그룹 메모 = 가장 최근에 고친 1개', () => {
+  const n = (areaTypeId: number, updatedAt: string, memo: string) => ({ areaTypeId, updatedAt, rooms: null, bathrooms: null, supplyArea: null, memo })
+
+  it('AS-04 A(12-01)·B(12-05) → B, 저장할 행 = B', () => {
+    const r = pickGroupNote([10, 11], [n(10, '2026-12-01T00:00:00+00:00', 'A'), n(11, '2026-12-05T00:00:00+00:00', 'B'), n(20, '2026-12-09T00:00:00+00:00', 'X')])
+    expect(r?.memo).toBe('B')
+    expect(r?.areaTypeId).toBe(11)
+  })
+
+  it('AS-06 그룹에 메모 없음 → null(새로 쓰면 대표 id 로)', () => {
+    expect(pickGroupNote([10, 11], [n(20, '2026-12-09T00:00:00+00:00', 'X')])).toBeNull()
+  })
+})
+
+describe('areaTexts — 평형 그룹 범위 표기', () => {
+  it('타입 2개 이상: 평 제목 = 공급 평, 전용 범위', () => {
+    expect(areaTexts(59.99, { value: 81.3, source: 'ledger' }, 'pyeong', 60)).toEqual({ title: '25평', areaText: '전용 59.99~60.00 / 공급 81.30㎡' })
+  })
+  it('㎡ 모드 그룹 제목 = 최소 전용 버림(상세 탭과 같음)', () => {
+    expect(areaTexts(59.99, { value: 81.3, source: 'ledger' }, 'm2', 60)).toEqual({ title: '59㎡', areaText: '전용 59.99~60.00㎡ · 공급 81.30㎡ · 25평' })
+  })
+  it('AL-04 타입 1개는 지금 표기 그대로', () => {
+    expect(areaTexts(84.8, { value: 111.52, source: 'ledger' }, 'm2', 84.8)).toEqual(areaTexts(84.8, { value: 111.52, source: 'ledger' }, 'm2'))
+    expect(areaTexts(84.97, null, 'pyeong')).toEqual({ title: '전용 84.97㎡', areaText: '전용 84.97㎡(전용 26평)' })
   })
 })

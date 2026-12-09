@@ -8,7 +8,7 @@ import type { PolicyRuleRow } from './calc/policy'
 import type { ComplexTrade } from './detail/complexFlow'
 import { mergeCounts, type CountOrigin } from './counts'
 import type { RentStats } from './detail/rent'
-import type { AreaNote, ListItem } from './list/rows'
+import { groupSavedRows, pickGroupNote, type AreaNote, type ListItem, type NoteRow, type SavedRow } from './list/rows'
 import { parseLocationRow, type LocationMetrics, type LocationRowDb } from './location/view'
 import type { Bounds, SigunguRow } from './map/regions'
 import type { MapFilter } from './map/filter'
@@ -811,6 +811,19 @@ export async function fetchAreaComplexIds(areaTypeIds: readonly number[]): Promi
   return out
 }
 
+/**
+ * 타입 id → 그 타입이 든 평형 그룹 id(area_groups.id, BANB-144). 비교함의 같은 그룹 열 합치기에 쓴다.
+ * 그룹을 못 찾은 타입은 Map 에 없다(합치지 않음). 조회 실패는 예외.
+ */
+export async function fetchAreaGroupIds(areaTypeIds: readonly number[]): Promise<Map<number, number>> {
+  const out = new Map<number, number>()
+  if (areaTypeIds.length === 0) return out
+  const { data, error } = await db().from('area_groups').select('id, area_type_ids').overlaps('area_type_ids', [...areaTypeIds])
+  if (error) throw new RepoError(error.message)
+  for (const g of data) for (const id of g.area_type_ids) if (areaTypeIds.includes(id)) out.set(id, g.id)
+  return out
+}
+
 /** 마지막 일일 수집 시각(명세 6절 "마지막 수집일"). 로그인 사용자만 읽을 수 있다. */
 export async function fetchLastCollectedAt(): Promise<string | null> {
   const { data, error } = await db()
@@ -896,82 +909,128 @@ export async function saveScraps(userId: string, add: readonly number[], remove:
   }
 }
 
-const LIST_COLUMNS =
-  'area_type_id, created_at, area_types(id, exclusive_area, supply_area, latest_price, latest_date, min_price_6m, max_price_6m, peak_price, early_peak_price, ' +
-  'complexes(id, name, sigungu_code, approved_on, build_year, households, ledger_households, sigungu_codes(is_capital_area)))'
+/** 내 단지 목록 그룹 칸(area_groups, BANB-144) + 단지 정보 */
+const LIST_GROUP_COLUMNS =
+  'complex_id, rep_area_type_id, area_type_ids, exclusive_min, exclusive_max, display_supply_area, latest_price, latest_date, min_price_6m, max_price_6m, ' +
+  'peak_price, early_peak_price, complexes(id, name, sigungu_code, approved_on, build_year, households, ledger_households, sigungu_codes(is_capital_area))'
 
-interface ListDbRow {
-  area_type_id: number
-  area_types: {
+interface ListGroupDb {
+  complex_id: number
+  rep_area_type_id: number
+  area_type_ids: number[]
+  exclusive_min: number
+  exclusive_max: number
+  display_supply_area: number | null
+  latest_price: number | null
+  latest_date: string | null
+  min_price_6m: number | null
+  max_price_6m: number | null
+  peak_price: number | null
+  early_peak_price: number | null
+  complexes: {
     id: number
-    exclusive_area: number
-    supply_area: number | null
-    latest_price: number | null
-    latest_date: string | null
-    min_price_6m: number | null
-    max_price_6m: number | null
-    peak_price: number | null
-    early_peak_price: number | null
-    complexes: {
-      id: number
-      name: string
-      sigungu_code: string
-      approved_on: string | null
-      build_year: number | null
-      households: number | null
-      ledger_households: number | null
-      sigungu_codes: { is_capital_area: boolean } | null
-    } | null
+    name: string
+    sigungu_code: string
+    approved_on: string | null
+    build_year: number | null
+    households: number | null
+    ledger_households: number | null
+    sigungu_codes: { is_capital_area: boolean } | null
   } | null
 }
 
-/** 내 단지 목록: 스크랩한 평형 + 단지 정보 + 평형별 직접 입력값 */
-export async function fetchMyList(): Promise<{ items: ListItem[]; notes: Map<number, AreaNote> }> {
-  const items: ListItem[] = []
+/** in() 한 번에 넣는 id 수(URL 길이) */
+const IN_CHUNK = 200
+
+function chunks<T>(xs: readonly T[], n = IN_CHUNK): T[][] {
+  const out: T[][] = []
+  for (let i = 0; i < xs.length; i += n) out.push(xs.slice(i, i + n))
+  return out
+}
+
+/** 내 단지 목록 데이터. notes·noteIds 의 키 = 그룹 대표 id(ListItem.areaTypeId) */
+export interface MyListData {
+  items: ListItem[]
+  /** 그룹 메모(그룹 안 가장 최근에 고친 1개) */
+  notes: Map<number, AreaNote>
+  /** 그 메모가 저장된 행의 타입 id(고치면 이 행에 저장). 없으면 대표 id 로 새로 */
+  noteIds: Map<number, number>
+}
+
+/**
+ * 내 단지 목록(BANB-144): 저장 행(user_complexes)을 평형 그룹(area_groups)으로 묶어 그룹 1줄.
+ * 같은 그룹 타입을 여러 개 저장했어도 1줄(저장일 = 가장 이른 것). 저장 행은 옮기거나 지우지 않는다.
+ */
+export async function fetchMyList(): Promise<MyListData> {
+  const saved: SavedRow[] = []
+  const complexIds = new Set<number>()
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await db()
       .from('user_complexes')
-      .select(LIST_COLUMNS)
+      .select('area_type_id, created_at, area_types(complex_id)')
       .order('created_at', { ascending: false })
       .range(from, from + PAGE - 1)
     if (error) throw new RepoError(error.message)
-    for (const r of data as unknown as ListDbRow[]) {
-      const a = r.area_types
-      const c = a?.complexes
-      if (!a || !c) continue
-      items.push({
-        areaTypeId: a.id,
-        complexId: c.id,
-        complexName: c.name,
-        sigunguCode: c.sigungu_code,
-        isCapitalArea: c.sigungu_codes?.is_capital_area ?? true,
-        approvedOn: c.approved_on,
-        buildYear: c.build_year,
-        // K-apt 우선, 없으면 건축물대장(BANB-123)
-        households: mergeCounts({ households: c.households, parking_spaces: null, ledger_households: c.ledger_households, ledger_parking_spaces: null })
-          .households,
-        exclusiveArea: Number(a.exclusive_area),
-        supplyArea: a.supply_area === null ? null : Number(a.supply_area),
-        latestPrice: a.latest_price,
-        latestDate: a.latest_date,
-        minPrice6m: a.min_price_6m,
-        maxPrice6m: a.max_price_6m,
-        peakPrice: a.peak_price,
-        earlyPeakPrice: a.early_peak_price,
-      })
+    for (const r of data as unknown as { area_type_id: number; created_at: string; area_types: { complex_id: number } | null }[]) {
+      if (!r.area_types) continue
+      saved.push({ areaTypeId: r.area_type_id, createdAt: r.created_at })
+      complexIds.add(r.area_types.complex_id)
     }
     if (data.length < PAGE) break
   }
+  const groups: { item: Omit<ListItem, 'savedAt'> }[] = []
+  for (const ids of chunks([...complexIds])) {
+    const { data, error } = await db().from('area_groups').select(LIST_GROUP_COLUMNS).in('complex_id', ids)
+    if (error) throw new RepoError(error.message)
+    for (const g of data as unknown as ListGroupDb[]) {
+      const c = g.complexes
+      if (!c) continue
+      groups.push({
+        item: {
+          areaTypeId: g.rep_area_type_id,
+          typeIds: [...g.area_type_ids],
+          complexId: c.id,
+          complexName: c.name,
+          sigunguCode: c.sigungu_code,
+          isCapitalArea: c.sigungu_codes?.is_capital_area ?? true,
+          approvedOn: c.approved_on,
+          buildYear: c.build_year,
+          // K-apt 우선, 없으면 건축물대장(BANB-123)
+          households: mergeCounts({ households: c.households, parking_spaces: null, ledger_households: c.ledger_households, ledger_parking_spaces: null })
+            .households,
+          exclusiveArea: Number(g.exclusive_min),
+          exclusiveMax: Number(g.exclusive_max),
+          supplyArea: g.display_supply_area === null ? null : Number(g.display_supply_area),
+          latestPrice: g.latest_price,
+          latestDate: g.latest_date,
+          minPrice6m: g.min_price_6m,
+          maxPrice6m: g.max_price_6m,
+          peakPrice: g.peak_price,
+          earlyPeakPrice: g.early_peak_price,
+        },
+      })
+    }
+  }
+  const items = groupSavedRows(saved, groups)
   const notes = new Map<number, AreaNote>()
-  if (items.length > 0) {
+  const noteIds = new Map<number, number>()
+  const typeIds = items.flatMap((i) => i.typeIds)
+  const rows: NoteRow[] = []
+  for (const ids of chunks(typeIds)) {
     const { data, error } = await db()
       .from('user_area_notes')
-      .select('area_type_id, rooms, bathrooms, supply_area, memo')
-      .in('area_type_id', items.map((i) => i.areaTypeId))
+      .select('area_type_id, rooms, bathrooms, supply_area, memo, updated_at')
+      .in('area_type_id', ids)
     if (error) throw new RepoError(error.message)
-    for (const n of data) notes.set(n.area_type_id, noteFromDb(n))
+    for (const n of data) rows.push({ areaTypeId: n.area_type_id, updatedAt: n.updated_at, ...noteFromDb(n) })
   }
-  return { items, notes }
+  for (const it of items) {
+    const n = pickGroupNote(it.typeIds, rows)
+    if (!n) continue
+    notes.set(it.areaTypeId, { rooms: n.rooms, bathrooms: n.bathrooms, supplyArea: n.supplyArea, memo: n.memo })
+    noteIds.set(it.areaTypeId, n.areaTypeId)
+  }
+  return { items, notes, noteIds }
 }
 
 function noteFromDb(n: { rooms: number | null; bathrooms: number | null; supply_area: number | null; memo: string | null }): AreaNote {

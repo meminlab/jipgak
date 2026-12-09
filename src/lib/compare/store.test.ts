@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   COMPARE_KEY,
+  inCompare,
+  mergeSameGroup,
   parseCompare,
   pruneCompare,
   prunedText,
@@ -113,4 +115,45 @@ describe('없어진 단지·평형 (QA CR)', () => {
     expect(pruneCompare([x1, a1, x2], (i) => i.complexId !== 9)).toEqual({ items: [a1], removed: 2 })
   })
   it('CR-05 모두 없어짐 → 빈 비교함', () => expect(pruneCompare([a1, b1], () => false)).toEqual({ items: [], removed: 2 }))
+})
+
+// ---------------------------------------------------------------------------
+// 평형 그룹(BANB-144, QA tc-area-group-v1 AC-01~03)
+// ---------------------------------------------------------------------------
+describe('비교 — 평형 그룹 단위', () => {
+  // 그룹 G = 타입 10(59.99)·11(60.00), 대표 11
+  const G = [10, 11]
+
+  it('AC-01 같은 그룹 다른 타입이 담겨 있으면 이미 담김', () => {
+    expect(inCompare([{ complexId: 1, areaTypeId: 10 }], G)).toBe(true)
+    expect(inCompare([{ complexId: 1, areaTypeId: 10 }], 11)).toBe(false)
+  })
+
+  it('AC-01 담기 버튼: 그룹 안 타입이 담겨 있으면 그 열을 빼고(새로 담지 않음)', () => {
+    const r = toggleCompare([{ complexId: 1, areaTypeId: 10 }, { complexId: 2, areaTypeId: 30 }], { complexId: 1, areaTypeId: 11 }, G)
+    expect(r.result).toBe('removed')
+    expect(r.items).toEqual([{ complexId: 2, areaTypeId: 30 }])
+  })
+
+  it('담겨 있지 않으면 대표 id 로 담는다', () => {
+    const r = toggleCompare([{ complexId: 2, areaTypeId: 30 }], { complexId: 1, areaTypeId: 11 }, G)
+    expect(r.items).toEqual([{ complexId: 2, areaTypeId: 30 }, { complexId: 1, areaTypeId: 11 }])
+  })
+
+  it('평형 바꾸기: 다른 열에 같은 그룹이 있으면 바꾸지 않음, 같은 그룹으로 바꾸기는 그대로', () => {
+    const items = [{ complexId: 1, areaTypeId: 10 }, { complexId: 1, areaTypeId: 40 }]
+    expect(replaceCompareArea(items, 40, 11, G)).toEqual(items)
+    expect(replaceCompareArea(items, 10, 11, G)).toEqual(items)
+    expect(replaceCompareArea(items, 40, 50, [50])).toEqual([{ complexId: 1, areaTypeId: 10 }, { complexId: 1, areaTypeId: 50 }])
+  })
+
+  it('AC-02 기기 저장에 같은 그룹 타입 2개 → 먼저 담긴 1열(위치·저장 id 그대로)', () => {
+    const groupOf = (id: number) => (G.includes(id) ? 10 : id === 99 ? undefined : id)
+    const r = mergeSameGroup(
+      [{ complexId: 2, areaTypeId: 30 }, { complexId: 1, areaTypeId: 11 }, { complexId: 1, areaTypeId: 10 }, { complexId: 3, areaTypeId: 99 }],
+      groupOf,
+    )
+    expect(r.items).toEqual([{ complexId: 2, areaTypeId: 30 }, { complexId: 1, areaTypeId: 11 }, { complexId: 3, areaTypeId: 99 }])
+    expect(r.merged).toBe(1)
+  })
 })

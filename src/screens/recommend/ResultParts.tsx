@@ -127,7 +127,7 @@ export function ResultCard({ it, prefs, commuters, marketCandidates, scoring, un
   const [open, setOpen] = useState<PrefKey | 'market' | null>(null)
   const chips = cardChips(it, prefs)
   const who = commuters.map((c) => c.who)
-  const { title } = areaTexts(it.exclusiveArea, it.supplyArea !== null ? { value: it.supplyArea, source: 'ledger' } : null, unit)
+  const { title } = areaTexts(it.exclusiveArea, it.supplyArea !== null ? { value: it.supplyArea, source: 'ledger' } : null, unit, it.exclusiveMax)
   const age = ageYears(it.approvedOn, it.buildYear, todayYear)
   const meta = [`${place}${it.umdName ? ` ${it.umdName}` : ''}`, title, age !== null ? `${age}년차` : null, it.households !== null ? `${it.households.toLocaleString('ko-KR')}세대` : null]
     .filter(Boolean)
@@ -197,7 +197,7 @@ export function ResultCard({ it, prefs, commuters, marketCandidates, scoring, un
         <button type="button" className="linkbtn rc-exclude" onClick={onExclude}>
           <EyeOff aria-hidden size={16} strokeWidth={1.75} /> 이 단지 빼기
         </button>
-        <CompareToggle complexId={it.complexId} areaTypeId={it.id} size="sm" label={label} />
+        <CompareToggle complexId={it.complexId} areaTypeId={it.id} typeIds={it.typeIds} size="sm" label={label} />
       </div>
     </article>
   )

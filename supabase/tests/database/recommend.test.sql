@@ -19,14 +19,18 @@ returns integer language sql as $$
     returning id)
   insert into k select p_name, id from c returning id
 $$;
+-- 평형 타입 1개 + 그 단지 평형 그룹 다시 계산(BANB-144: 추천·시장 지표는 그룹 단위). 그룹 id = 그룹 최소 전용 타입 id
 create function pg_temp.at(p_name text, p_cx text, p_area numeric, p_price integer default null)
-returns integer language sql as $$
-  with a as (
-    insert into public.area_types (complex_id, exclusive_area, latest_price, latest_date)
-    values ((select id from k where name = p_cx), p_area, p_price, case when p_price is null then null else date '2026-11-01' end)
-    returning id)
-  insert into k select p_name, id from a returning id
-$$;
+returns integer language plpgsql as $$
+declare v_id integer;
+begin
+  insert into public.area_types (complex_id, exclusive_area, latest_price, latest_date)
+  values ((select id from k where name = p_cx), p_area, p_price, case when p_price is null then null else date '2026-11-01' end)
+  returning id into v_id;
+  insert into k values (p_name, v_id);
+  perform public.refresh_area_groups(array[(select id from k where name = p_cx)], date '2026-12-04');
+  return v_id;
+end $$;
 -- 거래 1건: 2024-12-01 이후는 trades_recent, 그 앞은 trades_archive(배열)
 create function pg_temp.tr(p_at text, p_d date, p_p integer, p_direct boolean default false, p_cancelled boolean default false)
 returns void language plpgsql as $$
@@ -74,57 +78,57 @@ select is((select (value ->> 'turnover_min_households')::int from public.policy_
 -- ---------------------------------------------------------------------------
 select pg_temp.cx('M', '11680', 1000);
 -- RM-T1 직거래 제외 / RM-T2 해제 제외
-select pg_temp.at('t1', 'M', 59.0); select pg_temp.tr('t1', '2026-10-01', 100000); select pg_temp.tr('t1', '2026-11-01', 102000);
+select pg_temp.at('t1', 'M', 40.0); select pg_temp.tr('t1', '2026-10-01', 100000); select pg_temp.tr('t1', '2026-11-01', 102000);
 select pg_temp.tr('t1', '2026-11-02', 60000, true);
-select pg_temp.at('t2', 'M', 59.1); select pg_temp.tr('t2', '2026-10-01', 100000); select pg_temp.tr('t2', '2026-11-01', 102000);
+select pg_temp.at('t2', 'M', 41.0); select pg_temp.tr('t2', '2026-10-01', 100000); select pg_temp.tr('t2', '2026-11-01', 102000);
 select pg_temp.tr('t2', '2026-11-02', 130000, false, true);
 -- RM-T3 직거래 1건뿐
-select pg_temp.at('t3', 'M', 59.2); select pg_temp.tr('t3', '2026-11-01', 90000, true);
+select pg_temp.at('t3', 'M', 42.0); select pg_temp.tr('t3', '2026-11-01', 90000, true);
 -- RM-M2 홀수 / RM-M3 짝수 평균 내림 / RM-M4 6개월 경계(2026-06-04 제외)
-select pg_temp.at('m2', 'M', 59.3); select pg_temp.tr('m2', '2026-07-01', 90000); select pg_temp.tr('m2', '2026-08-01', 100000);
+select pg_temp.at('m2', 'M', 43.0); select pg_temp.tr('m2', '2026-07-01', 90000); select pg_temp.tr('m2', '2026-08-01', 100000);
 select pg_temp.tr('m2', '2026-09-01', 98000);
-select pg_temp.at('m3', 'M', 59.4); select pg_temp.tr('m3', '2026-07-01', 100001); select pg_temp.tr('m3', '2026-08-01', 100002);
-select pg_temp.at('m4', 'M', 59.5); select pg_temp.tr('m4', '2026-06-04', 90000); select pg_temp.tr('m4', '2026-06-05', 100000);
+select pg_temp.at('m3', 'M', 44.0); select pg_temp.tr('m3', '2026-07-01', 100001); select pg_temp.tr('m3', '2026-08-01', 100002);
+select pg_temp.at('m4', 'M', 45.0); select pg_temp.tr('m4', '2026-06-04', 90000); select pg_temp.tr('m4', '2026-06-05', 100000);
 select pg_temp.tr('m4', '2026-07-01', 110000);
 -- RM-O1~O4 이상치 경계 + RM-H6 7년 안 고가 이상치는 전고점에서 제외
-select pg_temp.at('o', 'M', 60.0);
+select pg_temp.at('o', 'M', 46.0);
 select pg_temp.tr('o', '2026-01-10', 100000); select pg_temp.tr('o', '2026-02-10', 100000); select pg_temp.tr('o', '2026-03-10', 110000);
 select pg_temp.tr('o', '2026-09-01', 80000); select pg_temp.tr('o', '2026-09-01', 79999); select pg_temp.tr('o', '2026-09-01', 120000);
 select pg_temp.tr('o', '2026-09-01', 120001);
 -- RM-O5 비교 대상 2건 / RM-O6 유효 2건(직거래 1건)
-select pg_temp.at('o5', 'M', 60.1); select pg_temp.tr('o5', '2026-01-10', 100000); select pg_temp.tr('o5', '2026-02-10', 100000);
+select pg_temp.at('o5', 'M', 47.0); select pg_temp.tr('o5', '2026-01-10', 100000); select pg_temp.tr('o5', '2026-02-10', 100000);
 select pg_temp.tr('o5', '2026-09-01', 50000);
-select pg_temp.at('o6', 'M', 60.2); select pg_temp.tr('o6', '2026-01-10', 100000); select pg_temp.tr('o6', '2026-02-10', 100000);
+select pg_temp.at('o6', 'M', 48.0); select pg_temp.tr('o6', '2026-01-10', 100000); select pg_temp.tr('o6', '2026-02-10', 100000);
 select pg_temp.tr('o6', '2026-02-11', 100000, true); select pg_temp.tr('o6', '2026-09-01', 50000);
 -- RM-O7 이상치 뺀 뒤 현재가
-select pg_temp.at('o7', 'M', 60.3);
+select pg_temp.at('o7', 'M', 49.0);
 select pg_temp.tr('o7', '2026-01-10', 100000); select pg_temp.tr('o7', '2026-02-10', 100000); select pg_temp.tr('o7', '2026-03-10', 110000);
 select pg_temp.tr('o7', '2026-07-01', 79999); select pg_temp.tr('o7', '2026-08-01', 100000); select pg_temp.tr('o7', '2026-09-01', 101000);
 -- RM-H1 7년 안 같은 날 직거래 고가 제외
-select pg_temp.at('h1', 'M', 61.0); select pg_temp.tr('h1', '2021-05-01', 120000); select pg_temp.tr('h1', '2021-05-01', 130000, true);
+select pg_temp.at('h1', 'M', 50.0); select pg_temp.tr('h1', '2021-05-01', 120000); select pg_temp.tr('h1', '2021-05-01', 130000, true);
 -- RM-H2 2013 이전 반기 제외(반기 13 = 2012 하반기)
-select pg_temp.at('h2', 'M', 61.1); select pg_temp.tr('h2', '2021-05-01', 110000);
+select pg_temp.at('h2', 'M', 51.0); select pg_temp.tr('h2', '2021-05-01', 110000);
 insert into public.area_type_halves values ((select id from k where name = 'h2'),
   public.pack_half_stats(13::smallint, 5, 150000, date '2012-08-01', 90000, 100000));
 -- RM-H3 반기 최고가 = 중앙값 130% 정확히 → 그대로 / RM-H4 넘으면 중앙값
-select pg_temp.at('h3', 'M', 61.2);
+select pg_temp.at('h3', 'M', 52.0);
 insert into public.area_type_halves values ((select id from k where name = 'h3'),
   public.pack_half_stats(20::smallint, 5, 65000, date '2016-03-01', 40000, 50000));
-select pg_temp.at('h4', 'M', 61.3);
+select pg_temp.at('h4', 'M', 53.0);
 insert into public.area_type_halves values ((select id from k where name = 'h4'),
   public.pack_half_stats(20::smallint, 5, 65001, date '2016-03-01', 40000, 50000));
 -- RM-H5 원본 반기(28 = 2020 상반기, raw_half_from)의 반기 요약 값은 쓰지 않는다(원본으로 다시 계산)
-select pg_temp.at('h5', 'M', 61.4); select pg_temp.tr('h5', '2020-03-01', 100000);
+select pg_temp.at('h5', 'M', 54.0); select pg_temp.tr('h5', '2020-03-01', 100000);
 insert into public.area_type_halves values ((select id from k where name = 'h5'),
   public.pack_half_stats(20::smallint, 1, 90000, date '2016-03-01', 90000, 90000)
   || public.pack_half_stats(28::smallint, 1, 999999, date '2020-03-01', 999999, 999999));
 -- RM-F 거래 적음
-select pg_temp.at('f1', 'M', 62.0); select pg_temp.tr('f1', '2026-10-01', 100000);
-select pg_temp.at('f2', 'M', 62.1); select pg_temp.tr('f2', '2026-10-01', 100000); select pg_temp.tr('f2', '2026-11-01', 100000);
-select pg_temp.at('f3', 'M', 62.2);
+select pg_temp.at('f1', 'M', 55.0); select pg_temp.tr('f1', '2026-10-01', 100000);
+select pg_temp.at('f2', 'M', 56.0); select pg_temp.tr('f2', '2026-10-01', 100000); select pg_temp.tr('f2', '2026-11-01', 100000);
+select pg_temp.at('f3', 'M', 57.0);
 select pg_temp.tr('f3', '2025-06-01', 100000); select pg_temp.tr('f3', '2025-07-01', 100000); select pg_temp.tr('f3', '2025-08-01', 100000);
 select pg_temp.tr('f3', '2026-01-10', 100000); select pg_temp.tr('f3', '2026-02-10', 100000); select pg_temp.tr('f3', '2026-03-10', 200000);
-select pg_temp.at('f4', 'M', 62.3); select pg_temp.tr('f4', '2026-09-01', 100000); select pg_temp.tr('f4', '2026-10-01', 100000, true);
+select pg_temp.at('f4', 'M', 58.0); select pg_temp.tr('f4', '2026-09-01', 100000); select pg_temp.tr('f4', '2026-10-01', 100000, true);
 select pg_temp.tr('f4', '2026-11-01', 100000, true);
 -- RM-R1 단지 회전율(1,000세대, 평형 합 50건) / RM-R2 세대수 없음·0
 select pg_temp.cx('R', '11680', 1000);
@@ -134,6 +138,8 @@ select pg_temp.tr('r2', ('2026-01-01'::date + g), 80000) from generate_series(0,
 select pg_temp.cx('R0', '11680', null); select pg_temp.at('r0', 'R0', 84.0); select pg_temp.tr('r0', '2026-10-01', 100000);
 select pg_temp.cx('RZ', '11680', 0); select pg_temp.at('rz', 'RZ', 84.0); select pg_temp.tr('rz', '2026-10-01', 100000);
 
+-- 반기 요약을 위에서 따로 넣었으므로 그룹(반기 요약 포함)을 다시 계산한다
+select public.rebuild_area_groups(0, 100000, date '2026-12-04');
 select lives_ok($$select public.refresh_area_market_metrics(date '2026-12-04')$$, '갱신 함수 실행');
 
 select is((pg_temp.m('t1')).current_price, 101000, 'RM-T1 직거래 제외 현재가 101,000');
@@ -166,7 +172,7 @@ select is((pg_temp.m('r1')).complex_turnover, 0.05, 'RM-R1 회전율 50 ÷ 1,000
 select is((pg_temp.m('r2')).complex_turnover, 0.05, 'RM-R1 같은 단지 평형은 같은 회전율');
 select is((pg_temp.m('r0')).complex_turnover, null, 'RM-R2 세대수 없음 → 회전율 빠짐');
 select is((pg_temp.m('rz')).complex_turnover, null, 'RM-R2 세대수 0 → 회전율 빠짐(0으로 나누기 없음)');
-select is((select count(*)::int from public.area_market_metrics), (select count(*)::int from public.area_types), '평형마다 1행');
+select is((select count(*)::int from public.area_market_metrics), (select count(*)::int from public.area_groups), '평형 그룹마다 1행(BANB-144)');
 select is((select count(*)::int from public.area_market_metrics where computed_at <> now()), 0, 'RM-X7 computed_at = 이번 계산');
 
 -- RM-X8 설정값을 바꾸면 결과가 바뀐다(이상치 20% → 30%: 79,999·120,001 도 남음)
@@ -212,9 +218,10 @@ $$;
 create function pg_temp.item(p_res jsonb, p_at text) returns jsonb language sql as $$
   select i from jsonb_array_elements(p_res -> 'items') i where (i ->> 'id')::int = (select id from k where name = p_at)
 $$;
+-- k 에는 단지(대문자 시작)·평형(소문자) 이름이 같이 있고 id 순번이 따로라 겹칠 수 있다 → 평형 이름만 본다
 create function pg_temp.names(p_res jsonb) returns text[] language sql as $$
   select array_agg(k.name order by o) from jsonb_array_elements(p_res -> 'items') with ordinality e (i, o)
-  join k on k.id = (i ->> 'id')::int
+  join k on k.id = (i ->> 'id')::int and k.name ~ '^[a-z]'
 $$;
 create temp table res (case_id text primary key, j jsonb);
 grant all on res to authenticated;
@@ -345,10 +352,12 @@ select is(pg_temp.names(j), array['p1', 'p2', 'p3'], 'RP-W7 같은 구간·같�
 -- RF 거르기
 truncate public.complexes cascade;
 delete from k;
-select pg_temp.cx('F', '11680', 100);
-select pg_temp.at('f4999', 'F', 49.99, 100000); select pg_temp.at('f5000', 'F', 50.00, 100000);
-select pg_temp.at('f7499', 'F', 74.99, 100000); select pg_temp.at('f7500', 'F', 75.00, 100000);
-select pg_temp.at('fbig', 'F', 101.0, 150000); select pg_temp.at('fnone', 'F', 120.0, null);
+-- 구간 경계 타입(49.99·50.00 등)은 같은 단지면 한 평형 그룹이 되므로 단지를 나눈다(BANB-144)
+select pg_temp.cx('F1', '11680', 100); select pg_temp.cx('F2', '11680', 100); select pg_temp.cx('F3', '11680', 100);
+select pg_temp.cx('F4', '11680', 100); select pg_temp.cx('F5', '11680', 100); select pg_temp.cx('F6', '11680', 100);
+select pg_temp.at('f4999', 'F1', 49.99, 100000); select pg_temp.at('f5000', 'F2', 50.00, 100000);
+select pg_temp.at('f7499', 'F3', 74.99, 100000); select pg_temp.at('f7500', 'F4', 75.00, 100000);
+select pg_temp.at('fbig', 'F5', 101.0, 150000); select pg_temp.at('fnone', 'F6', 120.0, null);
 set local role authenticated;
 insert into res values ('b1', public.recommend_complexes(p_buckets => array['p20']));
 insert into res values ('b2', public.recommend_complexes(p_budget => '{"area_over":85,"limits":{"11680":[100000,150000]}}'));

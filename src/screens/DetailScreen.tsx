@@ -318,7 +318,7 @@ export default function DetailScreen({ userId, complexId, initialAreaId, onBack,
             region={region}
             profile={profile}
             onOpenConditions={onOpenConditions}
-            compare={<CompareToggle complexId={c.id} areaTypeId={area.id} label={`${c.name} ${areaLabel(area, supplyChecking, unit).title}`} />}
+            compare={<CompareToggle complexId={c.id} areaTypeId={area.id} typeIds={area.typeIds} label={`${c.name} ${areaLabel(area, supplyChecking, unit).title}`} />}
           />
         )}
       </header>
@@ -339,7 +339,16 @@ export default function DetailScreen({ userId, complexId, initialAreaId, onBack,
                       onClick={() => setAreaId(a.id)}
                     >
                       <b>{l.title}</b>
-                      <span className="num">{l.sub}</span>
+                      {a.typeCount > 1 ? (
+                        // 타입 2개 이상 그룹(BANB-144 D1): 375px 에서 탭이 보이는 폭을 넘지 않게 전용 범위 / 공급·타입 수 두 줄로
+                        <span className="num">
+                          {l.sub.split(' · ')[0]}
+                          <br />
+                          {l.sub.split(' · ').slice(1).join(' · ')}
+                        </span>
+                      ) : (
+                        <span className="num">{l.sub}</span>
+                      )}
                     </button>
                   )
                 })}

@@ -3,7 +3,8 @@
  *   푸시 화면(탭 위를 덮음, 뒤로 가기로 닫힘). 상단 바 `‹ 비교 N/4` + 평/㎡.
  *   차트 카드(가격|평당가 · 기간) → 표(열 = 담은 평형, 담은 순서. 항목명 열 고정, 열 머리는 세로 스크롤 때 상단 바 아래 고정).
  *   모바일은 가로 스크롤(2열 + 3번째 일부), PC ≥768 은 4열 다 보임. 승자 강조 없음 — 값만 나란히.
- * 데이터: 열마다 기존 상세 조회(fetchComplexDetail·fetchAreaTrades·fetchHalfSeries). 새 테이블·공공 API 호출 없음.
+ * 데이터: 열마다 기존 상세 조회(fetchComplexDetail·fetchGroupTrades·fetchGroupHalfSeries). 새 테이블·공공 API 호출 없음.
+ * 열 = 평형 그룹(BANB-144): 저장 id 가 그룹 안 어느 타입이든 그 그룹 열(합친 거래·반기 그래프·그룹 값). 같은 그룹 열이 2개면 앞의 1열로 합친다.
  * 행은 lib/compare/rows 의 COMPARE_GROUPS 한곳에서만 정의한다.
  */
 import { AlertCircle, Check, ChevronDown, ChevronLeft, Columns2, X } from 'lucide-react'
@@ -26,6 +27,7 @@ import {
   type ColumnData,
   type RowContext,
 } from '../../lib/compare/rows'
+import { groupOfType } from '../../lib/areaGroup'
 import { cmpColor, COMPARE_MAX, inCompare, type CompareItem } from '../../lib/compare/store'
 import { m2 } from '../../lib/detail/area'
 import type { Trade } from '../../lib/detail/stats'
@@ -34,13 +36,13 @@ import { formatManwon } from '../../lib/money'
 import { buyerProfileOf, type FundsData } from '../../lib/myFunds'
 import { kstToday, regulationOf } from '../../lib/regulation'
 import {
-  fetchAreaTrades,
   fetchComplexDetail,
   fetchFunds,
-  fetchHalfSeries,
+  fetchGroupHalfSeries,
+  fetchGroupTrades,
   fetchPolicyRules,
   type ComplexDetail,
-  type DetailArea,
+  type DetailGroup,
   type HalfPoint,
 } from '../../lib/repo'
 import useAreaUnit from '../useAreaUnit'
@@ -52,7 +54,7 @@ type ColLoad =
   | { state: 'loading' }
   | { state: 'error' }
   | { state: 'missing' }
-  | { state: 'ready'; complex: ComplexDetail; area: DetailArea; trades: Trade[]; halves: HalfPoint[] }
+  | { state: 'ready'; complex: ComplexDetail; area: DetailGroup; trades: Trade[]; halves: HalfPoint[] }
 
 interface Props {
   onBack: () => void
@@ -96,9 +98,10 @@ function useColumns(items: readonly CompareItem[]) {
       p.catch(() => cache.current.delete(it.complexId))
     }
     p.then(async (d) => {
-      const area = d?.areas.find((a) => a.id === id)
+      // 저장 id 가 대표가 아닌 타입이어도 그 그룹 열(BANB-144)
+      const area = d ? groupOfType(d.groups, id) : null
       if (!d || !area) return put({ state: 'missing' })
-      const [trades, halves] = await Promise.all([fetchAreaTrades(id), fetchHalfSeries(id)])
+      const [trades, halves] = await Promise.all([fetchGroupTrades(area.typeIds), fetchGroupHalfSeries(id)])
       put({ state: 'ready', complex: d, area, trades, halves })
     }).catch(() => put({ state: 'error' }))
   }
@@ -158,6 +161,20 @@ export default function CompareScreen({ onBack, onOpenDetail, onOpenConditions }
   useEffect(() => {
     if (allSettled && missing > 0) cmp.prune((it) => loads[it.areaTypeId]?.state !== 'missing')
   }, [allSettled, missing, cmp, loads])
+
+  // 같은 평형 그룹 열(다른 탭·옛 저장값)은 먼저 담긴 1열로 합친다(BANB-144 명세 7절, 안내 없음)
+  const groupOf = (id: number) => {
+    const l = loads[id]
+    return l?.state === 'ready' ? l.area.typeIds[0] : undefined
+  }
+  const groupKeys = items.map((it) => groupOf(it.areaTypeId)).filter((g) => g !== undefined)
+  const dupGroups = groupKeys.length - new Set(groupKeys).size
+  useEffect(() => {
+    if (dupGroups > 0) cmp.merge((id) => {
+      const l = loads[id]
+      return l?.state === 'ready' ? l.area.typeIds[0] : undefined
+    })
+  }, [dupGroups, cmp, loads])
 
   // 마지막 열을 빼면 닫는다(QA CH-08)
   const empty = items.length === 0
@@ -390,7 +407,7 @@ export default function CompareScreen({ onBack, onOpenDetail, onOpenConditions }
             unit={unit}
             onClose={() => setPick(null)}
             onPick={(to) => {
-              cmp.replace(pick.areaTypeId, to)
+              cmp.replace(pick.areaTypeId, to.id, to.typeIds)
               setPick(null)
             }}
           />
@@ -414,14 +431,14 @@ function GroupRows({ children }: { children: ReactNode }) {
   return <>{children}</>
 }
 
-/** 평형 바꾸기 바텀시트: 같은 단지 평형 목록. 지금 평형 ✓, 다른 열에 담긴 평형은 `비교 중` 비활성(명세 Q6) */
+/** 평형 바꾸기 바텀시트: 같은 단지 평형(그룹, BANB-144) 목록. 지금 평형 ✓, 다른 열에 담긴 평형은 `비교 중` 비활성(명세 Q6) */
 function AreaPickSheet(props: {
   complex: ComplexDetail
   current: number
   items: readonly CompareItem[]
   unit: AreaUnit
   onClose: () => void
-  onPick: (areaTypeId: number) => void
+  onPick: (group: DetailGroup) => void
 }) {
   const { complex, current, items, unit, onClose, onPick } = props
   const titleId = useId()
@@ -448,17 +465,18 @@ function AreaPickSheet(props: {
           </button>
         </div>
         <ul className="pick-list" aria-label="평형">
-          {complex.areas.map((a) => {
-            const isCur = a.id === current
-            const taken = !isCur && inCompare(items, a.id)
+          {complex.groups.map((a) => {
+            const isCur = a.typeIds.includes(current)
+            const taken = !isCur && inCompare(items, a.typeIds)
             const h = headArea(a, unit)
+            const ex = a.exclusiveMax > a.exclusiveArea ? `${a.exclusiveArea.toFixed(2)}~${m2(a.exclusiveMax)}` : m2(a.exclusiveArea)
             return (
               <li key={a.id}>
-                <button type="button" disabled={taken} aria-current={isCur ? 'true' : undefined} onClick={() => (isCur ? onClose() : onPick(a.id))}>
+                <button type="button" disabled={taken} aria-current={isCur ? 'true' : undefined} onClick={() => (isCur ? onClose() : onPick(a))}>
                   <span className="txt">
                     <b>{h.title}</b>
                     <span className="caption num">
-                      전용 {m2(a.exclusiveArea)} · {a.latestPrice !== null ? `최근 ${formatManwon(a.latestPrice)}` : '7년간 거래 없음'}
+                      전용 {ex} · {a.latestPrice !== null ? `최근 ${formatManwon(a.latestPrice)}` : '7년간 거래 없음'}
                     </span>
                   </span>
                   {isCur && <Check aria-label="지금 평형" size={20} strokeWidth={2} />}

@@ -14,13 +14,20 @@
 import { computeNeed, computeNeedRange, displayBalance, displayNeed, type Balance, type BuyerProfile, type LoanBinding, type NeedResult } from '../calc/engine'
 import { regionOf, type Policy } from '../calc/policy'
 import { changeTenths } from '../detail/stats'
-import type { AreaUnit } from '../areaUnit'
+import { floorM2, type AreaUnit } from '../areaUnit'
 import { m2SupplySub } from '../detail/area'
 import { ageYears, pyeongOf } from '../map/summary'
 
-/** 스크랩한 평형 1개(area_types 요약값 + 단지 정보) */
+/**
+ * 스크랩한 평형 1개(BANB-144: 평형 그룹 1줄 — area_groups 값 + 단지 정보).
+ * areaTypeId = 그룹 대표 타입 id(화면 키·상세 진입·비교 담기). 저장 행은 typeIds 중 어느 id 든 될 수 있다.
+ */
 export interface ListItem {
   areaTypeId: number
+  /** 그룹 구성 타입 id(전용 오름차순). 해제하면 이 id 들의 내 행을 모두 지운다 */
+  typeIds: number[]
+  /** 저장일(같은 그룹 타입을 여러 개 저장했으면 가장 이른 것). ISO 문자열 */
+  savedAt: string
   complexId: number
   complexName: string
   sigunguCode: string
@@ -28,8 +35,11 @@ export interface ListItem {
   approvedOn: string | null
   buildYear: number | null
   households: number | null
+  /** 그룹 최소 전용(표시·필요 자금 계산 면적, 지도·상세와 같음) */
   exclusiveArea: number
-  /** 건축물대장 공급면적(자동값) */
+  /** 그룹 최대 전용(타입 2개 이상이면 범위 표기). 없으면 exclusiveArea */
+  exclusiveMax?: number
+  /** 건축물대장 공급면적(자동값) — 그룹 평 표시용(대표 공급, 없으면 공급 있는 타입 중 거래 최다) */
   supplyArea: number | null
   latestPrice: number | null
   latestDate: string | null
@@ -90,17 +100,28 @@ export function effectiveSupply(item: Pick<ListItem, 'supplyArea'>, note: AreaNo
   return null
 }
 
+/**
+ * 카드 평형 표기. exclusiveMax 가 더 크면 평형 그룹(타입 2개 이상, BANB-144): 전용은 범위(`59.99~60.00`),
+ * ㎡ 모드 제목은 상세 탭·마커와 같은 최소 전용 버림(`59㎡`). 타입 1개면 지금 표기 그대로.
+ */
 export function areaTexts(
   exclusiveArea: number,
   supply: ListRow['supply'],
   unit: AreaUnit = 'pyeong',
+  exclusiveMax: number = exclusiveArea,
 ): { title: string; areaText: string } {
+  const multi = exclusiveMax > exclusiveArea
+  const ex = multi ? `${m2(exclusiveArea)}~${m2(exclusiveMax)}` : m2(exclusiveArea)
   // ㎡ 모드(BANB-80 3절): 제목 "84.80㎡", 부제 "공급 111.52㎡ · 34평" / "공급 미확인"
-  if (unit === 'm2') return { title: `${m2(exclusiveArea)}㎡`, areaText: supply ? m2SupplySub(supply.value) : '공급 미확인' }
-  if (supply) {
-    return { title: `${pyeongOf(supply.value)}평`, areaText: `전용 ${m2(exclusiveArea)} / 공급 ${m2(supply.value)}㎡` }
+  if (unit === 'm2') {
+    const sub = supply ? m2SupplySub(supply.value) : '공급 미확인'
+    return multi ? { title: `${floorM2(exclusiveArea)}㎡`, areaText: `전용 ${ex}㎡ · ${sub}` } : { title: `${ex}㎡`, areaText: sub }
   }
-  return { title: `전용 ${m2(exclusiveArea)}㎡`, areaText: `전용 ${m2(exclusiveArea)}㎡(전용 ${pyeongOf(exclusiveArea)}평)` }
+  if (supply) {
+    return { title: `${pyeongOf(supply.value)}평`, areaText: `전용 ${ex} / 공급 ${m2(supply.value)}㎡` }
+  }
+  if (multi) return { title: `전용 ${floorM2(exclusiveArea)}㎡`, areaText: `전용 ${ex}㎡(전용 ${pyeongOf(exclusiveArea)}평)` }
+  return { title: `전용 ${ex}㎡`, areaText: `전용 ${ex}㎡(전용 ${pyeongOf(exclusiveArea)}평)` }
 }
 
 export function buildRow(
@@ -111,7 +132,7 @@ export function buildRow(
   unit: AreaUnit = 'pyeong',
 ): ListRow {
   const supply = effectiveSupply(item, note)
-  const { title, areaText } = areaTexts(item.exclusiveArea, supply, unit)
+  const { title, areaText } = areaTexts(item.exclusiveArea, supply, unit, item.exclusiveMax)
   const traded = item.latestPrice !== null && item.latestDate !== null
   const row: ListRow = {
     item,
@@ -229,6 +250,54 @@ export function sortRows(rows: readonly ListRow[], key: SortKey): ListRow[] {
 /** "예산 안만" 필터(지도 토글과 같은 기준) */
 export function budgetRows(rows: readonly ListRow[], budgetOnly: boolean): ListRow[] {
   return budgetOnly ? rows.filter((r) => r.inBudget === true) : [...rows]
+}
+
+// ---------------------------------------------------------------------------
+// 평형 그룹 1줄(BANB-144 명세 1·2절) — 저장 행은 옮기거나 지우지 않고 읽을 때 그룹으로 해석한다
+// ---------------------------------------------------------------------------
+
+/** 내 저장 행 1개(user_complexes) */
+export interface SavedRow {
+  areaTypeId: number
+  createdAt: string
+}
+
+/**
+ * 저장 행 → 그룹 1줄. 같은 그룹 타입을 여러 개 저장했어도 1줄이고 저장일은 가장 이른 것.
+ * 그룹을 못 찾은 저장 행(그룹 계산 전 새 타입 등)은 뺀다. 순서 = 저장일 최근 순(같으면 대표 id 순).
+ */
+export function groupSavedRows<G extends { item: Omit<ListItem, 'savedAt'> }>(saved: readonly SavedRow[], groups: readonly G[]): ListItem[] {
+  const byType = new Map<number, G>()
+  for (const g of groups) for (const id of g.item.typeIds) byType.set(id, g)
+  const first = new Map<number, { g: G; at: string }>()
+  for (const r of saved) {
+    const g = byType.get(r.areaTypeId)
+    if (!g) continue
+    const cur = first.get(g.item.areaTypeId)
+    if (!cur || r.createdAt < cur.at) first.set(g.item.areaTypeId, { g, at: r.createdAt })
+  }
+  return [...first.values()]
+    .map(({ g, at }) => ({ ...g.item, savedAt: at }))
+    .sort((a, b) => (a.savedAt < b.savedAt ? 1 : a.savedAt > b.savedAt ? -1 : a.areaTypeId - b.areaTypeId))
+}
+
+/** 내 직접 입력 행 1개(user_area_notes) */
+export interface NoteRow extends AreaNote {
+  areaTypeId: number
+  updatedAt: string
+}
+
+/**
+ * 그룹 메모(BANB-143 5절): 그룹 안 타입 메모 중 가장 최근에 고친 1개(같은 시각이면 작은 id).
+ * 돌려주는 areaTypeId = 고치면 저장할 행. 다른 타입 메모는 지우지 않는다. 없으면 null(새로 쓰면 대표 id 로).
+ */
+export function pickGroupNote(typeIds: readonly number[], notes: readonly NoteRow[]): NoteRow | null {
+  let best: NoteRow | null = null
+  for (const n of notes) {
+    if (!typeIds.includes(n.areaTypeId)) continue
+    if (!best || n.updatedAt > best.updatedAt || (n.updatedAt === best.updatedAt && n.areaTypeId < best.areaTypeId)) best = n
+  }
+  return best
 }
 
 // ---------------------------------------------------------------------------

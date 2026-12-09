@@ -212,3 +212,32 @@ BANB-92 F6. 마이그레이션 `20261211000000_rent_trades.sql`, 함수는 같�
 | 2026-12-09 10:00 | `20261222000000_area_groups.sql` 적용(`supabase db push`). rebuild 배치 1·2(1,000단지씩) 115초·100초, 배치 3 은 5분 초과로 롤백 |
 | 2026-12-09 10:06 | `20261222000001_area_groups_perf.sql` 적용. 배치 1 다시 실행 11.5초·바뀐 행 0(결과 같음) → 단지 2,027~ 끝까지 17배치 88초 |
 | 2026-12-09 10:10 | 확인: 그룹 46,165(여러 타입 10,166), 단지 18,807/18,807, 그룹에 안 든 타입 0. 원본 그대로(`area_types` 60,931·`area_type_halves` 60,874·`trades_recent` 506,280·`user_complexes` 5 — 행 수·id 합 적용 전과 같음). 4147: 59㎡ 114630 대표·2026-09-12 14억 / 84㎡ 59587 대표·2026-10-07 15억 3,000 / 105㎡ |
+
+## 평형 그룹 — 내 단지·비교·추천 (BANB-144)
+
+`supabase/migrations/20261223000000_area_group_market.sql`. 테이블 구조·원본은 그대로, 함수 2개만 바꾼다.
+
+- `refresh_area_market_metrics`: 평형 그룹 1개당 1행. `area_market_metrics.area_type_id` = **그룹 id**(`area_groups.id`). 그룹 안 모든 타입 거래를 합쳐 현재가·전고점·방어율·12개월 유효 거래·회전율(유효 거래·이상치 규칙 그대로). 그룹 id 가 아닌 행은 갱신 끝에서 지운다.
+- `recommend_complexes`: 후보 = 그룹 1개당 1개(구간·예산 면적 = 그룹 최소 전용, 예산 가격 = 그룹 최근가). 결과 `id` = 대표 타입 id, `typeIds`·`exclusiveMax` 추가.
+- 내 단지·비교는 앱(읽을 때 그룹으로 해석)만 바뀐다. `user_complexes`·`user_area_notes`·기기 비교함 저장 id 는 옮기거나 지우지 않는다.
+
+### 배포 (QA 통과 후, 머지 직전. 08:00 시장 지표 cron·04~08시 수집 시간 피해서)
+
+1. `supabase db push`(이 마이그레이션).
+2. 바로 시장 지표 재계산 1회(그 전까지는 그룹 id 와 같은 타입의 옛 타입 지표가 쓰인다):
+   ```sql
+   set statement_timeout = '10min';
+   select public.log_ops_metric('market_metrics', null, (r ->> 'rows_written')::integer, 0, r)
+   from (select public.refresh_area_market_metrics((now() at time zone 'Asia/Seoul')::date) as r) x;
+   ```
+3. 확인: `select count(*) from area_market_metrics;` = `select count(*) from area_groups;`(≈ 46,165) · 그룹 id 아닌 행 0 · 4147 `area_type_id in (114630, 6603, 86996)` 3행(59㎡ 현재가 137,500 = 직거래 6억 5,000 빠짐).
+4. 머지(새 화면). 옛 화면은 결과 `id`·값이 그룹 기준이어도 그대로 그려진다(타입 1개 그룹은 같은 값).
+
+- 운영 사전 실행(12-09 10:24 KST, 임시 함수 + 트랜잭션 ROLLBACK, 운영 데이터 변경 없음): 재계산 110초(기존 약 142초), 46,165행 쓰기·14,766행 지움. 후보 수(조건 없음) 60,931 → 46,165, 시장 점수 있는 후보 40,105 → 29,524.
+
+### 운영 적용 기록 (BANB-144)
+
+| 일시(KST) | 내용 |
+|---|---|
+| 2026-12-09 10:44 | `20261223000000_area_group_market.sql` 적용(`supabase db push`), QA 통과 후 머지 직전 |
+| 2026-12-09 10:44 | 시장 지표 재계산 1회 85.7초(쓰기 46,165·지움 14,766, `ops_metrics` market_metrics 기록). 확인: 지표 행 46,165 = 그룹 수, 그룹 id 아닌 행 0. 4147 59㎡(114630) 현재가 137,500·12개월 유효 4 / 84㎡(6603) 152,500·8 / 105㎡(86996) 전고점 174,800 |
