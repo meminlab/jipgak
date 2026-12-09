@@ -53,6 +53,11 @@
 | DB 전체 | 압축 후 94MB, 적재 직후 135MB(이관 과정에서 생긴 빈 공간. autovacuum 이 재사용) |
 - 300MB 기준 안이라 명세 4절의 줄이는 방법은 적용하지 않는다. 보관 기간이 7년으로 고정이라 이후에도 비슷하게 유지될 것으로 본다.
 - `ops_metrics.db_size_bytes`에 호출마다 DB 용량이 남는다. 내 조건 화면 맨 아래에 최신값을 "N MB / 500MB"로 보여 주고, 350MB(70%)를 넘으면 주황 경고, 450MB(90%)를 넘으면 빨강으로 바뀐다. MB = 1,000,000바이트, 경계는 초과 기준(BANB-64 Q17)(BANB-71).
+- 로그 보존(BANB-153): `prune-ops-logs-daily` cron(매일 02:15 KST, `supabase/scripts/schedule_log_retention.sql`)이 `prune_ops_logs()`를 부른다.
+  - `cron.job_run_details`: 14일 보존.
+  - `ops_metrics`: 90일 보존. 90일 지난 행은 하루 1행(그날 `db_size_bytes` 최대)과 진행 상태 행만 남긴다. 진행 상태 행은 날짜가 아닌 run(`init`·`history`·`heating-backfill`)의 모든 행과 run 없는 완료 표시(`ratio_collect` complete)다. `ops_metrics`는 Edge Function 이 이어받기·완료 판정에 읽으므로 **손으로 지우지 않는다**(지우면 끝난 백필이 처음부터 다시 돈다).
+  - `net._http_response`: pg_net 이 6시간 지나면 스스로 지운다(`pg_net.ttl`).
+  - 결과: `select recorded_at, db_size_bytes, detail from ops_metrics where job = 'log_prune' order by id desc limit 5;`
 
 ## 반기 요약·전고점·전전고점 (BANB-71)
 
