@@ -5,8 +5,10 @@
  *   seedMoney = 가용 현금, existingAnnualDebt = 대출 목록의 DSR 연 원리금 합(만원 올림).
  *   옛 seed_money·existing_annual_debt 컬럼은 읽지 않는다(이관 후 계산에 다시 쓰이지 않게, QA G-07).
  * - 요약 카드 값(가용 현금·순자산·기존 연 원리금·최대 금액 규제/비규제)
+ * - 부부합산 소득(BANB-147): DSR 소득 = 본인 + (합산 체크 + 배우자 값 있으면) 배우자. 프로필 만드는 곳은 여기 1곳.
+ * - 계산 과정 카드(BANB-147): 순자산 → 가용 현금(①~④), 최대 금액에서의 대출·부대비용(⑤~⑦)
  */
-import type { BuyerProfile, HouseCount } from './calc/engine'
+import { stressAddPct, type BuyerProfile, type HouseCount, type LoanBinding } from './calc/engine'
 import {
   availableCash,
   existingAnnualDebt,
@@ -20,7 +22,7 @@ import {
   type Repayment,
 } from './calc/funds'
 import { basisLabel, maxAffordablePrice, REGULATED_CAPITAL, UNREGULATED_CAPITAL, type MaxPriceResult } from './calc/maxPrice'
-import type { Policy } from './calc/policy'
+import type { Policy, Region } from './calc/policy'
 import { formatManwon } from './money'
 import type { ProfileRow } from './profileForm'
 
@@ -94,10 +96,41 @@ const DEFAULT_CONDITIONS: Omit<BuyerProfile, 'seedMoney' | 'existingAnnualDebt'>
   movingCost: 0,
 }
 
+/** DSR 소득 내역(만원). spouse = 합산에 실제로 넣은 배우자 소득(체크 끔·미입력이면 null) */
+export interface HouseholdIncome {
+  /** 본인 + 배우자(합산할 때). 둘 다 없으면 null(DSR 계산 불가) */
+  total: number | null
+  self: number | null
+  spouse: number | null
+}
+
+/**
+ * 부부합산 소득(BANB-147 명세 1절, QA I-01~08).
+ * - 배우자는 합산 체크가 켜져 있고 값이 있을 때만 더한다.
+ * - 본인이 비어도 배우자만으로 계산(BANB-146 Q3, I-07).
+ * - 둘 다 없으면 null. 0 + 0 = 0 은 엔진이 계산 불가로 본다(I-06).
+ */
+export function householdIncome(row: Pick<ProfileRow, 'annual_income' | 'spouse_income' | 'include_spouse_income'> | null): HouseholdIncome {
+  if (!row) return { total: null, self: null, spouse: null }
+  const self = row.annual_income
+  // 옛 행 방어: 컬럼이 아직 없으면(undefined) 미입력으로 본다
+  const spouse = row.include_spouse_income !== false && row.spouse_income != null ? row.spouse_income : null
+  const total = self === null && spouse === null ? null : (self ?? 0) + (spouse ?? 0)
+  return { total, self, spouse }
+}
+
+/**
+ * 옛 사용자 1회 안내(BANB-147, QA I-15·I-16): 본인 소득은 있는데 배우자 칸이 비어 있는 행.
+ * 예전에는 한 칸에 부부 합산을 넣었을 수 있다. 자동으로 나누지 않는다. 닫은 기록은 기기에 저장(prefs).
+ */
+export function needsIncomeSplitNotice(row: Pick<ProfileRow, 'annual_income' | 'spouse_income'> | null): boolean {
+  return row !== null && row.annual_income !== null && row.spouse_income == null
+}
+
 function conditionsFromRow(row: ProfileRow | null): Omit<BuyerProfile, 'seedMoney' | 'existingAnnualDebt'> {
   if (!row) return DEFAULT_CONDITIONS
   return {
-    annualIncome: row.annual_income,
+    annualIncome: householdIncome(row).total,
     houseCount: Math.min(Math.max(row.house_count, 0), 2) as HouseCount,
     isFirstTimeBuyer: row.is_first_time_buyer,
     interestRatePct: row.interest_rate === null ? null : Number(row.interest_rate),
@@ -210,4 +243,83 @@ export function budgetLine(s: FundsSummary | null): string | null {
   if (s === null || !s.hasAssets) return null
   if (s.cash === 0) return '가용 현금 없음'
   return `규제 ${maxPriceView(s.regulated).amount} · 비규제 ${maxPriceView(s.unregulated).amount}`
+}
+
+// ---------------------------------------------------------------------------
+// 계산 과정 카드(BANB-147 명세 2절, QA tc-my-funds-v2 P)
+// ---------------------------------------------------------------------------
+
+/** ①~④ 순자산 → 가용 현금. 금액은 만원, ②·③ 은 양수(화면에서 −/+ 를 붙임) */
+export interface CashSteps {
+  /** ① 순자산 = 모든 자산 − 모든 대출 잔액(마통은 사용액) */
+  netWorth: number
+  /** ② 매수에 안 쓰는 자산("매수에 사용" 해제) 합. 0 이면 줄 숨김 */
+  unusedAssets: number
+  /** ③ 매수 뒤에도 계속 갚는 대출("매수 전 상환" 아님) 잔액 합. 0 이면 줄 숨김 */
+  keptLoans: number
+  /** ① − ② + ③ (0 맞춤 전) */
+  cashBeforeClamp: number
+  /** ④ 가용 현금(0 미만이면 0) = availableCash */
+  cash: number
+  clamped: boolean
+}
+
+export function cashSteps(data: FundsData): CashSteps {
+  const assets = data.assets.map(assetFromRow)
+  const loans = data.loans.map(loanFromRow)
+  let unusedAssets = 0
+  for (const a of assets) if (!a.useForPurchase) unusedAssets += a.amount
+  let keptLoans = 0
+  for (const l of loans) if (!l.repayBeforePurchase) keptLoans += l.balance
+  const nw = netWorth(assets, loans)
+  const { cash, clamped } = availableCash(assets, loans)
+  return { netWorth: nw, unusedAssets, keptLoans, cashBeforeClamp: nw - unusedAssets + keptLoans, cash, clamped }
+}
+
+/** ⑤~⑦ 최대 금액에서의 대출·부대비용. 금액은 만원(부대비용만 원) */
+export interface LoanSteps {
+  ltv: number
+  /** 가격 구간 한도. 그 지역에 없으면 null */
+  cap: number | null
+  /** DSR 기준액. 계산 불가면 null */
+  dsr: number | null
+  /** 적용 대출 = min(LTV, 한도, DSR) */
+  available: number
+  binding: LoanBinding
+  /** basisLabel 그대로 */
+  basis: string
+  /** 그 지역 스트레스 가산 금리(%) = 스트레스 금리 × 반영 비율 */
+  stressPct: number
+  /** 부대비용 합(원) */
+  costsWon: number
+  /** ⑦ 최대 금액(만원, 100만원 내림) */
+  price: number
+  capped: boolean
+}
+
+/** 최대 금액이 없으면(가용 현금 0 · 살 수 있는 금액 없음) null → 화면에 "—" */
+export function loanSteps(policy: Policy, region: Region, max: MaxPriceResult | null): LoanSteps | null {
+  if (max === null || max.price === 0 || max.need === null) return null
+  const { loan, costs } = max.need
+  return {
+    ltv: loan.ltv,
+    cap: loan.cap,
+    dsr: loan.dsr,
+    available: loan.available,
+    binding: loan.binding,
+    basis: basisLabel(max.need),
+    stressPct: stressAddPct(policy, region),
+    costsWon: costs.total,
+    price: max.price,
+    capped: max.capped,
+  }
+}
+
+/** DSR 줄 옆 소득 내역: "10,000(본인 6,000 + 배우자 4,000)". 금액 쉼표는 만원 정수 그대로 */
+export function incomeDetailText(income: HouseholdIncome): string {
+  if (income.total === null || income.total <= 0) return '소득 없음(DSR 계산 불가)'
+  const parts: string[] = []
+  if (income.self !== null) parts.push(`본인 ${formatManwon(income.self)}`)
+  if (income.spouse !== null) parts.push(`배우자 ${formatManwon(income.spouse)}`)
+  return `소득 ${formatManwon(income.total)}(${parts.join(' + ')})`
 }

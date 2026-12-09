@@ -618,6 +618,22 @@ table.tr tr.cancel s { text-decoration: line-through; }
 .kv-list .kv dd { font-weight: 700; color: var(--ink-900); }
 .kv-list .kv.dim dd, .kv-list .kv.dim dt { color: var(--ink-500); font-weight: 500; }
 .kv-list .kv .caption { font-size: 12px; margin-left: 2px; }
+/* 계산 과정 카드(BANB-147) */
+.calc-steps { display: flex; flex-direction: column; gap: 8px; }
+.calc-steps .kv.total { border-top: 1px solid var(--ink-100); padding-top: 6px; }
+.calc-steps .kv.total dt { font-weight: 700; color: var(--ink-900); }
+.calc-steps .kv.total dd { font-size: 16px; font-weight: 800; }
+.calc-steps .kv.head dt { font-weight: 600; }
+.calc-steps .kv.sub { padding-left: 12px; font-size: 13px; color: var(--ink-500); }
+.calc-steps .kv.sub dd { font-weight: 500; color: var(--ink-500); }
+.calc-steps .kv.bind dt, .calc-steps .kv.bind dd { color: var(--brand-700); font-weight: 700; }
+.calc-steps .kv.bind dt::after { content: '적용'; margin-left: 6px; font-size: 11px; padding: 1px 6px; border-radius: 999px; background: var(--brand-50); }
+.calc-steps .kv.bind-total dd { color: var(--brand-700); }
+.calc-steps .kv.bind-total .caption { color: var(--brand-700); font-weight: 600; }
+.calc-note { font-size: 12px; line-height: 1.5; }
+.notice-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; line-height: 1.5; padding: 4px 4px 4px 10px; border-radius: var(--r-sm); background: var(--warn-50); color: var(--warn); }
+.notice-line .linkbtn { flex: none; min-height: 44px; padding: 0 8px; }
+.funds-aside { display: flex; flex-direction: column; gap: var(--s3); }
 .funds-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .funds-head h2 { font-size: 15px; font-weight: 700; }
 .funds-head h2 .caption { font-size: 12px; margin-left: 4px; }
@@ -655,7 +671,7 @@ table.tr tr.cancel s { text-decoration: line-through; }
   .shell.wide .tabbar { max-width: 960px; }
   .funds-screen { max-width: 960px; }
   .funds-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: var(--s4); align-items: start; }
-  .funds-aside { grid-column: 2; grid-row: 1; position: sticky; top: var(--s4); }
+  .funds-aside { grid-column: 2; grid-row: 1; position: sticky; top: var(--s4); max-height: calc(100vh - 2 * var(--s4)); overflow-y: auto; }
   .funds-main { grid-column: 1; grid-row: 1; }
   .modal.center-md { align-items: center; }
   .modal.center-md .modal-sheet { max-width: 480px; border-radius: var(--r-lg); }

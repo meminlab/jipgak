@@ -136,6 +136,13 @@ export function dsrPrincipal(
   return Math.floor(principalWon / MAN)
 }
 
+/** DSR 금리에 더하는 스트레스 가산(%) = 스트레스 금리 × 반영 비율. 계산 과정 카드(BANB-147)도 이 값을 보여 준다. */
+export function stressAddPct(policy: Policy, region: Region): number {
+  const stressPct = num(requireRule(policy, 'dsr.stress_rate', region), 'rate_pct', 'dsr.stress_rate')
+  const stressRatioPct = num(requireRule(policy, 'dsr.stress_ratio', region), 'ratio_pct', 'dsr.stress_ratio')
+  return (stressPct * stressRatioPct) / 100
+}
+
 export function computeLoan(policy: Policy, profile: BuyerProfile, region: Region, price: number): LoanResult {
   assertPrice(price)
   const notices: NoticeCode[] = []
@@ -158,10 +165,8 @@ export function computeLoan(policy: Policy, profile: BuyerProfile, region: Regio
   // DSR
   const limit = requireRule(policy, 'dsr.limit', region)
   const dsrLimitBp = pctToBp(num(limit, profile.lenderType === 'bank' ? 'bank_pct' : 'non_bank_pct', 'dsr.limit'))
-  const stressPct = num(requireRule(policy, 'dsr.stress_rate', region), 'rate_pct', 'dsr.stress_rate')
-  const stressRatioPct = num(requireRule(policy, 'dsr.stress_ratio', region), 'ratio_pct', 'dsr.stress_ratio')
   const baseRatePct = profile.interestRatePct ?? defaultRate(policy)
-  const dsrRatePct = baseRatePct + (stressPct * stressRatioPct) / 100
+  const dsrRatePct = baseRatePct + stressAddPct(policy, region)
   const dsr = dsrPrincipal(profile.annualIncome, profile.existingAnnualDebt, dsrLimitBp, dsrRatePct, profile.loanTermYears)
   notices.push(dsr === null ? 'dsrUnavailable' : 'stressRateType')
 

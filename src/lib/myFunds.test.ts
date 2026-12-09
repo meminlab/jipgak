@@ -11,6 +11,8 @@ const policy = fundsPolicy()
 const PROFILE: ProfileRow = {
   seed_money: null,
   annual_income: 10000,
+  spouse_income: null,
+  include_spouse_income: true,
   existing_annual_debt: 0,
   house_count: 0,
   is_first_time_buyer: false,

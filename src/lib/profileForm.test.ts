@@ -6,6 +6,7 @@ import {
   formFromRow,
   parseManwon,
   setHouseCount,
+  setSpouseIncome,
   validateForm,
   type ProfileRow,
 } from './profileForm'
@@ -13,6 +14,8 @@ import {
 const ROW: ProfileRow = {
   seed_money: 50000,
   annual_income: 9000,
+  spouse_income: 4000,
+  include_spouse_income: false,
   existing_annual_debt: 0,
   house_count: 0,
   is_first_time_buyer: true,
@@ -92,6 +95,8 @@ describe('검증', () => {
       ok: true,
       values: {
         annual_income: null,
+        spouse_income: null,
+        include_spouse_income: true,
         house_count: 0,
         is_first_time_buyer: false,
         interest_rate: null,
@@ -136,5 +141,36 @@ describe('행 ↔ 폼 ↔ 엔진', () => {
   })
   it('행이 없으면 빈 폼(만기 30년·은행 기본)', () => {
     expect(formFromRow(null)).toEqual(EMPTY_FORM)
+  })
+})
+
+describe('부부합산 소득 폼 (BANB-147, QA I-12·I-14·I-18)', () => {
+  it('배우자 칸에 처음 값을 넣으면 합산 체크가 켜진 채로', () => {
+    const f = setSpouseIncome({ ...EMPTY_FORM, includeSpouseIncome: false }, '4000')
+    expect(f.spouseIncome).toBe('4,000')
+    expect(f.includeSpouseIncome).toBe(true)
+  })
+  it('값이 있는 동안 끈 체크는 고쳐 써도 유지', () => {
+    const f = setSpouseIncome({ ...EMPTY_FORM, spouseIncome: '4,000', includeSpouseIncome: false }, '45000')
+    expect(f.includeSpouseIncome).toBe(false)
+  })
+  it('배우자 칸을 비우고 저장하면 null + 체크 기본값(true)', () => {
+    const r = validateForm({ ...EMPTY_FORM, annualIncome: '6,000', spouseIncome: '', includeSpouseIncome: false })
+    expect(r.ok && [r.values.annual_income, r.values.spouse_income, r.values.include_spouse_income]).toEqual([6000, null, true])
+  })
+  it('배우자 값·체크 끔 저장 → 다시 불러와도 같음(I-18)', () => {
+    const r = validateForm({ ...EMPTY_FORM, annualIncome: '6,000', spouseIncome: '4,000', includeSpouseIncome: false })
+    expect(r.ok && [r.values.spouse_income, r.values.include_spouse_income]).toEqual([4000, false])
+    const f = formFromRow({ ...ROW, spouse_income: 4000, include_spouse_income: false })
+    expect([f.spouseIncome, f.includeSpouseIncome]).toEqual(['4,000', false])
+  })
+  it('배우자 0 허용, 정수가 아니면 배우자 칸에 문구(I-10)', () => {
+    expect(validateForm({ ...EMPTY_FORM, spouseIncome: '0' }).ok).toBe(true)
+    const r = validateForm({ ...EMPTY_FORM, spouseIncome: '1.5' })
+    expect(!r.ok && r.errors).toEqual({ spouseIncome: '만원 단위 0 이상 정수로 입력해 주세요' })
+  })
+  it('옛 행(배우자 null)은 빈 칸 + 체크 켬', () => {
+    const f = formFromRow({ ...ROW, spouse_income: null, include_spouse_income: false })
+    expect([f.spouseIncome, f.includeSpouseIncome]).toEqual(['', true])
   })
 })

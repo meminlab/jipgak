@@ -96,7 +96,7 @@ export class AuthFailure extends RepoError {
 // ---------------------------------------------------------------------------
 
 const PROFILE_COLUMNS =
-  'seed_money, annual_income, existing_annual_debt, house_count, is_first_time_buyer, interest_rate, loan_term_years, repayment_type, include_moving_cost, moving_cost, lender_type, updated_at'
+  'seed_money, annual_income, spouse_income, include_spouse_income, existing_annual_debt, house_count, is_first_time_buyer, interest_rate, loan_term_years, repayment_type, include_moving_cost, moving_cost, lender_type, updated_at'
 
 export async function fetchProfile(): Promise<ProfileRow | null> {
   const { data, error } = await db().from('user_profile').select(PROFILE_COLUMNS).maybeSingle()
