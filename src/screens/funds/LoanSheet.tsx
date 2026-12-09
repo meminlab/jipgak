@@ -2,6 +2,8 @@
  * 대출 추가·수정 시트(BANB-84 S3, BANB-87 A안 A-2 + BANB-90 보완 5·6).
  * 종류 칩 5개를 고르면 칸이 바뀐다: 마이너스통장 = 사용액 + 약정 한도, 전세대출 = "1주택·수도권·규제지역" 토글.
  * 월 상환액은 자동 계산하고, 고치면 "직접 입력" 배지 + "자동값으로 되돌리기"(직접 입력 값은 잔액·금리·기간을 바꿔도 유지).
+ * 보유 주택(BANB-148): 보유 주택이 있으면 "담보로 잡힌 보유 주택" 칩. 팔 집에 연결하면 "매수 전 상환"은 숨기고
+ *   (매도 대금으로 갚음) DSR 반영액은 매도 대금 받는 때에 따라 0 / 반영으로 미리 보여 준다.
  */
 import { useId, useMemo, useState } from 'react'
 import { MoneyField, Segmented, Toggle } from '../../components/ui'
@@ -19,7 +21,7 @@ import {
 } from '../../lib/calc/funds'
 import { loanFormFromRow, NEW_LOAN, previewAutoMonthlyWon, validateLoan, type LoanErrors, type LoanForm } from '../../lib/fundsForm'
 import { formatManwon } from '../../lib/money'
-import { loanFromRow, type LoanRow } from '../../lib/myFunds'
+import { loanFromRow, type AssetRow, type LoanRow } from '../../lib/myFunds'
 import { formatMoneyInput, formatRateInput } from '../../lib/profileForm'
 import { deleteLoan, fundsErrorText, saveLoan } from '../../lib/repo'
 import FundsSheet, { KindChips, type SheetSave } from './FundsSheet'
@@ -31,6 +33,10 @@ const ceilManwon = (won: number) => Math.ceil(won / 10000)
 
 interface Props {
   row: LoanRow | null
+  /** 보유 주택 자산(연결 선택지). 없으면 연결 칸을 숨긴다 */
+  homes: AssetRow[]
+  /** 새 대출을 이 보유 주택에 연결한 채로 연다(보유 주택 시트의 "이 집 대출 새로 추가") */
+  presetAssetId?: number | null
   /** dsr.existing_loan 설정값(못 읽었으면 null → DSR 반영액 미리보기만 숨김) */
   rule: ExistingLoanRule | null
   onSaved: (row: LoanRow) => void
@@ -38,11 +44,19 @@ interface Props {
   onClose: () => void
 }
 
-export default function LoanSheet({ row, rule, onSaved, onDeleted, onClose }: Props) {
+function homeLabel(h: AssetRow): string {
+  const plan = h.home_plan === 'keep' ? '계속 보유' : h.sale_before_closing === false ? '먼저 사고 팔 집' : '팔 집'
+  return `${plan} ${formatManwon(h.amount)}`
+}
+
+export default function LoanSheet({ row, homes, presetAssetId = null, rule, onSaved, onDeleted, onClose }: Props) {
   const rateId = useId()
   const monthsId = useId()
   const monthlyId = useId()
-  const [form, setForm] = useState<LoanForm>(() => (row ? loanFormFromRow(row) : NEW_LOAN))
+  const [form, setForm] = useState<LoanForm>(() => (row ? loanFormFromRow(row) : { ...NEW_LOAN, assetId: presetAssetId }))
+  const linkedHome = homes.find((h) => h.id === form.assetId) ?? null
+  /** 팔 집에 연결: 잔금 전 매도 = DSR 0, 먼저 사고 = DSR 반영(매수 전 상환과 관계없음) */
+  const sellLink = linkedHome && linkedHome.home_plan === 'sell' ? (linkedHome.sale_before_closing === false ? 'later' : 'now') : null
   const [errors, setErrors] = useState<LoanErrors>({})
   const [save, setSave] = useState<SheetSave>({ state: 'idle' })
 
@@ -66,8 +80,10 @@ export default function LoanSheet({ row, rule, onSaved, onDeleted, onClose }: Pr
     if (!rule) return null
     const r = validateLoan(form)
     if (!r.ok) return null
-    return ceilManwon(loanAnnualDsrWon(rule, loanFromRow({ id: 0, ...r.values })))
-  }, [form, rule])
+    const l = loanFromRow({ id: 0, ...r.values })
+    if (sellLink) l.repayBeforePurchase = sellLink === 'now'
+    return ceilManwon(loanAnnualDsrWon(rule, l))
+  }, [form, rule, sellLink])
 
   const submit = async () => {
     const r = validateLoan(form)
@@ -209,12 +225,28 @@ export default function LoanSheet({ row, rule, onSaved, onDeleted, onClose }: Pr
         <p className="warnline">실제 반영액은 금융기관마다 달라요. 월 원리금을 직접 넣어 주세요</p>
       )}
 
-      <Toggle
-        label="매수 전 상환"
-        caption="켜면 가용 현금에서 빼고 DSR에선 제외해요"
-        checked={form.repayBeforePurchase}
-        onChange={(repayBeforePurchase) => update({ repayBeforePurchase })}
-      />
+      {homes.length > 0 && (
+        <KindChips<string>
+          label="담보로 잡힌 보유 주택"
+          options={[{ value: '', label: '없음' }, ...homes.map((h) => ({ value: String(h.id), label: homeLabel(h) }))]}
+          value={form.assetId === null ? '' : String(form.assetId)}
+          onChange={(v) => update({ assetId: v === '' ? null : Number(v) })}
+        />
+      )}
+      {sellLink ? (
+        <p className="help">
+          {sellLink === 'now'
+            ? '팔 집 대출이라 매도 대금으로 갚아요. 가용 현금은 매도 순수령액에서 계산하고 DSR에선 빼요'
+            : '먼저 사고 나중에 파는 집 대출이라 잔금 때 남아 있어요. DSR에 넣고, 가용 현금에선 빼지 않아요'}
+        </p>
+      ) : (
+        <Toggle
+          label="매수 전 상환"
+          caption="켜면 가용 현금에서 빼고 DSR에선 제외해요"
+          checked={form.repayBeforePurchase}
+          onChange={(repayBeforePurchase) => update({ repayBeforePurchase })}
+        />
+      )}
       {form.kind === 'jeonse' && (
         <Toggle
           label="1주택 보유 중 수도권·규제지역 전세대출"
@@ -231,7 +263,9 @@ export default function LoanSheet({ row, rule, onSaved, onDeleted, onClose }: Pr
           <span>
             DSR 반영 연 <b>{dsrPreview === 0 ? '0원' : formatManwon(dsrPreview)}</b>
             <br />
-            {dsrMethodText(rule, { ...form, remainingMonths: Number(form.months) || 0 })}
+            {sellLink === 'now'
+              ? '팔 집 대출이라 DSR에 넣지 않아요'
+              : dsrMethodText(rule, { ...form, repayBeforePurchase: sellLink === 'later' ? false : form.repayBeforePurchase, remainingMonths: Number(form.months) || 0 })}
           </span>
         </p>
       )}

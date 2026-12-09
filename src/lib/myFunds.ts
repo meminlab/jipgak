@@ -7,16 +7,25 @@
  * - 요약 카드 값(가용 현금·순자산·기존 연 원리금·최대 금액 규제/비규제)
  * - 부부합산 소득(BANB-147): DSR 소득 = 본인 + (합산 체크 + 배우자 값 있으면) 배우자. 프로필 만드는 곳은 여기 1곳.
  * - 계산 과정 카드(BANB-147): 순자산 → 가용 현금(①~④), 최대 금액에서의 대출·부대비용(⑤~⑦)
+ * - 보유 주택(BANB-148): 매도 순수령액·연결 대출(DSR)·주택 수 판정을 여기서 프로필에 넣는다(지도·상세·추천 공통).
  */
 import { stressAddPct, type BuyerProfile, type HouseCount, type LoanBinding } from './calc/engine'
 import {
   availableCash,
+  dsrLoans,
   existingAnnualDebt,
   existingLoanRule,
+  homeSales,
+  houseStateFromHomes,
+  loanLink,
   needsLoanRule,
+  needsSalePolicy,
   netWorth,
   type Asset,
   type AssetKind,
+  type HomePlan,
+  type HomeSale,
+  type HouseState,
   type Loan,
   type LoanKind,
   type Repayment,
@@ -31,6 +40,10 @@ export interface AssetRow {
   kind: string
   amount: number
   use_for_purchase: boolean
+  /** home 전용(BANB-148). 옛 행·다른 종류는 null/기본값 */
+  home_plan?: string | null
+  sell_extra_cost?: number
+  sale_before_closing?: boolean
 }
 
 export interface LoanRow {
@@ -44,6 +57,8 @@ export interface LoanRow {
   monthly_payment_won: number | null
   repay_before_purchase: boolean
   jeonse_regulated: boolean
+  /** 연결한 보유 주택(user_assets.id, BANB-148) */
+  asset_id?: number | null
 }
 
 export type AssetValues = Omit<AssetRow, 'id'>
@@ -56,15 +71,26 @@ export interface FundsData {
   loans: LoanRow[]
 }
 
-const ASSET_KINDS: readonly AssetKind[] = ['cash', 'investment', 'jeonse_deposit', 'other']
+const ASSET_KINDS: readonly AssetKind[] = ['cash', 'investment', 'jeonse_deposit', 'other', 'home']
 const LOAN_KINDS: readonly LoanKind[] = ['mortgage', 'credit', 'overdraft', 'jeonse', 'other']
 const REPAYMENTS: readonly Repayment[] = ['annuity', 'equal_principal', 'bullet']
 
 export function assetFromRow(r: AssetRow): Asset {
+  const kind = (ASSET_KINDS as readonly string[]).includes(r.kind) ? (r.kind as AssetKind) : 'other'
   return {
-    kind: (ASSET_KINDS as readonly string[]).includes(r.kind) ? (r.kind as AssetKind) : 'other',
+    id: r.id,
+    kind,
     amount: r.amount,
     useForPurchase: r.use_for_purchase,
+    home:
+      kind === 'home'
+        ? {
+            // 값이 깨졌으면 계속 보유(가용 현금에 넣지 않는 쪽)
+            plan: r.home_plan === 'sell' ? 'sell' : ('keep' as HomePlan),
+            sellExtraCost: r.sell_extra_cost ?? 0,
+            saleBeforeClosing: r.sale_before_closing !== false,
+          }
+        : null,
   }
 }
 
@@ -81,6 +107,7 @@ export function loanFromRow(r: LoanRow): Loan {
     monthlyOverrideWon: r.monthly_payment_won === null ? null : Number(r.monthly_payment_won),
     repayBeforePurchase: r.repay_before_purchase,
     jeonseRegulated: kind === 'jeonse' && r.jeonse_regulated,
+    assetId: r.asset_id ?? null,
   }
 }
 
@@ -141,21 +168,35 @@ function conditionsFromRow(row: ProfileRow | null): Omit<BuyerProfile, 'seedMone
   }
 }
 
+/** 보유 주택으로 정한 주택 수. 보유 주택이 없으면 null → 내 조건의 수동 값(H-25·H-51) */
+export function houseStateOf(data: Pick<FundsData, 'assets'>): HouseState | null {
+  return houseStateFromHomes(data.assets.map(assetFromRow))
+}
+
+/** 계산에 정책값이 필요한지: DSR 에 넣을 대출(dsr.existing_loan) 또는 잔금 전에 파는 주택(fee.brokerage) */
+function needsPolicy(assets: readonly Asset[], loans: readonly Loan[]): boolean {
+  return needsLoanRule(dsrLoans(assets, loans)) || needsSalePolicy(assets)
+}
+
 /**
  * 엔진 입력. 자산이 0건이면 seedMoney = null("자산을 입력하세요").
  * DSR 에 반영할 대출이 있으면 policy(dsr.existing_loan)가 필요하다 — 없으면 PolicyError.
+ * 보유 주택(BANB-148): 팔 집 연결 대출은 DSR 규칙이 바뀌고(dsrLoans), 주택 수는 보유 주택에서 정한다(수동 값보다 우선).
  */
 export function buyerProfileFromFunds(data: FundsData, policy: Policy | null): BuyerProfile {
   const assets = data.assets.map(assetFromRow)
   const loans = data.loans.map(loanFromRow)
+  const forDsr = dsrLoans(assets, loans)
   let debt = 0
-  if (needsLoanRule(loans)) {
+  if (needsLoanRule(forDsr)) {
     if (!policy) throw new RangeError('기존 대출 환산 설정값을 불러오지 못했어요')
-    debt = existingAnnualDebt(existingLoanRule(policy), loans)
+    debt = existingAnnualDebt(existingLoanRule(policy), forDsr)
   }
+  const house = houseStateFromHomes(assets)
   return {
     ...conditionsFromRow(data.profile),
-    seedMoney: assets.length === 0 ? null : availableCash(assets, loans).cash,
+    ...(house ?? {}),
+    seedMoney: assets.length === 0 ? null : availableCash(assets, loans, policy).cash,
     existingAnnualDebt: debt,
   }
 }
@@ -171,7 +212,7 @@ export function buyerProfileOf(
   if (data === undefined) return undefined
   if (data === null) return null
   const loans = data.loans.map(loanFromRow)
-  if (needsLoanRule(loans) && !policy) return policy === undefined ? undefined : null
+  if (needsPolicy(data.assets.map(assetFromRow), loans) && !policy) return policy === undefined ? undefined : null
   try {
     return buyerProfileFromFunds(data, policy ?? null)
   } catch {
@@ -197,7 +238,7 @@ export function fundsSummary(data: FundsData, policy: Policy): FundsSummary {
   const assets = data.assets.map(assetFromRow)
   const loans = data.loans.map(loanFromRow)
   const profile = buyerProfileFromFunds(data, policy)
-  const { cash, clamped } = availableCash(assets, loans)
+  const { cash, clamped } = availableCash(assets, loans, policy)
   const canSearch = assets.length > 0 && cash > 0
   return {
     hasAssets: assets.length > 0,
@@ -249,31 +290,83 @@ export function budgetLine(s: FundsSummary | null): string | null {
 // 계산 과정 카드(BANB-147 명세 2절, QA tc-my-funds-v2 P)
 // ---------------------------------------------------------------------------
 
-/** ①~④ 순자산 → 가용 현금. 금액은 만원, ②·③ 은 양수(화면에서 −/+ 를 붙임) */
+/**
+ * ①~④ 순자산 → 가용 현금. 금액은 만원, ②·③ 은 양수(화면에서 −/+ 를 붙임).
+ * 보유 주택(BANB-148, QA Q5 A안): 모든 보유 주택 시세는 ②, 팔 집에 연결된 대출은 ③(되돌림)에 넣고,
+ * 잔금 전에 파는 주택은 순수령액 줄을 더한다 → 보이는 줄의 합 = ④(clamp 전).
+ * 먼저 사고 나중에 파는 주택의 순수령액은 회색 줄(laterNet)로만 보이고 합에 넣지 않는다.
+ */
 export interface CashSteps {
   /** ① 순자산 = 모든 자산 − 모든 대출 잔액(마통은 사용액) */
   netWorth: number
-  /** ② 매수에 안 쓰는 자산("매수에 사용" 해제) 합. 0 이면 줄 숨김 */
+  /** ② 매수에 안 쓰는 자산("매수에 사용" 해제 + 보유 주택 시세) 합. 0 이면 줄 숨김 */
   unusedAssets: number
-  /** ③ 매수 뒤에도 계속 갚는 대출("매수 전 상환" 아님) 잔액 합. 0 이면 줄 숨김 */
+  /** ②에 든 보유 주택 시세 합(줄 이름 보조) */
+  homeValue: number
+  /** ③ 가용 현금에서 빼지 않는 대출(매수 전 상환 아님 + 팔 집 연결 대출) 잔액 합. 0 이면 줄 숨김 */
   keptLoans: number
-  /** ① − ② + ③ (0 맞춤 전) */
+  /** 잔금 전에 파는 주택마다 매도 순수령액 줄(+, 음수면 −) */
+  sales: HomeSale[]
+  /** 먼저 사고 나중에 파는 주택 순수령액 합(회색 줄, 합에 안 들어감). 없으면 null. 음수도 그대로(Q7) */
+  laterNet: number | null
+  /** 팔고 갈아타기 주택이 1채 이상(6개월 처분 약정 공통 안내, H-79) */
+  hasSell: boolean
+  /** ① − ② + ③ + Σ순수령액 (0 맞춤 전) */
   cashBeforeClamp: number
   /** ④ 가용 현금(0 미만이면 0) = availableCash */
   cash: number
   clamped: boolean
 }
 
-export function cashSteps(data: FundsData): CashSteps {
+export function cashSteps(data: FundsData, policy: Policy | null = null): CashSteps {
   const assets = data.assets.map(assetFromRow)
   const loans = data.loans.map(loanFromRow)
   let unusedAssets = 0
-  for (const a of assets) if (!a.useForPurchase) unusedAssets += a.amount
+  let homeValue = 0
+  for (const a of assets) {
+    if (a.kind === 'home') homeValue += a.amount
+    else if (!a.useForPurchase) unusedAssets += a.amount
+  }
+  unusedAssets += homeValue
   let keptLoans = 0
-  for (const l of loans) if (!l.repayBeforePurchase) keptLoans += l.balance
+  for (const l of loans) {
+    const link = loanLink(assets, l)
+    if (!l.repayBeforePurchase || link === 'sellNow' || link === 'sellLater') keptLoans += l.balance
+  }
+  const all = assets.some((a) => a.kind === 'home' && a.home?.plan === 'sell')
+    ? (() => {
+        if (!policy) throw new RangeError('매도 중개보수 설정값을 불러오지 못했어요')
+        return homeSales(policy, assets, loans)
+      })()
+    : []
+  const sales = all.filter((x) => x.saleBeforeClosing)
+  const later = all.filter((x) => !x.saleBeforeClosing)
   const nw = netWorth(assets, loans)
-  const { cash, clamped } = availableCash(assets, loans)
-  return { netWorth: nw, unusedAssets, keptLoans, cashBeforeClamp: nw - unusedAssets + keptLoans, cash, clamped }
+  const { cash, clamped } = availableCash(assets, loans, policy)
+  let salesNet = 0
+  for (const x of sales) salesNet += x.net
+  return {
+    netWorth: nw,
+    unusedAssets,
+    homeValue,
+    keptLoans,
+    sales,
+    laterNet: later.length === 0 ? null : later.reduce((t, x) => t + x.net, 0),
+    hasSell: all.length > 0,
+    cashBeforeClamp: nw - unusedAssets + keptLoans + salesNet,
+    cash,
+    clamped,
+  }
+}
+
+/** 순수령액 줄 세부: "시세 10억 − 대출 4억 − 중개보수 500만 − 기타 0원" */
+export function saleDetailText(x: HomeSale): string {
+  return `시세 ${formatManwon(x.price)} − 대출 ${formatManwon(x.loans)} − 중개보수 ${formatManwon(x.brokerage)} − 기타 ${formatManwon(x.extra)}`
+}
+
+/** 기타 자산이 있으면 "보유 주택으로 바꾸세요" 1회 안내(H-53). 닫은 기록은 기기 저장(prefs) */
+export function needsOtherAssetNotice(data: Pick<FundsData, 'assets'>): boolean {
+  return data.assets.some((a) => a.kind === 'other')
 }
 
 /** ⑤~⑦ 최대 금액에서의 대출·부대비용. 금액은 만원(부대비용만 원) */

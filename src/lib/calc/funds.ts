@@ -9,13 +9,16 @@
  *   * 금리는 소수 둘째 자리까지라 bp(1/100 %) 정수로 바꿔 이자 = 잔액(만원) × bp 원으로 정수 연산한다
  *     (3,000만 × 5.5% 같은 값이 부동소수 오차로 765 → 766 이 되지 않게).
  */
+import { brokerageWon, type HouseCount } from './engine'
 import { num, pctToBp, requireRule, type Policy } from './policy'
 
 const MAN = 10000
 /** 정책값은 지역과 무관(all) */
 const ANY_REGION = { isCapital: false, isRegulated: false }
 
-export type AssetKind = 'cash' | 'investment' | 'jeonse_deposit' | 'other'
+export type AssetKind = 'cash' | 'investment' | 'jeonse_deposit' | 'other' | 'home'
+/** 보유 주택 계획(BANB-148): sell 팔고 갈아타기(처분조건부) / keep 계속 보유(추가 구입) */
+export type HomePlan = 'sell' | 'keep'
 export type LoanKind = 'mortgage' | 'credit' | 'overdraft' | 'jeonse' | 'other'
 export type Repayment = 'annuity' | 'equal_principal' | 'bullet'
 
@@ -24,6 +27,11 @@ export const ASSET_KIND_LABEL: Record<AssetKind, string> = {
   investment: '투자자산',
   jeonse_deposit: '돌려받을 전세보증금',
   other: '기타',
+  home: '보유 주택',
+}
+export const HOME_PLAN_LABEL: Record<HomePlan, string> = {
+  sell: '팔고 갈아타기 (처분조건부)',
+  keep: '계속 보유 (추가 구입)',
 }
 export const LOAN_KIND_LABEL: Record<LoanKind, string> = {
   mortgage: '주담대',
@@ -41,12 +49,25 @@ export const REPAYMENT_LABEL: Record<Repayment, string> = {
 /** 자산·대출 각각 최대 건수(DB 트리거와 같음) */
 export const FUNDS_MAX_ITEMS = 20
 
+/** 보유 주택 전용 값(BANB-148). 금액은 만원 */
+export interface HomeInfo {
+  plan: HomePlan
+  /** 기타 매도 비용(양도세 등 직접 입력) */
+  sellExtraCost: number
+  /** 매도 대금 받는 때: true = 잔금 전에 판다 / false = 먼저 사고 6개월 안에 판다 */
+  saleBeforeClosing: boolean
+}
+
 export interface Asset {
+  /** DB id. 보유 주택과 대출 연결(Loan.assetId)에 쓴다 */
+  id?: number
   kind: AssetKind
-  /** 만원 */
+  /** 만원. 보유 주택은 시세 */
   amount: number
-  /** "매수에 사용" */
+  /** "매수에 사용". 보유 주택은 쓰지 않는다(계획으로 대신) */
   useForPurchase: boolean
+  /** kind = home 일 때만 */
+  home?: HomeInfo | null
 }
 
 export interface Loan {
@@ -65,6 +86,8 @@ export interface Loan {
   repayBeforePurchase: boolean
   /** 전세대출만: "1주택 보유 중 수도권·규제지역 전세대출" */
   jeonseRegulated: boolean
+  /** 이 대출이 담보로 잡힌 보유 주택(Asset.id). 없으면 null(BANB-148) */
+  assetId?: number | null
 }
 
 /** policy_rules dsr.existing_loan */
@@ -203,6 +226,139 @@ export function needsLoanRule(loans: readonly Loan[]): boolean {
 // 가용 현금 · 순자산
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// 보유 주택(BANB-148): 대출 연결 · 매도 순수령액 · 주택 수 판정
+// ---------------------------------------------------------------------------
+
+/** 보유 주택 계획. kind = home 인데 값이 없으면(방어) 계속 보유로 본다 — 가용 현금에 넣지 않는 보수적 방향 */
+function homeOf(a: Asset): HomeInfo | null {
+  if (a.kind !== 'home') return null
+  return a.home ?? { plan: 'keep', sellExtraCost: 0, saleBeforeClosing: true }
+}
+
+/**
+ * 대출과 보유 주택의 관계
+ * - none: 연결 없음(또는 연결 대상이 없음) → 지금까지 규칙
+ * - keep: 계속 보유 주택 → 지금까지 규칙("매수 전 상환" 체크대로)
+ * - sellNow: 잔금 전에 파는 주택 → 매도 대금으로 갚음: 가용 현금에서 따로 빼지 않고(순수령액에서 뺌) DSR 0
+ * - sellLater: 먼저 사고 나중에 파는 주택 → 가용 현금에서 빼지 않고(매도 대금으로 갚음) DSR 반영(잔금 때 아직 있음)
+ * 팔 집에 연결된 대출은 "매수 전 상환" 체크와 관계없이 위 규칙을 따른다(H-11 중복 차감 방지).
+ */
+export type LoanLink = 'none' | 'keep' | 'sellNow' | 'sellLater'
+
+function homesById(assets: readonly Asset[]): Map<number, HomeInfo> {
+  const m = new Map<number, HomeInfo>()
+  for (const a of assets) {
+    const h = homeOf(a)
+    if (h && a.id !== undefined) m.set(a.id, h)
+  }
+  return m
+}
+
+function linkOf(homes: ReadonlyMap<number, HomeInfo>, loan: Loan): LoanLink {
+  const h = loan.assetId == null ? undefined : homes.get(loan.assetId)
+  if (!h) return 'none'
+  if (h.plan === 'keep') return 'keep'
+  return h.saleBeforeClosing ? 'sellNow' : 'sellLater'
+}
+
+export function loanLink(assets: readonly Asset[], loan: Loan): LoanLink {
+  return linkOf(homesById(assets), loan)
+}
+
+/** DSR 계산용 대출 목록: 팔 집 연결 대출은 잔금 전 매도면 0(매수 전 상환과 같게), 먼저 사면 반영 */
+export function dsrLoans(assets: readonly Asset[], loans: readonly Loan[]): Loan[] {
+  const homes = homesById(assets)
+  return loans.map((l) => {
+    const link = linkOf(homes, l)
+    if (link === 'sellNow') return { ...l, repayBeforePurchase: true }
+    if (link === 'sellLater') return { ...l, repayBeforePurchase: false }
+    return l
+  })
+}
+
+/** 매도 순수령액(만원) 내역. 음수 허용(깡통) — 0 맞춤은 가용 현금 최종에서만 */
+export interface HomeSale {
+  assetId: number | undefined
+  /** 시세 */
+  price: number
+  /** 연결 대출 잔액 합(마통은 사용액) */
+  loans: number
+  /** 매도 중개보수(fee.brokerage 구간을 시세에 적용, 원 미만 절사 → 만원 미만 올림) */
+  brokerage: number
+  /** 기타 매도 비용 */
+  extra: number
+  /** = 시세 − 대출 − 중개보수 − 기타 */
+  net: number
+  saleBeforeClosing: boolean
+}
+
+/** 정책값은 지역과 무관(fee.brokerage 는 all) */
+export function sellBrokerage(policy: Policy, price: number): number {
+  if (price <= 0) return 0
+  return Math.ceil(brokerageWon(policy, ANY_REGION, price) / MAN)
+}
+
+/** "팔고 갈아타기" 주택마다 매도 순수령액. 순서는 자산 순서 그대로 */
+export function homeSales(policy: Policy, assets: readonly Asset[], loans: readonly Loan[]): HomeSale[] {
+  const out: HomeSale[] = []
+  for (const a of assets) {
+    const h = homeOf(a)
+    if (!h || h.plan !== 'sell') continue
+    let linked = 0
+    if (a.id !== undefined) for (const l of loans) if (l.assetId === a.id) linked += l.balance
+    const brokerage = sellBrokerage(policy, a.amount)
+    out.push({
+      assetId: a.id,
+      price: a.amount,
+      loans: linked,
+      brokerage,
+      extra: h.sellExtraCost,
+      net: a.amount - linked - brokerage - h.sellExtraCost,
+      saleBeforeClosing: h.saleBeforeClosing,
+    })
+  }
+  return out
+}
+
+/** 잔금 전에 파는 주택이 있으면 매도 중개보수 계산에 정책값(fee.brokerage)이 필요하다 */
+export function needsSalePolicy(assets: readonly Asset[]): boolean {
+  return assets.some((a) => {
+    const h = homeOf(a)
+    return h !== null && h.plan === 'sell' && h.saleBeforeClosing
+  })
+}
+
+/** 보유 주택으로 정한 주택 수(엔진 입력). 보유 주택이 없으면 null(내 조건의 수동 값) */
+export interface HouseState {
+  houseCount: HouseCount
+  /** 1주택 보유하며 추가 구입 */
+  addOnPurchase: boolean
+}
+
+/**
+ * 주택 수 판정(BANB-148 명세): keep 0채·sell ≥1채 → 1주택 처분조건부 / keep 1채 → 1주택 보유하며 추가 구입 /
+ * keep ≥2채 → 2주택 이상. sell 은 keep 이 있으면 판정에 쓰지 않는다(H-23).
+ */
+export function houseStateFromHomes(assets: readonly Asset[]): HouseState | null {
+  let keep = 0
+  let sell = 0
+  for (const a of assets) {
+    const h = homeOf(a)
+    if (!h) continue
+    if (h.plan === 'keep') keep++
+    else sell++
+  }
+  if (keep === 0 && sell === 0) return null
+  if (keep >= 2) return { houseCount: 2, addOnPurchase: false }
+  if (keep === 1) return { houseCount: 1, addOnPurchase: true }
+  return { houseCount: 1, addOnPurchase: false }
+}
+
+// ---------------------------------------------------------------------------
+// 가용 현금 · 순자산
+// ---------------------------------------------------------------------------
+
 export interface CashResult {
   /** 가용 현금(만원, 0 이상). 엔진 seedMoney */
   cash: number
@@ -210,11 +366,24 @@ export interface CashResult {
   clamped: boolean
 }
 
-/** 가용 현금 = "매수에 사용" 자산 합 − "매수 전 상환" 대출 잔액 합(마이너스통장은 사용액). 0 미만이면 0. */
-export function availableCash(assets: readonly Asset[], loans: readonly Loan[]): CashResult {
+/**
+ * 가용 현금 = "매수에 사용" 자산 합(보유 주택 제외) + 잔금 전에 파는 주택의 매도 순수령액 합
+ *           − "매수 전 상환" 대출 잔액 합(마이너스통장은 사용액, 팔 집에 연결된 대출 제외 — 순수령액에서 이미 뺌).
+ * 0 미만이면 0(순수령액 음수도 합산한 뒤 여기서만 맞춤).
+ * 잔금 전에 파는 주택이 있으면 policy(fee.brokerage)가 필요하다 — 없으면 RangeError.
+ */
+export function availableCash(assets: readonly Asset[], loans: readonly Loan[], policy: Policy | null = null): CashResult {
+  const homes = homesById(assets)
   let v = 0
-  for (const a of assets) if (a.useForPurchase) v += a.amount
-  for (const l of loans) if (l.repayBeforePurchase) v -= l.balance
+  for (const a of assets) if (a.kind !== 'home' && a.useForPurchase) v += a.amount
+  if (needsSalePolicy(assets)) {
+    if (!policy) throw new RangeError('매도 중개보수 설정값을 불러오지 못했어요')
+    for (const s of homeSales(policy, assets, loans)) if (s.saleBeforeClosing) v += s.net
+  }
+  for (const l of loans) {
+    const link = linkOf(homes, l)
+    if (l.repayBeforePurchase && link !== 'sellNow' && link !== 'sellLater') v -= l.balance
+  }
   return v < 0 ? { cash: 0, clamped: true } : { cash: v, clamped: false }
 }
 

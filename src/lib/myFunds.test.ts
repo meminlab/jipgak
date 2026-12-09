@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { fundsPolicy } from './calc/__fixtures__/seedPolicy'
 import { maxAffordablePrice, REGULATED_CAPITAL, UNREGULATED_CAPITAL } from './calc/maxPrice'
-import { NEW_LOAN, loanFormFromRow, validateAsset, validateLoan, type LoanForm } from './fundsForm'
+import { NEW_ASSET, NEW_LOAN, loanFormFromRow, validateAsset, validateLoan, type LoanForm } from './fundsForm'
 import { budgetLine, buyerProfileFromFunds, buyerProfileOf, fundsSummary, maxNote, maxPriceView, type AssetRow, type FundsData, type LoanRow } from './myFunds'
 import type { ProfileRow } from './profileForm'
 
@@ -164,8 +164,8 @@ describe('V 입력 검증', () => {
   })
   it('V-03 금액 음수·소수·빈 값 거부', () => {
     for (const b of ['-300', '1.5', '']) expect(err({ balance: b })?.balance).toBeDefined()
-    for (const a of ['-300', '1.5', '']) expect(validateAsset({ kind: 'cash', amount: a, useForPurchase: true }).ok).toBe(false)
-    expect(validateAsset({ kind: 'cash', amount: '0', useForPurchase: true }).ok).toBe(true)
+    for (const a of ['-300', '1.5', '']) expect(validateAsset({ ...NEW_ASSET, amount: a }).ok).toBe(false)
+    expect(validateAsset({ ...NEW_ASSET, amount: '0' }).ok).toBe(true)
   })
   it('V-05 마통: 한도 필수, 사용액 > 한도 거부(Q10 A)', () => {
     expect(err({ kind: 'overdraft', creditLimit: '' })?.creditLimit).toBeDefined()

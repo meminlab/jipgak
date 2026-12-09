@@ -353,14 +353,14 @@ isOneToOne: false
                   ]
                 },"user_assets": {
                   Row: {
-                    "amount": number,"created_at": string,"id": number,"kind": string,"updated_at": string,"use_for_purchase": boolean,"user_id": string
+                    "amount": number,"created_at": string,"home_plan": string | null,"id": number,"kind": string,"sale_before_closing": boolean,"sell_extra_cost": number,"updated_at": string,"use_for_purchase": boolean,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "amount": number,"created_at"?: string,"id"?: never,"kind": string,"updated_at"?: string,"use_for_purchase"?: boolean,"user_id"?: string
+                    "amount": number,"created_at"?: string,"home_plan"?: string | null,"id"?: never,"kind": string,"sale_before_closing"?: boolean,"sell_extra_cost"?: number,"updated_at"?: string,"use_for_purchase"?: boolean,"user_id"?: string
                   }
                   Update: {
-                    "amount"?: number,"created_at"?: string,"id"?: never,"kind"?: string,"updated_at"?: string,"use_for_purchase"?: boolean,"user_id"?: string
+                    "amount"?: number,"created_at"?: string,"home_plan"?: string | null,"id"?: never,"kind"?: string,"sale_before_closing"?: boolean,"sell_extra_cost"?: number,"updated_at"?: string,"use_for_purchase"?: boolean,"user_id"?: string
                   }
                   Relationships: [
                     
@@ -387,14 +387,14 @@ isOneToOne: false
                   ]
                 },"user_loans": {
                   Row: {
-                    "balance": number,"created_at": string,"credit_limit": number | null,"id": number,"interest_rate": number,"jeonse_regulated": boolean,"kind": string,"monthly_payment_won": number | null,"remaining_months": number,"repay_before_purchase": boolean,"repayment": string,"updated_at": string,"user_id": string
+                    "asset_id": number | null,"balance": number,"created_at": string,"credit_limit": number | null,"id": number,"interest_rate": number,"jeonse_regulated": boolean,"kind": string,"monthly_payment_won": number | null,"remaining_months": number,"repay_before_purchase": boolean,"repayment": string,"updated_at": string,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "balance": number,"created_at"?: string,"credit_limit"?: number | null,"id"?: never,"interest_rate": number,"jeonse_regulated"?: boolean,"kind": string,"monthly_payment_won"?: number | null,"remaining_months": number,"repay_before_purchase"?: boolean,"repayment": string,"updated_at"?: string,"user_id"?: string
+                    "asset_id"?: number | null,"balance": number,"created_at"?: string,"credit_limit"?: number | null,"id"?: never,"interest_rate": number,"jeonse_regulated"?: boolean,"kind": string,"monthly_payment_won"?: number | null,"remaining_months": number,"repay_before_purchase"?: boolean,"repayment": string,"updated_at"?: string,"user_id"?: string
                   }
                   Update: {
-                    "balance"?: number,"created_at"?: string,"credit_limit"?: number | null,"id"?: never,"interest_rate"?: number,"jeonse_regulated"?: boolean,"kind"?: string,"monthly_payment_won"?: number | null,"remaining_months"?: number,"repay_before_purchase"?: boolean,"repayment"?: string,"updated_at"?: string,"user_id"?: string
+                    "asset_id"?: number | null,"balance"?: number,"created_at"?: string,"credit_limit"?: number | null,"id"?: never,"interest_rate"?: number,"jeonse_regulated"?: boolean,"kind"?: string,"monthly_payment_won"?: number | null,"remaining_months"?: number,"repay_before_purchase"?: boolean,"repayment"?: string,"updated_at"?: string,"user_id"?: string
                   }
                   Relationships: [
                     

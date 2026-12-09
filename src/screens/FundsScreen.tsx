@@ -5,6 +5,8 @@
  * - 자산·대출은 시트의 [저장]으로 바로 저장한다(user_assets·user_loans). 자산 행의 체크(매수에 사용)도 바로 저장.
  * - 아래 [조건 저장하기]는 소득·대출 조건 카드(user_profile) 전용.
  * - 요약 카드는 저장된 값으로 계산한다(지도·목록·상세와 같은 입력).
+ * - 보유 주택(BANB-148): 자산 행에 체크 대신 계획 표시, 대출 행에 연결 표시, 보유 주택이 있으면 주택 수 선택 잠금,
+ *   기타 자산이 있으면 "보유 주택으로 바꾸세요" 1회 안내.
  */
 import { ChevronRight, Plus } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
@@ -12,6 +14,7 @@ import { Banner, Disclaimer, MoneyField, Segmented, Toggle } from '../components
 import type { HouseCount, LenderType } from '../lib/calc/engine'
 import {
   ASSET_KIND_LABEL,
+  dsrLoans,
   existingLoanRule,
   FUNDS_MAX_ITEMS,
   loanAnnualDsrWon,
@@ -26,16 +29,19 @@ import { buildPolicy, defaultInterestRatePct, type Policy } from '../lib/calc/po
 import { dbUsageView } from '../lib/dbUsage'
 import { formatManwon } from '../lib/money'
 import {
+  assetFromRow,
   fundsSummary,
   householdIncome,
+  houseStateOf,
   loanFromRow,
   needsIncomeSplitNotice,
+  needsOtherAssetNotice,
   type AssetRow,
   type FundsData,
   type FundsSummary,
   type LoanRow,
 } from '../lib/myFunds'
-import { loadIncomeSplitDismissed, saveIncomeSplitDismissed } from '../lib/prefs'
+import { loadIncomeSplitDismissed, loadOtherAssetDismissed, saveIncomeSplitDismissed, saveOtherAssetDismissed } from '../lib/prefs'
 import {
   formatMoneyInput,
   formatRateInput,
@@ -75,7 +81,19 @@ type Usage =
 
 type Save = { state: 'idle' } | { state: 'saving' } | { state: 'saved' } | { state: 'error'; message: string }
 
-type Sheet = { type: 'asset'; row: AssetRow | null } | { type: 'loan'; row: LoanRow | null } | null
+type Sheet = { type: 'asset'; row: AssetRow | null } | { type: 'loan'; row: LoanRow | null; presetAssetId?: number } | null
+
+/** 보유 주택 행 아래 줄: 계획 + (팔 집이면) 매도 대금 받는 때 */
+function homeSub(a: AssetRow): string {
+  if (a.home_plan !== 'sell') return '계속 보유 · 추가 구입'
+  return a.sale_before_closing === false ? '팔고 갈아타기 · 먼저 사고 6개월 안에 매도' : '팔고 갈아타기 · 잔금 전 매도'
+}
+
+/** 주택 수 잠금 안내(H-50) */
+function houseLockCaption(addOn: boolean, count: number): string {
+  const what = count >= 2 ? '2주택 이상' : addOn ? '1주택 보유하며 추가 구입' : '1주택 처분조건부'
+  return `보유 주택 자산에서 정해져요 · ${what}`
+}
 
 function today(): string {
   const d = new Date()
@@ -213,6 +231,8 @@ export default function FundsScreen({ userId, email, onSignedOut }: FundsScreenP
   const [rowError, setRowError] = useState<string | null>(null)
   /** 옛 사용자 "부부 합산 나눠 주세요" 안내를 닫았는지(기기 저장, BANB-147) */
   const [splitDismissed, setSplitDismissed] = useState<boolean>(() => loadIncomeSplitDismissed())
+  /** "기타 → 보유 주택" 안내를 닫았는지(기기 저장, BANB-148 H-53) */
+  const [otherDismissed, setOtherDismissed] = useState<boolean>(() => loadOtherAssetDismissed())
 
   const apply = useCallback((r: Loaded) => {
     if (r.state === 'ready') {
@@ -304,6 +324,12 @@ export default function FundsScreen({ userId, email, onSignedOut }: FundsScreenP
     list.some((x) => x.id === row.id) ? list.map((x) => (x.id === row.id ? row : x)) : [...list, row]
 
   const usedCount = funds.assets.filter((a) => a.use_for_purchase).length
+  const houseState = houseStateOf(funds)
+  const homes = funds.assets.filter((a) => a.kind === 'home')
+  /** 대출 행 DSR 표시: 팔 집 연결 대출은 매도 시점 규칙(dsrLoans) */
+  const loansForDsr = useMemo(() => dsrLoans(funds.assets.map(assetFromRow), funds.loans.map(loanFromRow)), [funds])
+  const mergeLoans = (list: LoanRow[], changed: LoanRow[]) =>
+    changed.length === 0 ? list : list.map((l) => changed.find((c) => c.id === l.id) ?? l)
 
   return (
     <section className="screen funds-screen" aria-labelledby="funds-title">
@@ -358,19 +384,28 @@ export default function FundsScreen({ userId, email, onSignedOut }: FundsScreenP
               ) : (
                 <ul className="funds-list">
                   {funds.assets.map((a) => (
-                    <li key={a.id} className={`funds-item${a.use_for_purchase ? '' : ' off'}`}>
-                      <button
-                        type="button"
-                        role="checkbox"
-                        aria-checked={a.use_for_purchase}
-                        aria-label={`${ASSET_KIND_LABEL[a.kind as AssetKind] ?? '기타'} 매수에 사용`}
-                        className={`chk${a.use_for_purchase ? ' on' : ''}`}
-                        onClick={() => void toggleUse(a)}
-                      />
+                    <li key={a.id} className={`funds-item${a.kind === 'home' || a.use_for_purchase ? '' : ' off'}`}>
+                      {a.kind === 'home' ? (
+                        // 보유 주택은 "매수에 사용" 대신 계획(H-58)
+                        <span className="chk-space" aria-hidden />
+                      ) : (
+                        <button
+                          type="button"
+                          role="checkbox"
+                          aria-checked={a.use_for_purchase}
+                          aria-label={`${ASSET_KIND_LABEL[a.kind as AssetKind] ?? '기타'} 매수에 사용`}
+                          className={`chk${a.use_for_purchase ? ' on' : ''}`}
+                          onClick={() => void toggleUse(a)}
+                        />
+                      )}
                       <button type="button" className="funds-row" onClick={() => setSheet({ type: 'asset', row: a })}>
                         <span className="nm">
                           <b>{ASSET_KIND_LABEL[a.kind as AssetKind] ?? '기타'}</b>
-                          {!a.use_for_purchase && <span className="caption">매수에 안 씀</span>}
+                          {a.kind === 'home' ? (
+                            <span className="caption">{homeSub(a)}</span>
+                          ) : (
+                            !a.use_for_purchase && <span className="caption">매수에 안 씀</span>
+                          )}
                         </span>
                         <span className="amt num">{formatManwon(a.amount)}</span>
                         <ChevronRight aria-hidden size={16} strokeWidth={1.75} className="chev" />
@@ -383,6 +418,21 @@ export default function FundsScreen({ userId, email, onSignedOut }: FundsScreenP
                 <p className="help error" role="alert">
                   {rowError}
                 </p>
+              )}
+              {needsOtherAssetNotice(funds) && !otherDismissed && (
+                <div className="notice-line" role="note">
+                  <span>집을 '기타'로 넣으셨다면 '보유 주택'으로 바꾸면 매도 비용·주택 수가 자동으로 반영돼요.</span>
+                  <button
+                    type="button"
+                    className="linkbtn"
+                    onClick={() => {
+                      saveOtherAssetDismissed()
+                      setOtherDismissed(true)
+                    }}
+                  >
+                    닫기
+                  </button>
+                </div>
               )}
             </section>
 
@@ -398,16 +448,21 @@ export default function FundsScreen({ userId, email, onSignedOut }: FundsScreenP
                 <p className="caption funds-empty">대출이 없으면 비워 두세요.</p>
               ) : (
                 <ul className="funds-list">
-                  {funds.loans.map((row) => {
+                  {funds.loans.map((row, i) => {
                     const l = loanFromRow(row)
-                    const dsr = rule ? ceilManwon(loanAnnualDsrWon(rule, l)) : null
+                    const dsr = rule ? ceilManwon(loanAnnualDsrWon(rule, loansForDsr[i])) : null
+                    const home = row.asset_id == null ? undefined : homes.find((h) => h.id === row.asset_id)
                     return (
                       <li key={row.id} className="funds-item">
                         <button type="button" className="funds-row" onClick={() => setSheet({ type: 'loan', row })}>
                           <span className="nm">
                             <b>
                               {LOAN_KIND_LABEL[row.kind as LoanKind] ?? '기타'}
-                              {l.repayBeforePurchase && <span className="tag t-gray">매수 전 상환</span>}
+                              {home ? (
+                                <span className="tag t-gray">{home.home_plan === 'sell' ? '팔 집 대출' : '보유 주택 대출'}</span>
+                              ) : (
+                                l.repayBeforePurchase && <span className="tag t-gray">매수 전 상환</span>
+                              )}
                               {l.monthlyOverrideWon !== null && <span className="tag t-warn">직접 입력</span>}
                             </b>
                             <span className="caption num">{loanSub(row)}</span>
@@ -480,10 +535,13 @@ export default function FundsScreen({ userId, email, onSignedOut }: FundsScreenP
                     )}
                   </>
                 )}
+                {/* 보유 주택이 있으면 잠그고 판정값을 보여 준다. 저장된 수동 값은 덮지 않는다(H-50·H-51, Q4 A) */}
                 <Segmented<HouseCount>
                   label="우리 가구(본인·배우자) 보유 주택 수"
                   options={HOUSE_OPTIONS}
-                  value={form.houseCount}
+                  value={houseState ? houseState.houseCount : form.houseCount}
+                  disabled={houseState !== null}
+                  caption={houseState ? houseLockCaption(houseState.addOnPurchase, houseState.houseCount) : undefined}
                   onChange={(v) => {
                     setForm((f) => setHouseCount(f, v))
                     if (save.state !== 'saving') setSave({ state: 'idle' })
@@ -492,8 +550,8 @@ export default function FundsScreen({ userId, email, onSignedOut }: FundsScreenP
                 <Toggle
                   label="본인·배우자 모두 집을 가진 적 없음"
                   caption="생애최초 구입 · 무주택일 때만 선택 가능"
-                  checked={form.isFirstTimeBuyer}
-                  disabled={form.houseCount !== 0}
+                  checked={houseState ? false : form.isFirstTimeBuyer}
+                  disabled={houseState !== null || form.houseCount !== 0}
                   onChange={(v) => update({ isFirstTimeBuyer: v })}
                 />
                 <Segmented<LenderType>
@@ -594,13 +652,23 @@ export default function FundsScreen({ userId, email, onSignedOut }: FundsScreenP
       {sheet?.type === 'asset' && (
         <AssetSheet
           row={sheet.row}
+          loans={funds.loans}
           onClose={() => setSheet(null)}
-          onSaved={(row) => {
-            setFunds((f) => ({ ...f, assets: upsert(f.assets, row) }))
+          onSaved={(row, changed) => {
+            setFunds((f) => ({ ...f, assets: upsert(f.assets, row), loans: mergeLoans(f.loans, changed) }))
             setSheet(null)
           }}
+          onAddLoan={(row, changed) => {
+            setFunds((f) => ({ ...f, assets: upsert(f.assets, row), loans: mergeLoans(f.loans, changed) }))
+            setSheet({ type: 'loan', row: null, presetAssetId: row.id })
+          }}
           onDeleted={(id) => {
-            setFunds((f) => ({ ...f, assets: f.assets.filter((a) => a.id !== id) }))
+            // DB 는 on delete set null — 화면 상태도 연결을 끊는다(H-67)
+            setFunds((f) => ({
+              ...f,
+              assets: f.assets.filter((a) => a.id !== id),
+              loans: f.loans.map((l) => (l.asset_id === id ? { ...l, asset_id: null } : l)),
+            }))
             setSheet(null)
           }}
         />
@@ -608,6 +676,8 @@ export default function FundsScreen({ userId, email, onSignedOut }: FundsScreenP
       {sheet?.type === 'loan' && (
         <LoanSheet
           row={sheet.row}
+          homes={homes}
+          presetAssetId={sheet.presetAssetId ?? null}
           rule={rule}
           onClose={() => setSheet(null)}
           onSaved={(row) => {

@@ -29,10 +29,17 @@ export interface BuyerProfile {
   lenderType: LenderType
   includeMovingCost: boolean
   movingCost: number
+  /**
+   * 1주택 보유하며 추가 구입(BANB-148: 보유 주택 자산 중 "계속 보유" 1채). houseCount 1 일 때만 의미.
+   * LTV 는 ltv.multi_house(수도권 banned), 취득세는 tax.acquisition.second_house, 처분조건부 안내 없음.
+   * 없거나 false 면 1주택 = 처분조건부(지금까지와 같음).
+   */
+  addOnPurchase?: boolean
 }
 
 export type NoticeCode =
   | 'multiHouseBanned' // 2주택+ 수도권·규제지역 주담대 불가
+  | 'addOnBanned' // 1주택 보유하며 추가 구입: 수도권·규제지역 주담대 불가(BANB-148)
   | 'disposalCondition' // 1주택 처분조건부 LTV
   | 'dsrUnavailable' // 연소득 0·미입력
   | 'stressRateType' // DSR 옆: 고정·혼합형 안내
@@ -93,6 +100,11 @@ function assertPrice(price: number) {
   if (!Number.isInteger(price) || price <= 0) throw new RangeError(`price(만원)는 양의 정수여야 합니다: ${price}`)
 }
 
+/** 1주택 보유하며 추가 구입(BANB-148). 처분조건부 1주택과 구분한다. */
+export function isAddOnPurchase(profile: Pick<BuyerProfile, 'houseCount' | 'addOnPurchase'>): boolean {
+  return profile.houseCount === 1 && profile.addOnPurchase === true
+}
+
 function isFirstTimeApplied(profile: BuyerProfile): boolean {
   // Q10: 생애최초는 무주택일 때만. 엔진도 방어적으로 무시한다.
   return profile.isFirstTimeBuyer && profile.houseCount === 0
@@ -148,15 +160,16 @@ export function computeLoan(policy: Policy, profile: BuyerProfile, region: Regio
   const notices: NoticeCode[] = []
   const firstTimeApplied = isFirstTimeApplied(profile)
 
-  // 2주택 이상
-  const multi = profile.houseCount >= 2 ? requireRule(policy, 'ltv.multi_house', region) : null
+  // 2주택 이상, 1주택 보유하며 추가 구입(BANB-148: 같은 ltv.multi_house 행을 그대로 쓴다 — 행과 다른 분기 없음)
+  const addOn = isAddOnPurchase(profile)
+  const multi = profile.houseCount >= 2 || addOn ? requireRule(policy, 'ltv.multi_house', region) : null
   const banned = multi?.banned === true
 
   // LTV
   const ltvKey = firstTimeApplied ? 'ltv.first_time' : 'ltv.base'
   const ltvBp = pctToBp(num(requireRule(policy, ltvKey, region), 'rate_pct', ltvKey))
   const ltv = banned ? 0 : Math.floor((price * ltvBp) / 10000)
-  if (profile.houseCount === 1) notices.push('disposalCondition')
+  if (profile.houseCount === 1 && !addOn) notices.push('disposalCondition')
 
   // 가격 구간 한도 (설정이 없는 지역은 적용 안 함)
   const capRule = lookup(policy, 'loan.price_cap', region) as { brackets?: unknown } | undefined
@@ -175,7 +188,7 @@ export function computeLoan(policy: Policy, profile: BuyerProfile, region: Regio
   if (banned) {
     available = 0
     binding = 'banned'
-    notices.unshift('multiHouseBanned')
+    notices.unshift(addOn ? 'addOnBanned' : 'multiHouseBanned')
   } else {
     // 동률이면 LTV → 한도 → DSR 순으로 강조(값은 같다)
     available = ltv
@@ -251,6 +264,15 @@ export function generalAcquisitionRateBp(policy: Policy, region: Region, price: 
   return fromBp + Math.floor((2 * numer + denom) / (2 * denom)) // 반올림(half-up), 정수 연산
 }
 
+/** 매매 중개보수 상한(원, 원 미만 절사). fee.brokerage 구간. 매수 부대비용과 보유 주택 매도 비용(BANB-148)이 같이 쓴다. */
+export function brokerageWon(policy: Policy, region: Region, price: number): number {
+  assertPrice(price)
+  const brk = pickBracket(requireRule(policy, 'fee.brokerage', region).brackets, price, 'fee.brokerage')
+  let won = price * pctToBp(num(brk, 'rate_pct', 'fee.brokerage'))
+  if (typeof brk.cap_won === 'number') won = Math.min(won, brk.cap_won)
+  return Math.floor(won)
+}
+
 export function computeCosts(
   policy: Policy,
   profile: BuyerProfile,
@@ -260,15 +282,23 @@ export function computeCosts(
 ): CostResult {
   assertPrice(price)
   const notices: NoticeCode[] = []
-  const heavy = profile.houseCount >= 2
+  const addOn = isAddOnPurchase(profile)
 
-  // 취득세: 무주택·1주택(일시적 2주택, Q4)은 일반세율, 2주택+ 보유는 중과(Q5)
-  const acquisitionRateBp = heavy
-    ? pctToBp(num(requireRule(policy, 'tax.acquisition.multi_owner', region), 'rate_pct', 'tax.acquisition.multi_owner'))
-    : generalAcquisitionRateBp(policy, region, price)
+  // 취득세: 무주택·1주택(일시적 2주택, Q4)은 일반세율, 2주택+ 보유는 중과(Q5),
+  // 1주택 보유하며 추가 구입은 tax.acquisition.second_house(조정 8% 중과 / 그 외 use_general = 일반세율, BANB-148)
+  let heavyRateBp: number | null = null
+  if (profile.houseCount >= 2) {
+    heavyRateBp = pctToBp(num(requireRule(policy, 'tax.acquisition.multi_owner', region), 'rate_pct', 'tax.acquisition.multi_owner'))
+  } else if (addOn) {
+    const second = requireRule(policy, 'tax.acquisition.second_house', region)
+    if (second.use_general !== true) heavyRateBp = pctToBp(num(second, 'rate_pct', 'tax.acquisition.second_house'))
+  }
+  // 중과 세율이면 지방교육세·농특세도 중과 규칙(8% → heavy_rate_pct["8"])
+  const heavy = heavyRateBp !== null
+  const acquisitionRateBp = heavyRateBp ?? generalAcquisitionRateBp(policy, region, price)
   const acquisitionTax = price * acquisitionRateBp // 원 = price×10000×bp/10000
-  if (profile.houseCount === 1 && region.isRegulated) notices.push('temporaryTwoHouseTax')
-  if (heavy && !region.isRegulated) notices.push('threePlusHouseTax')
+  if (profile.houseCount === 1 && !addOn && region.isRegulated) notices.push('temporaryTwoHouseTax')
+  if (profile.houseCount >= 2 && !region.isRegulated) notices.push('threePlusHouseTax')
 
   // 생애최초 감면: 취득세 본세만(Q6)
   let firstTimeRelief = 0
@@ -302,9 +332,7 @@ export function computeCosts(
   }
 
   // 중개보수(상한)
-  const brk = pickBracket(requireRule(policy, 'fee.brokerage', region).brackets, price, 'fee.brokerage')
-  let brokerage = price * pctToBp(num(brk, 'rate_pct', 'fee.brokerage'))
-  if (typeof brk.cap_won === 'number') brokerage = Math.min(brokerage, brk.cap_won)
+  const brokerage = brokerageWon(policy, region, price)
 
   // 법무·등기비(설정값), 이사비(입력)
   const legalRegistration = price * pctToBp(num(requireRule(policy, 'fee.legal_registration', region), 'rate_pct', 'fee.legal_registration'))

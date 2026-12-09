@@ -214,6 +214,11 @@ export default function RegulationSheet({ regulation, target, today, regulationD
           <p>
             대출 한도(LTV)가 낮아지고, 집이 여러 채면 세금이 무거워져요. <b>집각 대출 계산에 이미 반영돼 있어요.</b>
           </p>
+          {regulation.secondHouseTaxPct != null && (
+            <p>
+              1주택자가 집을 팔지 않고 한 채 더 사면 취득세가 <b>{regulation.secondHouseTaxPct}%</b>예요(지방세법 §13의2, 확인 중).
+            </p>
+          )}
         </section>
         <section className="reg-explain">
           <h3>

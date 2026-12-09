@@ -119,9 +119,9 @@ export async function saveProfile(userId: string, values: ProfileValues): Promis
 // 오류 메시지에 금액이 섞이지 않게 원문 대신 고정 문구로 바꾼다(S5: 로그·에러에 금액 남기지 않음).
 // ---------------------------------------------------------------------------
 
-const ASSET_COLUMNS = 'id, kind, amount, use_for_purchase'
+const ASSET_COLUMNS = 'id, kind, amount, use_for_purchase, home_plan, sell_extra_cost, sale_before_closing'
 const LOAN_COLUMNS =
-  'id, kind, balance, credit_limit, interest_rate, remaining_months, repayment, monthly_payment_won, repay_before_purchase, jeonse_regulated'
+  'id, kind, balance, credit_limit, interest_rate, remaining_months, repayment, monthly_payment_won, repay_before_purchase, jeonse_regulated, asset_id'
 
 /** 20건 상한(DB 트리거)인지 구분해 문구를 고른다 */
 export class FundsError extends RepoError {
@@ -175,6 +175,28 @@ export async function saveLoan(id: number | null, values: LoanValues): Promise<L
 export async function deleteLoan(id: number): Promise<void> {
   const { error } = await db().from('user_loans').delete().eq('id', id)
   if (error) fundsFail(error)
+}
+
+/**
+ * 보유 주택 시트의 "이 집 담보 대출 연결"(BANB-148): link 대출은 이 주택에 연결, unlink 대출은 연결을 끊는다.
+ * 본인 home 자산만 연결되는지는 DB 트리거가 막는다. 바뀐 대출 행을 돌려준다.
+ */
+export async function linkLoansToHome(assetId: number, link: readonly number[], unlink: readonly number[]): Promise<LoanRow[]> {
+  const out: LoanRow[] = []
+  for (const [ids, value] of [
+    [link, assetId],
+    [unlink, null],
+  ] as const) {
+    if (ids.length === 0) continue
+    const { data, error } = await db()
+      .from('user_loans')
+      .update({ asset_id: value })
+      .in('id', [...ids])
+      .select(LOAN_COLUMNS)
+    if (error) fundsFail(error)
+    out.push(...(data as LoanRow[]))
+  }
+  return out
 }
 
 // ---------------------------------------------------------------------------

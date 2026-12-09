@@ -37,3 +37,8 @@ export const saveCompare = (items: readonly CompareItem[]): void => write(COMPAR
 export const INCOME_SPLIT_NOTICE_KEY = 'jipgak.notice.incomeSplit.v1'
 export const loadIncomeSplitDismissed = (): boolean => read(INCOME_SPLIT_NOTICE_KEY) === '1'
 export const saveIncomeSplitDismissed = (): void => write(INCOME_SPLIT_NOTICE_KEY, '1')
+
+/** "집을 '기타'로 넣으셨다면 보유 주택으로" 안내를 닫았는지(BANB-148, 1회성). 기기별 저장 */
+export const OTHER_ASSET_NOTICE_KEY = 'jipgak.notice.otherAsset.v1'
+export const loadOtherAssetDismissed = (): boolean => read(OTHER_ASSET_NOTICE_KEY) === '1'
+export const saveOtherAssetDismissed = (): void => write(OTHER_ASSET_NOTICE_KEY, '1')
