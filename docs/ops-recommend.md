@@ -10,6 +10,7 @@
 | DB(R1b) | `supabase/migrations/20261218000000_recommend_r1b.sql` | `recommend.scoring` 에 `turnover_min_households` 추가, `recommend_complexes` 교체(2개 이상만 시장 점수·100세대 미만 회전율 제외·응답 `marketCandidates`) |
 | DB(최소 세대수) | `supabase/migrations/20261221000000_recommend_min_households.sql` | `recommend_filters_ok` 에 `min_households` 허용, `recommend_complexes` 7인자로 교체(`p_min_households`, 옛 6인자 삭제). 기본 300 은 앱 상수 `settings.ts` `DEFAULT_MIN_HOUSEHOLDS`(policy_rules 아님) |
 | 갱신 cron | `supabase/scripts/schedule_market_metrics.sql` | 매일 08:00 KST, 이 실행에만 시간 제한 10분(DB 기본 2분, `20261219000000_market_metrics_timeout.sql`). 결과는 `ops_metrics` job `market_metrics` |
+| 갱신 방식(BANB-152) | `supabase/migrations/20261227000000_market_metrics_batch.sql` | 단지 id 8묶음으로 나눠 임시 표를 묶음마다 비움(실행 중 DB 증가 약 +116MB → +23MB, 운영 사본 실측). 값이 바뀐 그룹 행만 UPDATE·새 그룹만 INSERT·그룹 아닌 행 DELETE. `computed_at` = 그 행 값이 마지막으로 바뀐 시각 |
 | 정적 파일 | `public/geo/sigungu-adjacency-20261001.json`, `public/geo/stations-20260625.json` | 인접 구 표·근무지 역 목록. `scripts/recommend/build-geo.mjs` 로 한 번 만들어 커밋(API 호출 0건) |
 | 계산 규칙(앱) | `src/lib/recommend/` | `settings.ts`(저장 형태·RPC 인자), `budget.ts`(시군구별 최대 매수가), `card.ts`(칩·문구·기여 막대), `geo.ts`(인접 구 계산) |
 | 화면 | `src/screens/recommend/` | 시작 카드·질문 3단계·근무지 시트·결과·순서 시트·뺀 단지·설정 지우기 |
@@ -55,7 +56,8 @@
 1. QA 통과 후 머지 직전: 마이그레이션 적용 → 첫 갱신을 한 번 직접 돌린다.
    `set statement_timeout = '10min';` 뒤에 `select public.log_ops_metric('market_metrics', null, (r ->> 'rows_written')::integer, 0, r) from (select public.refresh_area_market_metrics((now() at time zone 'Asia/Seoul')::date) as r) x;`
 2. `supabase/scripts/schedule_market_metrics.sql` 실행(cron 등록).
-3. 다음 날 08:10 KST 이후 확인: `cron.job_run_details` 성공 + `ops_metrics` 의 `market_metrics` 새 행(`upserted_count` = 평형 수, `detail.ms`) + `area_market_metrics.computed_at` 이 오늘.
+3. 다음 날 08:10 KST 이후 확인: `cron.job_run_details` 성공 + `ops_metrics` 의 `market_metrics` 새 행(`upserted_count` = 값이 바뀌거나 새로 넣은 행 수, `detail.rows_unchanged`·`detail.ms`) + `max(area_market_metrics.computed_at)` 이 오늘(BANB-152 부터 바뀐 행만 오늘이 된다).
+4. 실행 중 DB 크기: `detail.db_peak_bytes − detail.db_start_bytes` 가 50MB 아래인지 본다(`db_size_bytes` 는 함수가 끝난 뒤 같은 트랜잭션에서 잰 값).
 
 ## 출퇴근 시간 (BANB-134)
 
