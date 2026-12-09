@@ -118,5 +118,37 @@ select is((j ->> 'candidates')::int, 2, 'AK 예산 = 그룹 최근가 106,000 �
 select isnt(pg_temp.item(j, 'ga'), null, 'AK 예산 한도 = 그룹 최근가 → 그룹 남음') from res where case_id = 'bud_in';
 select is(pg_temp.item(j, 'ga'), null, 'AK 예산 = 그룹 최근가 기준(타입 ga 최근가 104,000 이 아님) → 한도 105,999 면 빠짐') from res where case_id = 'bud_out';
 
+-- ---------------------------------------------------------------------------
+-- BANB-152 바뀐 행만 갱신 + 실행 중 DB 크기 기록
+--   같은 트랜잭션이라 now() 가 같으므로, computed_at 을 옛 시각으로 돌려 두고 "안 바뀐 행은 그대로"를 본다
+-- ---------------------------------------------------------------------------
+update public.area_market_metrics set computed_at = timestamptz '2026-12-01 08:00+09';
+create temp table rr (step text primary key, r jsonb);
+insert into rr select 'same', public.refresh_area_market_metrics(date '2026-12-04');
+select is((select (r ->> 'rows_written')::int from rr where step = 'same'), 0, 'BANB-152 값이 같으면 쓰지 않음(rows_written 0)');
+select is((select (r ->> 'rows_unchanged')::int from rr where step = 'same'), (select count(*)::int from public.area_groups),
+          'BANB-152 rows_unchanged = 그룹 수');
+select is((select count(*)::int from public.area_market_metrics where computed_at <> timestamptz '2026-12-01 08:00+09'), 0,
+          'BANB-152 안 바뀐 행은 computed_at 그대로');
+select ok((select (r ->> 'db_peak_bytes')::bigint >= (r ->> 'db_start_bytes')::bigint and (r ->> 'batches')::int = 8 from rr where step = 'same'),
+          'BANB-152 detail 에 실행 전·최대 DB 크기와 묶음 수');
+
+-- 단지 H 에 거래 1건 추가 → 그룹 h 만 바뀜(현재가 중앙값·12개월 수·회전율). 단지 G 그룹은 그대로
+select pg_temp.tr('h', '2026-11-01', 104000);
+insert into rr select 'one', public.refresh_area_market_metrics(date '2026-12-04');
+select is((select (r ->> 'rows_updated')::int from rr where step = 'one'), 1, 'BANB-152 바뀐 그룹 1행만 UPDATE');
+select is((select (r ->> 'rows_unchanged')::int from rr where step = 'one'), (select count(*)::int from public.area_groups) - 1,
+          'BANB-152 나머지는 rows_unchanged');
+select is((select array_agg(area_type_id order by area_type_id) from public.area_market_metrics where computed_at = now()),
+          array[pg_temp.id('h')], 'BANB-152 computed_at = 값이 바뀐 행만 이번 시각');
+select is((pg_temp.m('h')).valid_trades_12m, 4::smallint, 'BANB-152 바뀐 값 반영(12개월 유효 3 → 4)');
+select is((pg_temp.m('h')).current_price, 104000, 'BANB-152 바뀐 값 반영(현재가 = 07-01·09-01·11-01 중앙값 104,000)');
+
+-- 새 그룹은 INSERT
+delete from public.area_market_metrics where area_type_id = pg_temp.id('gc');
+insert into rr select 'ins', public.refresh_area_market_metrics(date '2026-12-04');
+select is((select (r ->> 'rows_inserted')::int from rr where step = 'ins'), 1, 'BANB-152 없던 그룹 행은 INSERT');
+select is((pg_temp.m('gc')).current_price, 200000, 'BANB-152 넣은 행 값');
+
 select * from finish();
 rollback;
