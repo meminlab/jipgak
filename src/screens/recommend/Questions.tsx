@@ -322,13 +322,14 @@ export default function Questions({ initial, seedMoney, budgetFloor, focus, geo,
             onFull={() => setNote(`선호 지역은 ${MAX_REGIONS}개까지 고를 수 있어요`)}
           />
         )}
-        {note && (
-          <p className="help error rq-note" role="alert">
-            {note}
-          </p>
-        )}
       </div>
 
+      {/* 스크롤 영역 밖(버튼 바로 위)에 둬서 본문 캡션과 겹치지 않게(BANB-156) */}
+      {note && (
+        <p className="help error rq-note" role="alert">
+          {note}
+        </p>
+      )}
       <div className="rq-foot">
         <button type="button" className="btn secondary rq-prev" onClick={step === 0 ? close : () => setStep(step - 1)}>
           이전
