@@ -1,4 +1,4 @@
-/** 선호 지역 "구 더 보기" 시트: 시·도별 구 칩, 최대 5개 */
+/** 선호 지역 "구 더 보기" 시트: 시·도별 구 칩, 최대 MAX_REGIONS개(부모가 max 로 넘김) */
 import { X } from 'lucide-react'
 import { useId, useState } from 'react'
 import { createPortal } from 'react-dom'

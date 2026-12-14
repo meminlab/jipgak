@@ -28,6 +28,7 @@ import {
   MAX_EXCLUDED,
   movePref,
   recommendParams,
+  regionsLine,
   restoreComplex,
   setPrefOn,
   togglePref,
@@ -371,7 +372,7 @@ export default function RecommendView({ userId, unit, onOpenDetail, onOpenCondit
   })
   const describe = (k: PrefKey) => {
     if (k === 'commute') return commuters.map((c) => `${WHO_LABEL[c.who]} ${c.place}`).join(' · ')
-    if (k === 'region') return s.regions.map((c) => geo?.place.get(c)?.name ?? c).join(' · ') || '구를 골라야 반영돼요'
+    if (k === 'region') return regionsLine(s.regions.map((c) => geo?.place.get(c)?.name ?? c)) || '구를 골라야 반영돼요'
     if (k === 'station') return '가까운 역까지 걸어서 몇 분인지'
     return '초등학교 거리 · 1km 안 학원 수'
   }

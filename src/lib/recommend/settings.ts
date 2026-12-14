@@ -6,7 +6,7 @@
  *                (min_households 0 = 제한 없음, 키 없는 옛 행 = 300. 금액 = 지도 눈금 0.5억~30억·5천만 단위, BANB-149.
  *                 옛 키 budget: true → 상한 'budget', false → 상한 없음. 금액 키도 budget 키도 없으면 상한 'budget')
  *   commuters    [{who: 'me'|'spouse', mode: 'transit'|'car', work: {station: 'KRIC 역번호'} | {sigungu: '11680', umd?: '10100'}}] 최대 2명
- *   preferences  {order: [켜진 선호, 중요한 순], off: [고른 뒤 끈 선호], regions: ['11680', …] 최대 5}
+ *   preferences  {order: [켜진 선호, 중요한 순], off: [고른 뒤 끈 선호], regions: ['11680', …] 최대 MAX_REGIONS(10)}
  *   excluded_complex_ids  최대 100
  * 주소·회사 이름·좌표는 받지 않는다(근무지는 역 ID 또는 구·동 코드뿐).
  */
@@ -51,7 +51,10 @@ export const DEFAULT_MIN_HOUSEHOLDS = 300
 export const FEW_RESULTS_MAX = 9
 
 export const MAX_COMMUTERS = 2
-export const MAX_REGIONS = 5
+/** 선호 지역(구) 최대 개수(BANB-155: 5 → 10). 안내 문구·시트 max·읽기/저장 slice 가 이 값을 쓴다. DB 검사 제약·추천 RPC 상한과 같아야 함 */
+export const MAX_REGIONS = 10
+/** 결과 화면 선호 지역 카드 설명에 이름으로 보일 구 수. 넘으면 "외 N곳" */
+export const REGION_LINE_NAMES = 3
 export const MAX_EXCLUDED = 100
 
 export const PREF_LABEL: Record<PrefKey, string> = {
@@ -204,6 +207,12 @@ export function toggleRegion(s: RecommendSettings, code: string): { next: Recomm
   if (s.regions.includes(code)) return { next: { ...s, regions: s.regions.filter((c) => c !== code) }, full: false }
   if (s.regions.length >= MAX_REGIONS) return { next: s, full: true }
   return { next: { ...s, regions: [...s.regions, code] }, full: false }
+}
+
+/** 결과 화면 선호 지역 카드 설명(BANB-155): 3개 이하는 모두 " · "로, 넘으면 앞 3개 + " 외 N곳". 구를 안 골랐으면 빈 문자열 */
+export function regionsLine(names: readonly string[]): string {
+  if (names.length <= REGION_LINE_NAMES) return names.join(' · ')
+  return `${names.slice(0, REGION_LINE_NAMES).join(' · ')} 외 ${names.length - REGION_LINE_NAMES}곳`
 }
 
 /** 이 단지 빼기. 100곳이 차 있으면 full */

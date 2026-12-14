@@ -425,8 +425,10 @@ update public.policy_rules set value = value || '{"turnover_min_households": 100
 -- 인자 검사
 set local role authenticated;
 select throws_ok($$select public.recommend_complexes(p_buckets => array['p60'])$$, '22023', null, '없는 평형 구간 거부');
-select throws_ok($$select public.recommend_complexes(p_regions => array['11110','11140','11170','11200','11215','11230'])$$, '22023', null,
-  'RP-S6 선호 지역 6개 거부');
+select lives_ok($$select public.recommend_complexes(p_regions => array['11110','11140','11170','11200','11215','11230','11260','11290','11305','11320'])$$,
+  'RP-S6 선호 지역 10개까지(BANB-155)');
+select throws_ok($$select public.recommend_complexes(p_regions => array['11110','11140','11170','11200','11215','11230','11260','11290','11305','11320','11350'])$$, '22023', null,
+  'RP-S6 선호 지역 11개 거부(BANB-155)');
 select throws_ok($$select public.recommend_complexes(p_prefs => array['commute'])$$, '22023', null, '근무지 없이 출퇴근 선호 거부');
 select throws_ok($$select public.recommend_complexes(p_prefs => array['station', 'station'])$$, '22023', null, '같은 선호 두 번 거부');
 reset role;
@@ -469,8 +471,10 @@ select throws_ok($$update public.user_preferences set commuters = '[{"who":"me",
   '23514', null, 'RS-07 출퇴근 3명 거부');
 select throws_ok($$update public.user_preferences set commuters = '[{"who":"me","mode":"transit","work":{"sigungu":"11680"}},
   {"who":"me","mode":"car","work":{"sigungu":"11650"}}]'$$, '23514', null, 'RU-03 같은 사람 두 번 거부');
-select throws_ok($$update public.user_preferences set preferences = '{"order":["region"],"regions":["11110","11140","11170","11200","11215","11230"]}'$$,
-  '23514', null, 'RS-07 선호 구 6개 거부');
+select lives_ok($$update public.user_preferences set preferences = '{"order":["region"],"regions":["11110","11140","11170","11200","11215","11230","11260","11290","11305","11320"]}'$$,
+  'RS-07 선호 구 10개 저장(BANB-155)');
+select throws_ok($$update public.user_preferences set preferences = '{"order":["region"],"regions":["11110","11140","11170","11200","11215","11230","11260","11290","11305","11320","11350"]}'$$,
+  '23514', null, 'RS-07 선호 구 11개 거부(BANB-155)');
 select throws_ok($$update public.user_preferences set preferences = '{"order":["station"],"off":["station"]}'$$,
   '23514', null, '켜진 선호와 끈 선호 겹침 거부');
 select throws_ok($$update public.user_preferences set excluded_complex_ids = array(select generate_series(1, 101))$$,

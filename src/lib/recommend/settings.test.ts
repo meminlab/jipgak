@@ -8,11 +8,13 @@ import {
   fewResultsLine,
   filterSummary,
   householdShort,
+  MAX_REGIONS,
   movePref,
   parseSettings,
   pickPref,
   prefChips,
   recommendParams,
+  regionsLine,
   searchStations,
   serializeSettings,
   setPrefOn,
@@ -24,6 +26,8 @@ import {
 
 const stations = new Map<string, StationOption>([['0222', { id: '0222', name: '강남역', lines: ['2호선'], sigungu: '11680' }]])
 const adjacency = { '11680': ['11650', '11710'], '11650': ['11680'] }
+// 구 코드 10개(서울 종로구~도봉구)
+const TEN = ['11110', '11140', '11170', '11200', '11215', '11230', '11260', '11290', '11305', '11320']
 const base = (over: Partial<RecommendSettings> = {}): RecommendSettings => ({ ...emptySettings(), ...over })
 
 describe('parseSettings / serializeSettings', () => {
@@ -122,13 +126,30 @@ describe('선호 켜고 끄기·순서', () => {
     ])
   })
 
-  it('선호 지역 5개까지(RP-S6)', () => {
-    let s = base({ regions: ['11110', '11140', '11170', '11200'] })
-    s = toggleRegion(s, '11215').next
-    const r = toggleRegion(s, '11230')
+  it('선호 지역 10개까지(RP-S6, BANB-155)', () => {
+    expect(MAX_REGIONS).toBe(10)
+    let s = base({ regions: TEN.slice(0, 9) })
+    s = toggleRegion(s, TEN[9]).next
+    expect(s.regions).toHaveLength(10)
+    const r = toggleRegion(s, '11740')
     expect(r.full).toBe(true)
-    expect(r.next.regions).toHaveLength(5)
+    expect(r.next.regions).toEqual(TEN)
     expect(toggleRegion(s, '11110').next.regions).not.toContain('11110')
+  })
+
+  it('선호 지역 읽기·저장은 10개까지 자름(BANB-155)', () => {
+    const row = (regions: string[]) => ({ filters: {}, commuters: [], preferences: { regions }, excluded_complex_ids: [] })
+    expect(parseSettings(row([...TEN, '11740', '11710']))?.regions).toEqual(TEN)
+    expect(serializeSettings(base({ regions: [...TEN, '11740'] })).preferences.regions).toEqual(TEN)
+    // 5개 이하로 저장된 옛 설정은 그대로
+    expect(parseSettings(row(TEN.slice(0, 5)))?.regions).toEqual(TEN.slice(0, 5))
+  })
+
+  it('선호 지역 카드 설명: 3개까지 이름, 넘으면 앞 3개 외 N곳(BANB-155)', () => {
+    expect(regionsLine([])).toBe('')
+    expect(regionsLine(['강남구', '서초구', '송파구'])).toBe('강남구 · 서초구 · 송파구')
+    expect(regionsLine(['강남구', '서초구', '송파구', '강동구'])).toBe('강남구 · 서초구 · 송파구 외 1곳')
+    expect(regionsLine(['강남구', '서초구', '송파구', '강동구', 'a', 'b', 'c', 'd', 'e', 'f'])).toBe('강남구 · 서초구 · 송파구 외 7곳')
   })
 
   it('뺀 단지 100곳까지(RU-13)', () => {
